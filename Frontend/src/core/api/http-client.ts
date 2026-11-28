@@ -26,6 +26,123 @@ export interface TokenRefreshResponse {
   refresh_token?: string;
 }
 
+async function executarRenovacaoToken(): Promise<void> {
+  if (typeof window === "undefined") {
+    throw new Error("Ambiente sem acesso ao storage de autenticação.");
+  }
+
+  const refreshToken = localStorage.getItem("refresh_token");
+  if (!refreshToken) {
+    throw new Error("Refresh token ausente no storage.");
+  }
+
+  const refreshUrl = `${API_BASE_URL}${ENDPOINTS.AUTH.REFRESH}`;
+  const response = await fetch(refreshUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Falha ao renovar access token: HTTP ${response.status}`,
+    );
+  }
+
+  const payload = (await response.json()) as TokenRefreshResponse;
+  const newAccessToken =
+    payload.data?.token?.access_token ||
+    payload.data?.access_token ||
+    payload.access_token;
+  const newRefreshToken =
+    payload.data?.token?.refresh_token ||
+    payload.data?.refresh_token ||
+    payload.refresh_token;
+
+  if (!newAccessToken) {
+    throw new Error("Novo access_token não retornado pelo servidor.");
+  }
+
+  localStorage.setItem("access_token", newAccessToken);
+  if (newRefreshToken) {
+    localStorage.setItem("refresh_token", newRefreshToken);
+  }
+
+  // Sincroniza a store em memória (caso esteja carregada no navegador)
+  try {
+    const { useAuthStore } = await import("@/features/autenticacao/store/authStore");
+    useAuthStore.getState().setTokens({
+      access_token: newAccessToken,
+      refresh_token: newRefreshToken ?? null,
+      token_type: "Bearer",
+      expires_in: payload.data?.token?.expires_in || 3600,
+    });
+  } catch {
+    // Ignora em ambientes headless ou testes sem store inicializada
+  }
+}
+
+let renovacaoEmAndamento: Promise<void> | null = null;
+
+/**
+ * Renova o access token usando o refresh token salvo. Chamadas simultâneas
+ * compartilham a mesma requisição, já que o refresh token é rotativo.
+ */
+export function renovarAccessToken(): Promise<void> {
+  if (!renovacaoEmAndamento) {
+    renovacaoEmAndamento = executarRenovacaoToken().finally(() => {
+      renovacaoEmAndamento = null;
+    });
+  }
+  return renovacaoEmAndamento;
+}
+
+export function tratarFalhaAutenticacao(): void {
+  if (typeof window !== "undefined") {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("refresh_token");
+    localStorage.removeItem("token");
+    localStorage.removeItem("intea:auth-store");
+
+    try {
+      const chavesRemover: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const chave = sessionStorage.key(i);
+        if (
+          chave &&
+          (chave === "token" ||
+            chave === "access_token" ||
+            chave === "usuario_id" ||
+            chave === "intea_active_session" ||
+            chave.startsWith("intea_anotacao_draft_") ||
+            chave.startsWith("draft_anotacao_sessao_") ||
+            chave.startsWith("intea_clinical_timer_"))
+        ) {
+          chavesRemover.push(chave);
+        }
+      }
+      chavesRemover.forEach((chave) => sessionStorage.removeItem(chave));
+    } catch {
+      // Falha graciosa em ambientes restritos
+    }
+
+    try {
+      import("@/features/autenticacao/store/authStore")
+        .then(({ useAuthStore }) => {
+          useAuthStore.getState().limparSessao();
+        })
+        .catch(() => {});
+    } catch {
+      // Ignora caso a store não esteja carregada
+    }
+    if (window.location.pathname !== "/login") {
+      window.location.href = "/login";
+    }
+  }
+}
+
 /**
  * Official HTTP client instance for the InTEA application.
  * Configured with base URL, 15s timeout, CSRF, and resilient session renewal.
@@ -42,106 +159,8 @@ export const http: HttpClient = createHttpClient({
         undefined
       );
     },
-    refreshAccessToken: async () => {
-      if (typeof window === "undefined") {
-        throw new Error("Ambiente sem acesso ao storage de autenticação.");
-      }
-
-      const refreshToken = localStorage.getItem("refresh_token");
-      if (!refreshToken) {
-        throw new Error("Refresh token ausente no storage.");
-      }
-
-      const refreshUrl = `${API_BASE_URL}${ENDPOINTS.AUTH.REFRESH}`;
-      const response = await fetch(refreshUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      });
-
-      if (!response.ok) {
-        throw new Error(
-          `Falha ao renovar access token: HTTP ${response.status}`,
-        );
-      }
-
-      const payload = (await response.json()) as TokenRefreshResponse;
-      const newAccessToken =
-        payload.data?.token?.access_token ||
-        payload.data?.access_token ||
-        payload.access_token;
-      const newRefreshToken =
-        payload.data?.token?.refresh_token ||
-        payload.data?.refresh_token ||
-        payload.refresh_token;
-
-      if (!newAccessToken) {
-        throw new Error("Novo access_token não retornado pelo servidor.");
-      }
-
-      localStorage.setItem("access_token", newAccessToken);
-      if (newRefreshToken) {
-        localStorage.setItem("refresh_token", newRefreshToken);
-      }
-
-      // Sincroniza a store em memória (caso esteja carregada no navegador)
-      try {
-        const { useAuthStore } = await import("@/features/autenticacao/store/authStore");
-        useAuthStore.getState().setTokens({
-          access_token: newAccessToken,
-          refresh_token: newRefreshToken ?? null,
-          token_type: "Bearer",
-          expires_in: payload.data?.token?.expires_in || 3600,
-        });
-      } catch {
-        // Ignora em ambientes headless ou testes sem store inicializada
-      }
-    },
-    onAuthFailure: () => {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
-        localStorage.removeItem("token");
-        localStorage.removeItem("intea:auth-store");
-
-        try {
-          const chavesRemover: string[] = [];
-          for (let i = 0; i < sessionStorage.length; i++) {
-            const chave = sessionStorage.key(i);
-            if (
-              chave &&
-              (chave === "token" ||
-                chave === "access_token" ||
-                chave === "usuario_id" ||
-                chave === "intea_active_session" ||
-                chave.startsWith("intea_anotacao_draft_") ||
-                chave.startsWith("draft_anotacao_sessao_") ||
-                chave.startsWith("intea_clinical_timer_"))
-            ) {
-              chavesRemover.push(chave);
-            }
-          }
-          chavesRemover.forEach((chave) => sessionStorage.removeItem(chave));
-        } catch {
-          // Falha graciosa em ambientes restritos
-        }
-
-        try {
-          import("@/features/autenticacao/store/authStore")
-            .then(({ useAuthStore }) => {
-              useAuthStore.getState().limparSessao();
-            })
-            .catch(() => {});
-        } catch {
-          // Ignora caso a store não esteja carregada
-        }
-        if (window.location.pathname !== "/login") {
-          window.location.href = "/login";
-        }
-      }
-    },
+    refreshAccessToken: renovarAccessToken,
+    onAuthFailure: tratarFalhaAutenticacao,
   },
 });
 

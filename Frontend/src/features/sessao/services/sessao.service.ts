@@ -6,7 +6,11 @@
 // ============================================================================
 
 import { http, withFallback, ENDPOINTS } from "@/core/api";
-import { USE_MOCK_DATA } from "@/core/api/http-client";
+import {
+  USE_MOCK_DATA,
+  renovarAccessToken,
+  tratarFalhaAutenticacao,
+} from "@/core/api/http-client";
 import type {
   Sessao,
   IniciarSessaoDTO,
@@ -67,6 +71,27 @@ function obterAuthHeaders(): Record<string, string> {
   }
 
   return headers;
+}
+
+/**
+ * fetch autenticado que renova o access token ao receber 401 e repete a
+ * requisição uma vez com o token novo. Se a renovação falhar, encerra a
+ * sessão local e devolve a resposta 401 original.
+ */
+async function fetchAutenticado(
+  url: string,
+  init: Omit<RequestInit, "headers">,
+): Promise<Response> {
+  const resposta = await fetch(url, { ...init, headers: obterAuthHeaders() });
+  if (resposta.status !== 401) return resposta;
+
+  try {
+    await renovarAccessToken();
+  } catch {
+    tratarFalhaAutenticacao();
+    return resposta;
+  }
+  return fetch(url, { ...init, headers: obterAuthHeaders() });
 }
 
 /**
@@ -641,12 +666,9 @@ export const sessaoService = {
 
     try {
       const url = `${API_BASE_URL}/sessao/${encodeURIComponent(id.trim())}/exportar`;
-      const headers = obterAuthHeaders();
-
-      const response = await fetch(url, {
+      const response = await fetchAutenticado(url, {
         method: "GET",
-        headers,
-      });
+        });
 
       if (!response.ok) {
         const errorJson = (await response.json().catch(() => null)) as {
@@ -700,11 +722,8 @@ export const sessaoService = {
 
     try {
       const url = `${API_BASE_URL}/sessao/${encodeURIComponent(identificadorSessao.trim())}/finalizar`;
-      const headers = obterAuthHeaders();
-
-      const response = await fetch(url, {
+      const response = await fetchAutenticado(url, {
         method: "PATCH",
-        headers,
         body: JSON.stringify({
           anotacoes_clinicas: anotacoes || "",
         }),
@@ -757,12 +776,9 @@ export const sessaoService = {
 
     try {
       const url = `${API_BASE_URL}/sessao/${encodeURIComponent(identificadorSessao.trim())}/resultado`;
-      const headers = obterAuthHeaders();
-
-      const response = await fetch(url, {
+      const response = await fetchAutenticado(url, {
         method: "GET",
-        headers,
-      });
+        });
 
       if (!response.ok) {
         const errorJson = (await response.json().catch(() => null)) as {
@@ -824,8 +840,6 @@ export const sessaoService = {
         : `${API_BASE_URL}/anotacao`;
 
       const method = isEdicao ? "PATCH" : "POST";
-      const headers = obterAuthHeaders();
-
       const bodyPayload = isEdicao
         ? { conteudo: payload.conteudo.trim() }
         : {
@@ -834,9 +848,8 @@ export const sessaoService = {
             conteudo: payload.conteudo.trim(),
           };
 
-      const response = await fetch(url, {
+      const response = await fetchAutenticado(url, {
         method,
-        headers,
         body: JSON.stringify(bodyPayload),
       });
 
