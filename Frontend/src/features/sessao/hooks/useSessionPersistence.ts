@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useSessionStore } from "../store/sessionStore";
+import { useSessionStore, NIVEL_DDA_INICIAL } from "../store/sessionStore";
 import { SessionSocketManager } from "@/core/web.socket";
 import type { SessionState } from "../types";
 
@@ -84,7 +84,7 @@ export function useSessionPersistence() {
             config: parsed.config,
             pareamento: parsed.pareamento,
             dataHoraInicio: parsed.dataHoraInicio,
-            nivelDdaAtual: parsed.nivelDdaAtual ?? 1,
+            nivelDdaAtual: parsed.nivelDdaAtual ?? NIVEL_DDA_INICIAL,
             isPausado: parsed.isPausado ?? false,
             sessaoId: parsed.sessaoId ?? null,
             tempoAcumuladoPausaMs: parsed.tempoAcumuladoPausaMs ?? 0,

@@ -11,6 +11,9 @@ import type { DispositivoConectadoPayload } from "@/core/web.socket";
 // Regra: TypeScript estrito sem o uso de `any`
 // ============================================================================
 
+/** Nível DDA (1 a 5) em que o jogo começa; o painel do terapeuta deve abrir nele. */
+export const NIVEL_DDA_INICIAL = 3;
+
 const initialState: SessionState = {
   status: "ocioso",
   statusAnterior: null,
@@ -22,7 +25,7 @@ const initialState: SessionState = {
   dataHoraFim: null,
   anotacoesClinicas: null,
   isPausado: false,
-  nivelDdaAtual: 1,
+  nivelDdaAtual: NIVEL_DDA_INICIAL,
   sessaoId: null,
   tempoAcumuladoPausaMs: 0,
   timestampUltimaPausa: null,
@@ -183,7 +186,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       erro: null,
       dataHoraInicio: get().dataHoraInicio || new Date().toISOString(),
       isPausado: false,
-      nivelDdaAtual: config.nivelEstresseInicial || 1,
+      nivelDdaAtual: NIVEL_DDA_INICIAL,
     });
   },
 

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useSessionStore } from "@/features/sessao/store/sessionStore";
+import {
+  useSessionStore,
+  NIVEL_DDA_INICIAL,
+} from "@/features/sessao/store/sessionStore";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { useSessionPersistence } from "@/features/sessao/hooks/useSessionPersistence";
 import { useLiveTelemetry } from "@/features/sessao/hooks/useLiveTelemetry";
@@ -59,7 +62,7 @@ export function CockpitSessaoPage() {
   const pareamento = useSessionStore((state) => state.pareamento);
   const dataHoraInicio = useSessionStore((state) => state.dataHoraInicio);
   const isPausado = useSessionStore((state) => state.isPausado ?? false);
-  const nivelDdaAtual = useSessionStore((state) => state.nivelDdaAtual ?? 1);
+  const nivelDdaAtual = useSessionStore((state) => state.nivelDdaAtual ?? NIVEL_DDA_INICIAL);
 
   const pausarSessao = useSessionStore((state) => state.pausarSessao);
   const retomarSessao = useSessionStore((state) => state.retomarSessao);
