@@ -5,7 +5,15 @@ import { Server as SocketIOServer } from 'socket.io';
 import { io as ioc, Socket as ClientSocket } from 'socket.io-client';
 import { SessaoGateway, TelemetriaEventoNormalizado, ComandoClinicoEventoNormalizado, RespostaComandoAck } from '../websocket/sessao.gateway.js';
 import { sessaoRoutes } from '../../api/sessao/routes/sessao.routes.js';
-import { SessaoModel } from '../../api/sessao/models/sessao.model.js';
+import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
+import { PacienteModel } from '../../api/paciente/models/paciente.model.js';
+import { supabase } from '../supabase/supabase.client.js';
+import { eventBus } from '../events/event-bus.js';
+
+type SupabaseUserResponse = Awaited<ReturnType<typeof supabase.auth.getUser>>;
+
+const TERAPEUTA_CONDUTOR_ID = '11111111-1111-1111-1111-111111111111';
+const TERAPEUTA_COLEGA_ID = '99999999-9999-9999-9999-999999999999';
 
 describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Queda', () => {
   let app: Express;
@@ -45,14 +53,25 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   beforeEach(() => {
+    vi.restoreAllMocks();
     SessaoGateway.obterInstancia().resetarPresencas();
+
+    vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
+      if (jwt === 'jwt-condutor') {
+        return { data: { user: { id: TERAPEUTA_CONDUTOR_ID } }, error: null } as unknown as SupabaseUserResponse;
+      }
+      if (jwt === 'jwt-colega') {
+        return { data: { user: { id: TERAPEUTA_COLEGA_ID } }, error: null } as unknown as SupabaseUserResponse;
+      }
+      return { data: { user: null }, error: { message: 'invalid' } } as unknown as SupabaseUserResponse;
+    });
 
     vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
       const clean = token.trim().toUpperCase();
       if (clean === '849-291' || clean === '849291') {
         return {
           id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
-          terapeuta_id: '11111111-1111-1111-1111-111111111111',
+          terapeuta_id: TERAPEUTA_CONDUTOR_ID,
           paciente_id: '22222222-2222-2222-2222-222222222222',
           jogo_id: '33333333-3333-3333-3333-333333333333',
           session_token: '849-291',
@@ -66,13 +85,32 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
           jogo: { id: '33333333-3333-3333-3333-333333333333', nome: 'Jogo Teste', versao: '1.0.0' }
         } as any;
       }
+      if (clean === '123-456' || clean === '123456') {
+        const sessaoSecundaria: Sessao = {
+          id: 'b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e',
+          terapeuta_id: TERAPEUTA_CONDUTOR_ID,
+          paciente_id: '22222222-2222-2222-2222-222222222222',
+          jogo_id: '33333333-3333-3333-3333-333333333333',
+          session_token: '123-456',
+          modo_sessao: MODO_SESSAO.SESSAO_CLINICA,
+          contexto_dda_json: {},
+          status_sessao: STATUS_SESSAO.AGUARDANDO_PAREAMENTO,
+          expira_em: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          data_hora_inicio: new Date().toISOString(),
+          data_hora_fim: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          jogo: { id: '33333333-3333-3333-3333-333333333333', nome: 'Jogo Teste', versao: '1.0.0' },
+        };
+        return sessaoSecundaria;
+      }
       return null;
     });
 
     vi.spyOn(SessaoModel, 'parearDispositivo').mockImplementation(async (id: string, dispositivoInfo?: any) => {
       return {
         id,
-        terapeuta_id: '11111111-1111-1111-1111-111111111111',
+        terapeuta_id: TERAPEUTA_CONDUTOR_ID,
         paciente_id: '22222222-2222-2222-2222-222222222222',
         jogo_id: '33333333-3333-3333-3333-333333333333',
         session_token: '849-291',
@@ -90,11 +128,12 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   // Helper para criar conexões cliente Socket.IO de teste
-  function createClientSocket(): Promise<ClientSocket> {
+  function createClientSocket(token?: string): Promise<ClientSocket> {
     return new Promise((resolve, reject) => {
       const socket = ioc(serverUrl, {
         transports: ['websocket'],
-        forceNew: true
+        forceNew: true,
+        ...(token ? { auth: { token } } : {}),
       });
       socket.on('connect', () => resolve(socket));
       socket.on('connect_error', (err) => reject(err));
@@ -108,7 +147,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   it('deve entrar na sala da sessão e receber confirmação sessao_conectada', async () => {
-    const client = await createClientSocket();
+    const client = await createClientSocket('jwt-condutor');
 
     const resposta = await new Promise<any>((resolve) => {
       client.emit('entrar_sessao', {
@@ -139,7 +178,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   it('deve notificar o terapeuta na sala quando o dispositivo externo realizar handshake via HTTP', async () => {
-    const terapeutaSocket = await createClientSocket();
+    const terapeutaSocket = await createClientSocket('jwt-condutor');
 
     // 1. Terapeuta entra na sala aguardando o pareamento
     await new Promise<void>((resolve) => {
@@ -202,7 +241,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   it('deve notificar desconexão do dispositivo remoto quando a conexão cair (Card 2.3)', async () => {
-    const terapeutaSocket = await createClientSocket();
+    const terapeutaSocket = await createClientSocket('jwt-condutor');
     const dispositivoSocket = await createClientSocket();
 
     // 1. Terapeuta entra na sala
@@ -247,7 +286,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   it('deve emitir dispositivo_reconectado com tempo_offline_ms quando o dispositivo restabelecer o link (Card 2.3)', async () => {
-    const terapeutaSocket = await createClientSocket();
+    const terapeutaSocket = await createClientSocket('jwt-condutor');
     let dispositivoSocket = await createClientSocket();
 
     // 1. Terapeuta entra na sala
@@ -337,7 +376,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   it('deve notificar encerramento da sessão para os clientes da sala', async () => {
-    const client = await createClientSocket();
+    const client = await createClientSocket('jwt-condutor');
 
     await new Promise<void>((resolve) => {
       client.emit('entrar_sessao', {
@@ -362,7 +401,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
 
   describe('Card 2.1 - Roteamento de Telemetria Contínua (sessao:telemetria)', () => {
     it('deve rotear evento sessao:telemetria emitido pelo jogo para o terapeuta na mesma sala (<100ms)', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       // Terapeuta entra na sala
@@ -478,8 +517,8 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
     });
 
     it('deve garantir isolamento estrito de salas sem vazamento de telemetria para outras sessões', async () => {
-      const terapeutaSessaoA = await createClientSocket();
-      const terapeutaSessaoB = await createClientSocket();
+      const terapeutaSessaoA = await createClientSocket('jwt-condutor');
+      const terapeutaSessaoB = await createClientSocket('jwt-condutor');
       const dispositivoSessaoA = await createClientSocket();
 
       // Terapeuta A na sala 849-291
@@ -567,7 +606,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
 
   describe('Card 2.2 - Canal de Comandos do Terapeuta para o Jogo Remoto (sessao:comando)', () => {
     it('deve permitir ao terapeuta enviar comando pausar_jogo e entregar imediatamente ao tablet', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       // Terapeuta e dispositivo entram na sala
@@ -602,14 +641,14 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
       const comandoEntregue = await comandoRecebidoPromise;
       expect(comandoEntregue.session_token).toBe('849-291');
       expect(comandoEntregue.tipo_comando).toBe('pausar_jogo');
-      expect(comandoEntregue.emitido_por).toBe(terapeutaSocket.id);
+      expect(comandoEntregue.emitido_por).toBe('terapeuta');
 
       terapeutaSocket.disconnect();
       dispositivoSocket.disconnect();
     });
 
     it('deve suportar comando ajustar_dificuldade_dda com parâmetros clínicos personalizados', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       await new Promise<void>((resolve) => {
@@ -645,7 +684,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
     });
 
     it('deve aceitar payload vindo do Cockpit Web em formato camelCase e com aliases (sessionToken, tipo: pausar, retomar, ajustar_dda)', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       await new Promise<void>((resolve) => {
@@ -701,7 +740,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
     });
 
     it('deve rejeitar envio de comando se o dispositivo remoto estiver offline ou desconectado', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
 
       // Terapeuta entra na sala, mas NENHUM dispositivo está conectado
       await new Promise<void>((resolve) => {
@@ -732,7 +771,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
     });
 
     it('deve rejeitar comandos com tipo_comando não suportado', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       await new Promise<void>((resolve) => {
@@ -784,9 +823,13 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
   });
 
   describe('Sprint 13 (Card 2.2) — Suporte a Especialistas Observadores da Equipe Multidisciplinar (RF18, RF21)', () => {
+    beforeEach(() => {
+      vi.spyOn(PacienteModel, 'possuiAcessoClinico').mockResolvedValue(true);
+    });
+
     it('deve aceitar entrada com role observador_equipe e emitir equipe_presenca_atualizada', async () => {
-      const condutorSocket = await createClientSocket();
-      const observadorSocket = await createClientSocket();
+      const condutorSocket = await createClientSocket('jwt-condutor');
+      const observadorSocket = await createClientSocket('jwt-colega');
 
       // 1. Terapeuta condutor entra
       await new Promise<void>((resolve) => {
@@ -831,8 +874,8 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
     });
 
     it('deve emitir equipe_presenca_atualizada quando um especialista se desconectar da sala', async () => {
-      const condutorSocket = await createClientSocket();
-      const observadorSocket = await createClientSocket();
+      const condutorSocket = await createClientSocket('jwt-condutor');
+      const observadorSocket = await createClientSocket('jwt-colega');
 
       await new Promise<void>((resolve) => {
         condutorSocket.emit('entrar_sessao', {
@@ -873,7 +916,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
 
     it('deve permitir que o observador_equipe receba telemetria em tempo real transmitida pelo jogo', async () => {
       const dispositivoSocket = await createClientSocket();
-      const observadorSocket = await createClientSocket();
+      const observadorSocket = await createClientSocket('jwt-colega');
 
       await new Promise<void>((resolve) => {
         dispositivoSocket.emit('entrar_sessao', {
@@ -913,7 +956,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
 
     it('deve rejeitar comandos com PERMISSAO_NEGADA quando disparados por socket observador_equipe (RF21)', async () => {
       const dispositivoSocket = await createClientSocket();
-      const observadorSocket = await createClientSocket();
+      const observadorSocket = await createClientSocket('jwt-colega');
 
       await new Promise<void>((resolve) => {
         dispositivoSocket.emit('entrar_sessao', { session_token: '849-291', role: 'dispositivo' });
@@ -955,7 +998,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
     });
 
     it('deve rebaixar automaticamente role terapeuta para observador_equipe quando terapeuta_id divergir do condutor da sessão no banco (P1.2)', async () => {
-      const outroTerapeutaSocket = await createClientSocket();
+      const outroTerapeutaSocket = await createClientSocket('jwt-colega');
 
       const confirmacao = await new Promise<any>((resolve) => {
         outroTerapeutaSocket.emit('entrar_sessao', {
@@ -970,6 +1013,343 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
       expect(confirmacao.role).toBe('observador_equipe');
 
       outroTerapeutaSocket.disconnect();
+    });
+  });
+
+  describe('Segurança do gateway (Fase 1.2)', () => {
+    interface ErroSessaoPayload {
+      error: string;
+      codigo?: string;
+    }
+
+    interface AckEntradaSessao {
+      sucesso: boolean;
+      session_token: string;
+      role?: string;
+    }
+
+    interface SessaoConectadaPayload {
+      status: string;
+      session_token: string;
+      sala: string;
+      role: string;
+    }
+
+    interface AckTelemetria {
+      sucesso: boolean;
+      erro?: string;
+      codigo?: string;
+      timestamp?: string;
+    }
+
+    it('deve recusar conexão com connect_error NAO_AUTORIZADO quando o JWT no handshake for inválido', async () => {
+      const socket = ioc(serverUrl, {
+        transports: ['websocket'],
+        forceNew: true,
+        reconnection: false,
+        auth: { token: 'jwt-invalido' },
+      });
+
+      const erro = await new Promise<Error>((resolve, reject) => {
+        socket.on('connect', () => reject(new Error('Não deveria conectar com JWT inválido')));
+        socket.on('connect_error', (err: Error) => resolve(err));
+      });
+
+      expect(erro.message).toBe('NAO_AUTORIZADO');
+      socket.close();
+    });
+
+    it('deve recusar conexão com connect_error NAO_AUTORIZADO quando getUser lançar exceção', async () => {
+      vi.spyOn(supabase.auth, 'getUser').mockRejectedValueOnce(new Error('Falha de rede Supabase'));
+
+      const socket = ioc(serverUrl, {
+        transports: ['websocket'],
+        forceNew: true,
+        reconnection: false,
+        auth: { token: 'jwt-condutor' },
+      });
+
+      const erro = await new Promise<Error>((resolve, reject) => {
+        socket.on('connect', () => reject(new Error('Não deveria conectar quando getUser falha')));
+        socket.on('connect_error', (err: Error) => resolve(err));
+      });
+
+      expect(erro.message).toBe('NAO_AUTORIZADO');
+      socket.close();
+    });
+
+    it('deve recusar anônimo pedindo role terapeuta com NAO_AUTORIZADO, ack sucesso false e sem sessao_conectada', async () => {
+      const anonimoSocket = await createClientSocket();
+      let recebeuConectada = false;
+      anonimoSocket.on('sessao_conectada', () => {
+        recebeuConectada = true;
+      });
+
+      const erroPromise = new Promise<ErroSessaoPayload>((resolve) => {
+        anonimoSocket.once('erro_sessao', (dados: ErroSessaoPayload) => resolve(dados));
+      });
+
+      const ackPromise = new Promise<AckEntradaSessao>((resolve) => {
+        anonimoSocket.emit(
+          'entrar_sessao',
+          { session_token: '849-291', role: 'terapeuta' },
+          (res: AckEntradaSessao) => resolve(res)
+        );
+      });
+
+      const [erro, ack] = await Promise.all([erroPromise, ackPromise]);
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(erro.codigo).toBe('NAO_AUTORIZADO');
+      expect(ack.sucesso).toBe(false);
+      expect(recebeuConectada).toBe(false);
+
+      anonimoSocket.disconnect();
+    });
+
+    it('deve admitir cliente anônimo sem role como dispositivo', async () => {
+      const anonimoSocket = await createClientSocket();
+
+      const confirmacaoPromise = new Promise<SessaoConectadaPayload>((resolve) => {
+        anonimoSocket.once('sessao_conectada', (dados: SessaoConectadaPayload) => resolve(dados));
+      });
+
+      const ackPromise = new Promise<AckEntradaSessao>((resolve) => {
+        anonimoSocket.emit('entrar_sessao', { session_token: '849-291' }, (res: AckEntradaSessao) =>
+          resolve(res)
+        );
+      });
+
+      const [confirmacao, ack] = await Promise.all([confirmacaoPromise, ackPromise]);
+
+      expect(confirmacao.role).toBe('dispositivo');
+      expect(ack.sucesso).toBe(true);
+      expect(ack.role).toBe('dispositivo');
+
+      anonimoSocket.disconnect();
+    });
+
+    it('deve rejeitar sessao:telemetria emitida por socket terapeuta na sala com PERMISSAO_NEGADA', async () => {
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
+
+      await new Promise<void>((resolve) => {
+        terapeutaSocket.emit('entrar_sessao', { session_token: '849-291', role: 'terapeuta' });
+        terapeutaSocket.once('sessao_conectada', () => resolve());
+      });
+
+      const ackResposta = await new Promise<AckTelemetria>((resolve) => {
+        terapeutaSocket.emit(
+          'sessao:telemetria',
+          {
+            token_sessao: '849-291',
+            tipo_evento: 'interacao_paciente',
+            dados: { id_metrica: 'toques', valor: 1 },
+          },
+          (res: AckTelemetria) => resolve(res)
+        );
+      });
+
+      expect(ackResposta.sucesso).toBe(false);
+      expect(ackResposta.codigo).toBe('PERMISSAO_NEGADA');
+
+      terapeutaSocket.disconnect();
+    });
+
+    it('deve rejeitar telemetria e comando de socket fora da sala sem vazar nada ao terapeuta', async () => {
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
+      const intrusoSocket = await createClientSocket();
+
+      await new Promise<void>((resolve) => {
+        terapeutaSocket.emit('entrar_sessao', { session_token: '849-291', role: 'terapeuta' });
+        terapeutaSocket.once('sessao_conectada', () => resolve());
+      });
+
+      let terapeutaRecebeuAlgo = false;
+      terapeutaSocket.on('sessao:telemetria', () => {
+        terapeutaRecebeuAlgo = true;
+      });
+      terapeutaSocket.on('telemetria_recebida', () => {
+        terapeutaRecebeuAlgo = true;
+      });
+      terapeutaSocket.on('sessao:comando', () => {
+        terapeutaRecebeuAlgo = true;
+      });
+
+      const ackTelemetria = await new Promise<AckTelemetria>((resolve) => {
+        intrusoSocket.emit(
+          'sessao:telemetria',
+          {
+            session_token: '849-291',
+            tipo_evento: 'interacao_paciente',
+            dados: { id_metrica: 'toques', valor: 1 },
+          },
+          (res: AckTelemetria) => resolve(res)
+        );
+      });
+
+      const ackComando = await new Promise<RespostaComandoAck>((resolve) => {
+        intrusoSocket.emit(
+          'sessao:comando',
+          { session_token: '849-291', tipo_comando: 'pausar_jogo' },
+          (res: RespostaComandoAck) => resolve(res)
+        );
+      });
+
+      await new Promise((r) => setTimeout(r, 100));
+
+      expect(ackTelemetria.sucesso).toBe(false);
+      expect(ackTelemetria.codigo).toBe('PERMISSAO_NEGADA');
+      expect(ackComando.sucesso).toBe(false);
+      expect(ackComando.codigo).toBe('SESSAO_NAO_INGRESSADA');
+      expect(terapeutaRecebeuAlgo).toBe(false);
+
+      terapeutaSocket.disconnect();
+      intrusoSocket.disconnect();
+    });
+
+    it('deve avisar o jogo na sala quando a sessão é finalizada pelo REST (evento sessao:finalizada)', async () => {
+      const dispositivoSocket = await createClientSocket();
+      await new Promise<void>((resolve) => {
+        dispositivoSocket.emit('entrar_sessao', { session_token: '849-291', role: 'dispositivo' });
+        dispositivoSocket.once('sessao_conectada', () => resolve());
+      });
+
+      const recebido = new Promise<{ status_sessao: string; session_token: string }>((resolve) => {
+        dispositivoSocket.once('sessao_finalizada', resolve);
+      });
+
+      const sessao = (await SessaoModel.buscarPorToken('849-291')) as Sessao;
+      await eventBus.emitirAsync('sessao:finalizada', {
+        sessao,
+        terapeutaId: '11111111-1111-1111-1111-111111111111',
+        ip: null,
+        userAgent: null,
+        temAnotacoes: false,
+      });
+
+      const evento = await recebido;
+      expect(evento.status_sessao).toBe('finalizada');
+      expect(evento.session_token).toBe('849-291');
+
+      dispositivoSocket.disconnect();
+    });
+
+    it('deve ignorar finalizar_sessao emitido por dispositivo sem notificar sessao_finalizada na sala', async () => {
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
+      const dispositivoSocket = await createClientSocket();
+
+      await new Promise<void>((resolve) => {
+        terapeutaSocket.emit('entrar_sessao', { session_token: '849-291', role: 'terapeuta' });
+        terapeutaSocket.once('sessao_conectada', () => resolve());
+      });
+
+      await new Promise<void>((resolve) => {
+        dispositivoSocket.emit('entrar_sessao', { session_token: '849-291', role: 'dispositivo' });
+        dispositivoSocket.once('sessao_conectada', () => resolve());
+      });
+
+      let recebeuFinalizada = false;
+      terapeutaSocket.on('sessao_finalizada', () => {
+        recebeuFinalizada = true;
+      });
+      dispositivoSocket.on('sessao_finalizada', () => {
+        recebeuFinalizada = true;
+      });
+
+      dispositivoSocket.emit('finalizar_sessao', { session_token: '849-291' });
+      await new Promise((r) => setTimeout(r, 200));
+
+      expect(recebeuFinalizada).toBe(false);
+
+      terapeutaSocket.disconnect();
+      dispositivoSocket.disconnect();
+    });
+
+    it('deve recusar entrada em sessão com status finalizada retornando SESSAO_ENCERRADA', async () => {
+      const sessaoFinalizada: Sessao = {
+        id: 'c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f',
+        terapeuta_id: TERAPEUTA_CONDUTOR_ID,
+        paciente_id: '22222222-2222-2222-2222-222222222222',
+        jogo_id: '33333333-3333-3333-3333-333333333333',
+        session_token: '849-291',
+        modo_sessao: MODO_SESSAO.SESSAO_CLINICA,
+        contexto_dda_json: {},
+        status_sessao: STATUS_SESSAO.FINALIZADA,
+        data_hora_inicio: new Date().toISOString(),
+        expira_em: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        data_hora_fim: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValueOnce(sessaoFinalizada);
+
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
+
+      const erroPromise = new Promise<ErroSessaoPayload>((resolve) => {
+        terapeutaSocket.once('erro_sessao', (dados: ErroSessaoPayload) => resolve(dados));
+      });
+
+      const ackPromise = new Promise<AckEntradaSessao>((resolve) => {
+        terapeutaSocket.emit(
+          'entrar_sessao',
+          { session_token: '849-291', role: 'terapeuta' },
+          (res: AckEntradaSessao) => resolve(res)
+        );
+      });
+
+      const [erro, ack] = await Promise.all([erroPromise, ackPromise]);
+
+      expect(erro.codigo).toBe('SESSAO_ENCERRADA');
+      expect(ack.sucesso).toBe(false);
+
+      terapeutaSocket.disconnect();
+    });
+
+    it('deve recusar colega com JWT válido sem vínculo ativo com o paciente retornando PERMISSAO_NEGADA', async () => {
+      vi.spyOn(PacienteModel, 'possuiAcessoClinico').mockResolvedValueOnce(false);
+      const colegaSocket = await createClientSocket('jwt-colega');
+
+      const erroPromise = new Promise<ErroSessaoPayload>((resolve) => {
+        colegaSocket.once('erro_sessao', (dados: ErroSessaoPayload) => resolve(dados));
+      });
+
+      const ackPromise = new Promise<AckEntradaSessao>((resolve) => {
+        colegaSocket.emit(
+          'entrar_sessao',
+          { session_token: '849-291', role: 'observador_equipe' },
+          (res: AckEntradaSessao) => resolve(res)
+        );
+      });
+
+      const [erro, ack] = await Promise.all([erroPromise, ackPromise]);
+
+      expect(erro.codigo).toBe('PERMISSAO_NEGADA');
+      expect(ack.sucesso).toBe(false);
+
+      colegaSocket.disconnect();
+    });
+
+    it('deve recusar terapeuta autenticado com JWT pedindo role dispositivo retornando PERMISSAO_NEGADA', async () => {
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
+
+      const erroPromise = new Promise<ErroSessaoPayload>((resolve) => {
+        terapeutaSocket.once('erro_sessao', (dados: ErroSessaoPayload) => resolve(dados));
+      });
+
+      const ackPromise = new Promise<AckEntradaSessao>((resolve) => {
+        terapeutaSocket.emit(
+          'entrar_sessao',
+          { session_token: '849-291', role: 'dispositivo' },
+          (res: AckEntradaSessao) => resolve(res)
+        );
+      });
+
+      const [erro, ack] = await Promise.all([erroPromise, ackPromise]);
+
+      expect(erro.codigo).toBe('PERMISSAO_NEGADA');
+      expect(ack.sucesso).toBe(false);
+
+      terapeutaSocket.disconnect();
     });
   });
 });

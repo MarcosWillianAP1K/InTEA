@@ -13,47 +13,52 @@ import {
 } from "lucide-react";
 
 export interface TabletDiagnosticCardProps {
-  latenciaMs?: number;
-  bateria?: number;
-  qualidadeSinal?: "excelente" | "bom" | "fraco" | "offline" | string;
+  latenciaMs?: number | null;
+  bateria?: number | null;
+  qualidadeSinal?: "excelente" | "bom" | "fraco" | "offline" | string | null;
   isConectado?: boolean;
-  dispositivoNome?: string;
+  dispositivoNome?: string | null;
   reconnectando?: boolean;
 }
 
 /**
- * ============================================================================
- * COMPONENTE: TabletDiagnosticCard (Front-end 2 — Luma Maiara / Card 4.2)
- * Monitora saúde do tablet: latência de rede, bateria, sinal e alertas de queda
- * ============================================================================
- */
-
-/**
  * Connectivity and hardware integrity telemetry card for paired tablet.
- * Displays latency, battery level, and visual disconnection alerts.
+ * Displays latency, battery level, and visual disconnection alerts without fabricated fallbacks.
  */
 export function TabletDiagnosticCard({
-  latenciaMs = 42,
-  bateria = 88,
-  qualidadeSinal = "bom",
+  latenciaMs,
+  bateria,
+  qualidadeSinal,
   isConectado = true,
-  dispositivoNome = "Galaxy Tab S9 FE+",
+  dispositivoNome,
   reconnectando = false,
 }: TabletDiagnosticCardProps) {
-  // Código semafórico de cores de latência
-  let corLatencia = "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800";
-  let textoLatencia = "Excelente";
+  const temLatencia = typeof latenciaMs === "number" && Number.isFinite(latenciaMs);
+  const temBateria = typeof bateria === "number" && Number.isFinite(bateria);
+  const temSinal = typeof qualidadeSinal === "string" && qualidadeSinal.trim().length > 0;
 
-  if (latenciaMs > 300) {
-    corLatencia = "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800";
-    textoLatencia = "Instável (>300ms)";
-  } else if (latenciaMs >= 100) {
-    corLatencia = "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800";
-    textoLatencia = "Atenção (100-300ms)";
+  let corLatencia =
+    "text-muted-foreground bg-muted/50 border-border";
+  let textoLatencia = "—";
+
+  if (temLatencia) {
+    if (latenciaMs > 300) {
+      corLatencia =
+        "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800";
+      textoLatencia = "Instável (>300ms)";
+    } else if (latenciaMs >= 100) {
+      corLatencia =
+        "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800";
+      textoLatencia = "Atenção (100-300ms)";
+    } else {
+      corLatencia =
+        "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800";
+      textoLatencia = "Excelente";
+    }
   }
 
-  // Ícone dinâmico de bateria
   const renderIconeBateria = () => {
+    if (!temBateria) return <Battery className="h-4 w-4 text-muted-foreground" />;
     if (bateria <= 15) return <BatteryWarning className="h-4 w-4 text-rose-500 animate-bounce" />;
     if (bateria <= 30) return <BatteryLow className="h-4 w-4 text-amber-500" />;
     if (bateria <= 60) return <BatteryMedium className="h-4 w-4 text-emerald-500" />;
@@ -85,7 +90,6 @@ export function TabletDiagnosticCard({
       </CardHeader>
 
       <CardContent className="p-4 pt-2 flex flex-col gap-3">
-        {/* Alerta em destaque se conexão cair */}
         {(!isConectado || reconnectando) && (
           <div
             data-testid="alerta-desconexao-tablet"
@@ -101,10 +105,9 @@ export function TabletDiagnosticCard({
         )}
 
         <div className="text-xs font-semibold text-foreground truncate">
-          {dispositivoNome}
+          {dispositivoNome || "—"}
         </div>
 
-        {/* Linhas de métricas de saúde */}
         <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border">
           {/* Latência RTT */}
           <div className="flex flex-col gap-1">
@@ -116,12 +119,12 @@ export function TabletDiagnosticCard({
                 data-testid="valor-latencia"
                 className="text-xs font-bold font-mono text-foreground"
               >
-                {latenciaMs} ms
+                {temLatencia ? `${latenciaMs} ms` : "—"}
               </span>
             </div>
             <span
               data-testid="badge-latencia"
-              className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border w-fit ${corLatencia}`}
+              className={`text-2xs font-medium px-1.5 py-0.5 rounded-md border w-fit ${corLatencia}`}
             >
               {textoLatencia}
             </span>
@@ -136,26 +139,31 @@ export function TabletDiagnosticCard({
               data-testid="valor-bateria"
               className="text-xs font-bold font-mono text-foreground"
             >
-              {bateria}%
+              {temBateria ? `${bateria}%` : "—"}
             </span>
-            <span className="text-[10px] text-muted-foreground">
-              {bateria <= 20 ? "Nível Crítico" : "Carregado"}
+            <span className="text-2xs text-muted-foreground">
+              {temBateria ? (bateria <= 20 ? "Nível Crítico" : "Carregado") : "—"}
             </span>
           </div>
 
-          {/* Sinal Wi-Fi */}
+          {/* Sinal */}
           <div className="flex flex-col gap-1">
             <span className="text-2xs text-muted-foreground font-medium flex items-center gap-1">
-              {isConectado ? <Wifi className="h-3 w-3 text-primary" /> : <WifiOff className="h-3 w-3 text-destructive" />} Sinal
+              {isConectado ? (
+                <Wifi className="h-3 w-3 text-primary" />
+              ) : (
+                <WifiOff className="h-3 w-3 text-destructive" />
+              )}{" "}
+              Sinal
             </span>
             <span
               data-testid="valor-sinal"
               className="text-xs font-bold capitalize text-foreground"
             >
-              {qualidadeSinal}
+              {temSinal ? qualidadeSinal : "—"}
             </span>
-            <span className="text-[10px] text-muted-foreground">
-              Wi-Fi 5 GHz
+            <span className="text-2xs text-muted-foreground">
+              {temSinal ? "Conexão remota" : "—"}
             </span>
           </div>
         </div>

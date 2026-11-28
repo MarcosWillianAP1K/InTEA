@@ -15,6 +15,11 @@ import type {
   LoginResponse,
 } from "../types/auth.types";
 import { authService } from "../services/auth.service";
+import { SessionSocketManager } from "@/core/web.socket";
+import { useSessionStore } from "@/features/sessao/store/sessionStore";
+import { usePatientsStore } from "@/features/paciente/store/paciente.store";
+import { limparPersistenciaSessao } from "@/features/sessao/hooks/useSessionPersistence";
+import { limparTodosRascunhosAnotacao } from "@/features/anotacao/hooks/useAnotacaoDraft";
 
 /**
  * Normalizes nested `{ user: { ... } }` structures persisted in localStorage.
@@ -150,6 +155,20 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       limparSessao: () => {
+        SessionSocketManager.getInstance().desconectar();
+        useSessionStore.getState().reset();
+        usePatientsStore.getState().reset();
+        limparPersistenciaSessao();
+        limparTodosRascunhosAnotacao();
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem("token");
+            window.sessionStorage.removeItem("access_token");
+            window.sessionStorage.removeItem("usuario_id");
+          } catch {
+            // Falha graciosa
+          }
+        }
         set({
           user: null,
           tokens: null,

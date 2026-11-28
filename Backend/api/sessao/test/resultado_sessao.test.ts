@@ -465,12 +465,12 @@ describe('SessaoResultadoService — Endpoint GET /api/sessao/:id/resultado (RF1
     expect(res.erro).toContain('Paciente vinculado à sessão não encontrado');
   });
 
-  it('deve retornar 200 OK com fallback de relatório via SessaoTokenService quando relatorio_sessao for nulo', async () => {
+  it('deve retornar 200 OK com relatório sintetizado da telemetria quando relatorio_sessao for nulo', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(mockSessaoFinalizada);
     vi.spyOn(RelatorioSessaoModel, 'buscarPorSessaoId').mockResolvedValue(null);
     vi.spyOn(AnotacaoClinicaModel, 'listarPorSessao').mockResolvedValue([]);
 
-    const { SessaoTokenService } = await import('../services/sessao-token.service.js');
+    const { SessaoIaAnaliseService } = await import('../services/sessao-ia-analise.service.js');
     const mockSintese = {
       token_sessao: 'ABCD-1234',
       duracao_segundos: 1200,
@@ -478,7 +478,7 @@ describe('SessaoResultadoService — Endpoint GET /api/sessao/:id/resultado (RF1
       analises_ia: ['Análise gerada em fallback'],
       metricas_agregadas: [],
     };
-    vi.spyOn(SessaoTokenService, 'gerarRelatorioIA').mockReturnValue(mockSintese);
+    vi.spyOn(SessaoIaAnaliseService, 'sintetizarRelatorio').mockReturnValue(mockSintese);
 
     vi.spyOn(supabase, 'from').mockImplementation((table: string) => {
       if (table === 'terapeuta') {

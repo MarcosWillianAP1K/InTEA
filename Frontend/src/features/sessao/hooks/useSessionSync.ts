@@ -1,35 +1,69 @@
+import { useCallback } from "react";
 import { useSessionStore } from "../store/sessionStore";
-import { useSessionSocket, type UseSessionSocketReturn } from "@/core/web.socket";
+import {
+  useSessionSocket,
+  traduzirErroSessao,
+  type UseSessionSocketReturn,
+  type DispositivoConectadoPayload,
+  type ErroSessaoPayload,
+} from "@/core/web.socket";
 
 // ============================================================================
 // HOOK DE SINCRONIZAÇÃO: WebSocket ↔ SessionStore
 // Sincroniza eventos remotos em tempo real com o estado global do Zustand
 // ============================================================================
 
+export interface UseSessionSyncOptions {
+  /** Whether to leave the room when the consumer component unmounts (default: false to survive Modal -> Cockpit navigation). */
+  leaveOnUnmount?: boolean;
+}
+
 /**
  * Connects WebSocket event lifecycle with Zustand SessionStore.
  * Handles device presence, disconnections, and operational session events.
- *
- * @returns Active socket client instance with emission methods and connection status.
  */
-export function useSessionSync(): UseSessionSocketReturn {
+export function useSessionSync(
+  options: UseSessionSyncOptions = {}
+): UseSessionSocketReturn {
+  const { leaveOnUnmount = false } = options;
+
   const sessionToken = useSessionStore((state) => state.pareamento?.sessionToken);
+  const status = useSessionStore((state) => state.status);
   const confirmarConexao = useSessionStore((state) => state.confirmarConexaoDispositivo);
   const notificarDesconexao = useSessionStore((state) => state.notificarDesconexaoDispositivo);
   const setErro = useSessionStore((state) => state.setErro);
 
-  const socket = useSessionSocket({
-    sessionToken: sessionToken || null,
-    autoConnect: Boolean(sessionToken),
-    onDispositivoConectado: (dispositivo) => {
+  const deveConectar =
+    Boolean(sessionToken) &&
+    (status === "aguardando_pareamento" ||
+      status === "pareado" ||
+      status === "em_andamento");
+
+  const handleDispositivoConectado = useCallback(
+    (dispositivo: DispositivoConectadoPayload) => {
       confirmarConexao(dispositivo);
     },
-    onDispositivoDesconectado: () => {
-      notificarDesconexao();
+    [confirmarConexao]
+  );
+
+  const handleDispositivoDesconectado = useCallback(() => {
+    notificarDesconexao();
+  }, [notificarDesconexao]);
+
+  const handleErroSessao = useCallback(
+    (erro: ErroSessaoPayload) => {
+      setErro(traduzirErroSessao(erro));
     },
-    onErroSessao: (erro) => {
-      setErro(erro.mensagem);
-    },
+    [setErro]
+  );
+
+  const socket = useSessionSocket({
+    sessionToken: sessionToken || null,
+    autoConnect: deveConectar,
+    leaveOnUnmount,
+    onDispositivoConectado: handleDispositivoConectado,
+    onDispositivoDesconectado: handleDispositivoDesconectado,
+    onErroSessao: handleErroSessao,
   });
 
   return socket;

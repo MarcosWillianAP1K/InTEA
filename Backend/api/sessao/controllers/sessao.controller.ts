@@ -6,6 +6,8 @@ import { Request, Response } from 'express';
 import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, StatusSessao, Sessao } from '../models/sessao.model.js';
 import { CriarSessaoDTO, ParearSessaoDTO, PareamentoRespostaDTO, FiltrosSessaoDTO } from '../dtos/sessao.dto.js';
 import { SessaoTokenService } from '../services/sessao-token.service.js';
+import { SessaoIaAnaliseService } from '../services/sessao-ia-analise.service.js';
+import { TelemetriaAgregacaoService } from '../../telemetria/services/telemetria-agregacao.service.js';
 import { SessaoListarService, SessaoServiceError } from '../services/sessao-listar.service.js';
 import { RelatorioSessaoModel } from '../models/relatorio.model.js';
 import { SessaoResultadoService } from '../services/sessao-resultado.service.js';
@@ -477,7 +479,9 @@ export class SessaoController {
       }
 
       // 3. Síntese do Relatório com o Motor de IA segundo o Contrato 4 (docs/ModelosDeContratos/relatorio.json)
-      const relatorioIA = SessaoTokenService.gerarRelatorioIA(sessaoAtualizada);
+      // shortcut: análise determinística da telemetria real; o agente de IA (Fase 5.4) vai gerar este relatório de forma assíncrona.
+      const telemetriaSessao = await TelemetriaAgregacaoService.compilarPorSessaoId(sessaoAtualizada.id);
+      const relatorioIA = SessaoIaAnaliseService.sintetizarRelatorio(sessaoAtualizada, telemetriaSessao);
 
       // Constrói o texto consolidado incluindo eventuais anotações do terapeuta
       const relatorioConteudo = relatorioIA

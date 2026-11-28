@@ -49,12 +49,7 @@ export class SessaoIaAnaliseService {
     const metricasAgregadas = this.formatarMetricasAgregadas(telemetria);
 
     // 5. Geração contextual dinâmica de pareceres analíticos da IA
-    const analisesIA = this.gerarAnalisesContextuais(
-      sessao,
-      telemetria,
-      intervencoesDDA,
-      taxaConclusao
-    );
+    const analisesIA = this.gerarAnalisesContextuais(sessao, telemetria, intervencoesDDA);
 
     return {
       token_sessao: sessao.session_token || 'TOKEN-INDISPONIVEL',
@@ -115,11 +110,7 @@ export class SessaoIaAnaliseService {
       contagem = Math.max(contagem, contextoDDA.intervencoes_realizadas);
     }
 
-    // Se houve eventos de erro excessivos ou alta frustração, considera modulações de alívio
-    if (contagem === 0 && telemetria && telemetria.precisao.total_erros >= 5) {
-      contagem = Math.min(6, Math.floor(telemetria.precisao.total_erros / 2));
-    }
-
+    // Só conta ajuste registrado; nunca estima a partir do número de erros.
     return contagem;
   }
 
@@ -203,67 +194,51 @@ export class SessaoIaAnaliseService {
   private static gerarAnalisesContextuais(
     sessao: Sessao,
     telemetria: TelemetriaConsolidada | null | undefined,
-    intervencoesDDA: number,
-    taxaConclusao: number
+    intervencoesDDA: number
   ): string[] {
+    // Só fatos medidos. Interpretação clínica é do terapeuta (e, depois, do agente de IA da Fase 5).
     const analises: string[] = [];
     const contextoDDA = (sessao.contexto_dda_json || {}) as Record<string, unknown>;
 
-    // 1. Análise de Regulação Inicial e Estresse
-    const estresseInicial = String(contextoDDA.nivel_estresse_inicial || contextoDDA.estresse_inicial || 'medio').toLowerCase();
-    const estabilidade = telemetria?.estabilidade_atencao.classificacao || 'moderada';
-
-    if (estabilidade === 'alta') {
+    // 1. Desempenho
+    const precisao = telemetria?.precisao;
+    const avaliadas = precisao ? precisao.total_acertos + precisao.total_erros : 0;
+    if (precisao && avaliadas > 0) {
       analises.push(
-        `O paciente demonstrou excelente regulação comportamental após os primeiros minutos de sessão, mantendo atenção sustentada com índice de estabilidade elevado (${telemetria?.estabilidade_atencao.indice_estabilidade}%).`
-      );
-    } else if (estabilidade === 'baixa') {
-      analises.push(
-        `O paciente iniciou com nível de estresse '${estresseInicial}' e apresentou oscilações atencionais ao longo da partida, demandando pausas de autorregulação e suporte contextual.`
+        `Precisão de ${precisao.taxa_precisao_percentual}%: ${precisao.total_acertos} acertos e ${precisao.total_erros} erros em ${avaliadas} tentativas avaliadas.`
       );
     } else {
+      analises.push('Sem tentativas avaliadas (acerto/erro) na telemetria desta sessão.');
+    }
+
+    // 2. Tempo de resposta
+    if (telemetria && telemetria.tempo_resposta.total_amostras > 0) {
+      const { media, unidade, total_amostras } = telemetria.tempo_resposta;
+      analises.push(`Tempo médio de resposta: ${media} ${unidade || 'segundos'} (${total_amostras} amostras).`);
+    }
+
+    // 3. Estabilidade de atenção (índice calculado, sem adjetivo clínico)
+    if (telemetria && avaliadas > 0) {
       analises.push(
-        `O paciente manteve nível de regulação comportamental consistente com o contexto inicial (${estresseInicial}), respondendo positivamente aos estímulos graduais do jogo.`
+        `Índice de estabilidade de atenção: ${telemetria.estabilidade_atencao.indice_estabilidade}% (classificação '${telemetria.estabilidade_atencao.classificacao}').`
       );
     }
 
-    // 2. Análise de Intervenções Adaptativas de DDA e Desempenho
-    if (intervencoesDDA > 0) {
-      analises.push(
-        `O algoritmo de Ajuste Dinâmico de Dificuldade (DDA) realizou ${intervencoesDDA} modulação(ões) adaptativa(s) durante a partida para equilibrar o desafio cognitivo e mitigar sobrecarga sensorial.`
-      );
-    } else if (taxaConclusao >= 80) {
-      analises.push(
-        `Desempenho excelente com taxa de conclusão de ${taxaConclusao}%, sem necessidade de intervenções redutoras de dificuldade pelo algoritmo adaptativo.`
-      );
-    } else {
-      analises.push(
-        `O desafio clínico foi mantido estável sem acionamentos críticos de redução de dificuldade.`
-      );
-    }
+    // 4. Ajustes de dificuldade registrados
+    analises.push(
+      intervencoesDDA > 0
+        ? `${intervencoesDDA} ajuste(s) de dificuldade (Ajuste Dinâmico de Dificuldade) registrado(s) na sessão.`
+        : 'Nenhum ajuste de dificuldade registrado na sessão.'
+    );
 
-    // 3. Análise de Gatilhos Sensoriais e Metas Clínicas
+    // 5. Contexto pré-sessão informado pelo terapeuta
     const gatilhos = contextoDDA.gatilhos_sensoriais_evitar || contextoDDA.gatilhos_a_evitar;
     if (Array.isArray(gatilhos) && gatilhos.length > 0) {
-      analises.push(
-        `Houve preservação estrita do isolamento de gatilhos aversivos (${gatilhos.join(', ')}), prevenindo respostas de hipersensibilidade no paciente.`
-      );
+      analises.push(`Gatilhos sensoriais a evitar informados no pré-sessão: ${gatilhos.join(', ')}.`);
     }
-
     const objetivoClinico = contextoDDA.objetivo_clinico || contextoDDA.meta_terapeutica;
     if (typeof objetivoClinico === 'string' && objetivoClinico.trim() !== '') {
-      analises.push(
-        `Progresso clinicamente favorável observado em relação ao objetivo terapêutico pactuado ('${objetivoClinico}').`
-      );
-    }
-
-    // 4. Análise de Tempo de Reação / Resposta Cognitiva
-    if (telemetria && telemetria.tempo_resposta.total_amostras > 0) {
-      const media = telemetria.tempo_resposta.media;
-      const unidade = telemetria.tempo_resposta.unidade || 'segundos';
-      analises.push(
-        `Tempo médio de resposta apurado em ${media} ${unidade}, demonstrando processamento cognitivo dentro dos limiares terapêuticos esperados.`
-      );
+      analises.push(`Objetivo clínico da sessão: '${objetivoClinico}'.`);
     }
 
     return analises;

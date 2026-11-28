@@ -5,6 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { sessaoRoutes } from '../routes/sessao.routes.js';
 import { SessaoTokenService } from '../services/sessao-token.service.js';
+import { SessaoIaAnaliseService } from '../services/sessao-ia-analise.service.js';
 import { SessaoModel } from '../models/sessao.model.js';
 
 // Helper para criar mocks de request/response de forma padronizada
@@ -39,6 +40,12 @@ describe('Feature Sessão - Estrutura e Serviços Base', () => {
   it('deve gerar código de pareamento no formato alfanumérico XXXX-XXXX', () => {
     const token = SessaoTokenService.gerarCodigoPareamento();
     expect(token).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  });
+
+  it('nunca gera caracteres ambíguos no PIN (O, 0, I, 1, L)', () => {
+    for (let i = 0; i < 500; i++) {
+      expect(SessaoTokenService.gerarCodigoPareamento()).not.toMatch(/[O0I1L]/);
+    }
   });
 
   it('deve expor métodos estáticos do SessaoModel', () => {
@@ -570,8 +577,21 @@ describe('SessaoController.finalizar', () => {
       return { id: 'relatorio-uuid-1', ...dto };
     };
 
+    // Telemetria real da sessão: 1 acerto e 3 erros
+    const { TelemetriaAgregacaoService } = await import('../../telemetria/services/telemetria-agregacao.service.js');
+    const telemetria = TelemetriaAgregacaoService.agregarEventos(
+      ['sim', 'nao', 'nao', 'nao'].map((valor, i) => ({
+        sessao_id: uuidValido,
+        tipo_evento: 'interacao_paciente',
+        dados: { id_metrica: 'acerto', valor },
+        data_hora: new Date(Date.now() - (60 - i) * 1000).toISOString(),
+      }))
+    );
+    const spyCompilar = vi.spyOn(TelemetriaAgregacaoService, 'compilarPorSessaoId').mockResolvedValue(telemetria);
+
     const { mockReq, mockRes, getStatus, getJson } = criarMocks({}, { id: uuidValido }, { id: '11111111-1111-1111-1111-111111111111' });
     await SessaoController.finalizar(mockReq, mockRes);
+    spyCompilar.mockRestore();
 
     SessaoModel.buscarPorId = originalBuscar;
     SessaoModel.finalizarSessao = originalFinalizar;
@@ -583,10 +603,13 @@ describe('SessaoController.finalizar', () => {
     expect(resposta.data.relatorio).toBeDefined();
     expect(resposta.data.relatorio.token_sessao).toBe('4M5S-8U7B');
     expect(resposta.data.relatorio.duracao_segundos).toBeGreaterThanOrEqual(1199);
-    expect(resposta.data.relatorio.resumo.taxa_conclusao).toBe(85.5);
-    expect(resposta.data.relatorio.resumo.intervencoes_dda).toBe(4);
+    // Números vêm da telemetria, não do antigo relatório fixo (85.5 / 4 / nivel_frustracao)
+    expect(resposta.data.relatorio.resumo.taxa_conclusao).not.toBe(85.5);
+    expect(resposta.data.relatorio.resumo.intervencoes_dda).not.toBe(4);
     expect(Array.isArray(resposta.data.relatorio.analises_ia)).toBe(true);
-    expect(resposta.data.relatorio.metricas_agregadas[0].id_metrica).toBe('nivel_frustracao');
+    expect(resposta.data.relatorio.analises_ia).not.toContain(
+      'O paciente demonstrou excelente regulação após os primeiros 5 minutos.'
+    );
 
     // Valida persistência no banco (3FN pura: apenas sessao_id, conteudo e dados_ia_json)
     expect(relatorioPersistido).not.toBeNull();
@@ -868,7 +891,7 @@ describe('SessaoTokenService — Geração e Validação de Token', () => {
     expect(resultado.motivo).toBeUndefined();
   });
 
-  it('gerarRelatorioIA deve processar sessão finalizada e retornar Contrato 4', () => {
+  it('sintetizarRelatorio deve processar sessão finalizada e retornar Contrato 4 sem valores inventados', () => {
     const sessaoMock: any = {
       id: 'sessao-1',
       session_token: 'ABCD-1234',
@@ -879,14 +902,16 @@ describe('SessaoTokenService — Geração e Validação de Token', () => {
       data_hora_fim: new Date().toISOString(),
     };
 
-    const relatorio = SessaoTokenService.gerarRelatorioIA(sessaoMock);
+    const relatorio = SessaoIaAnaliseService.sintetizarRelatorio(sessaoMock, null);
     expect(relatorio).not.toBeNull();
     expect(relatorio?.token_sessao).toBe('ABCD-1234');
     expect(relatorio?.duracao_segundos).toBeGreaterThanOrEqual(599);
-    expect(relatorio?.resumo.taxa_conclusao).toBe(85.5);
+    // Sem telemetria não há o que concluir: nunca o antigo 85.5 fixo
+    expect(relatorio?.resumo.taxa_conclusao).not.toBe(85.5);
+    expect(relatorio?.resumo.intervencoes_dda).not.toBe(4);
   });
 
-  it('gerarRelatorioIA deve retornar null se a sessão não estiver com status finalizada', () => {
+  it('sintetizarRelatorio deve retornar null se a sessão não estiver com status finalizada', () => {
     const sessaoEmAndamento: any = {
       id: 'sessao-2',
       session_token: 'ABCD-1234',
@@ -895,12 +920,12 @@ describe('SessaoTokenService — Geração e Validação de Token', () => {
       paciente_id: 'paciente-1',
     };
 
-    const relatorio = SessaoTokenService.gerarRelatorioIA(sessaoEmAndamento);
+    const relatorio = SessaoIaAnaliseService.sintetizarRelatorio(sessaoEmAndamento, null);
     expect(relatorio).toBeNull();
 
   });
 
-  it('gerarRelatorioIA deve retornar null para modo livre ou sem paciente_id (RN01)', () => {
+  it('sintetizarRelatorio deve retornar null para modo livre ou sem paciente_id (RN01)', () => {
     const sessaoLivre: any = {
       id: 'sessao-3',
       session_token: 'ABCD-1234',
@@ -909,7 +934,7 @@ describe('SessaoTokenService — Geração e Validação de Token', () => {
       paciente_id: null,
     };
 
-    const relatorio = SessaoTokenService.gerarRelatorioIA(sessaoLivre);
+    const relatorio = SessaoIaAnaliseService.sintetizarRelatorio(sessaoLivre, null);
     expect(relatorio).toBeNull();
 
   });

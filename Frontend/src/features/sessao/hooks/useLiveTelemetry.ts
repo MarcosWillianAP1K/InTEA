@@ -2,107 +2,204 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { SessionSocketManager, type EventoTelemetriaPayload } from "@/core/web.socket";
 import type { MetricasTelemetria, PontoHistoricoTelemetria } from "../types";
 
-// ============================================================================
-// HOOK REATIVO: useLiveTelemetry (Front-end 2 — Luma Maiara)
-// ============================================================================
-
 export interface UseLiveTelemetryOptions {
   habilitado?: boolean;
   maxPontosHistorico?: number;
   initialMetricas?: Partial<MetricasTelemetria>;
+  inicioSessaoIso?: string | null;
+}
+
+interface EstadoInternoTelemetria {
+  metricas: MetricasTelemetria;
+  somaTemposMs: number;
+  contagemTempos: number;
+}
+
+function criarEstadoInicial(initialMetricas?: Partial<MetricasTelemetria>): EstadoInternoTelemetria {
+  return {
+    metricas: {
+      acertos: initialMetricas?.acertos ?? 0,
+      erros: initialMetricas?.erros ?? 0,
+      tempoMedioRespostaMs: initialMetricas?.tempoMedioRespostaMs ?? 0,
+      nivelEngajamento: initialMetricas?.nivelEngajamento ?? null,
+      nivelAtencao: initialMetricas?.nivelAtencao ?? null,
+      nivelEstresseAtual: initialMetricas?.nivelEstresseAtual ?? null,
+      totalEventos: initialMetricas?.totalEventos ?? 0,
+    },
+    somaTemposMs: 0,
+    contagemTempos: 0,
+  };
+}
+
+function formatarMinSeg(totalSegundos: number): string {
+  const seg = Math.max(0, Math.floor(totalSegundos));
+  const min = Math.floor(seg / 60);
+  const resto = seg % 60;
+  return `${min.toString().padStart(2, "0")}:${resto.toString().padStart(2, "0")}`;
+}
+
+function resolverTimestampEventoMs(evento: EventoTelemetriaPayload): number {
+  const candidato = evento.data_hora || evento.recebido_em;
+  if (typeof candidato === "string" && candidato.trim().length > 0) {
+    const parsed = Date.parse(candidato);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return Date.now();
 }
 
 /**
- * Hook for reactive consumption and real-time telemetry aggregation via WebSocket.
- * Computes clinical metrics, accuracy rate, and maintains sliding attention/engagement series.
- *
- * @param options - Optional initialization settings, history limits, and initial metrics.
- * @returns Object containing consolidated metrics, time series history, and handler methods.
+ * Hook for reactive consumption and real-time telemetry aggregation via WebSocket (Contract 3).
+ * Reads exclusively `dados.id_metrica` and `dados.valor`, using real timestamps on the X axis.
  */
 export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
-  const { habilitado = true, maxPontosHistorico = 20, initialMetricas } = options;
+  const {
+    habilitado = true,
+    maxPontosHistorico = 20,
+    initialMetricas,
+    inicioSessaoIso,
+  } = options;
 
-  const [metricas, setMetricas] = useState<MetricasTelemetria>({
-    acertos: initialMetricas?.acertos ?? 0,
-    erros: initialMetricas?.erros ?? 0,
-    tempoMedioRespostaMs: initialMetricas?.tempoMedioRespostaMs ?? 0,
-    nivelEngajamento: initialMetricas?.nivelEngajamento ?? 85,
-    nivelAtencao: initialMetricas?.nivelAtencao ?? 90,
-    nivelEstresseAtual: initialMetricas?.nivelEstresseAtual ?? 1,
-    totalEventos: initialMetricas?.totalEventos ?? 0,
-  });
-
+  const [estado, setEstado] = useState<EstadoInternoTelemetria>(() =>
+    criarEstadoInicial(initialMetricas)
+  );
   const [historico, setHistorico] = useState<PontoHistoricoTelemetria[]>([]);
-  const contadorSegundosRef = useRef<number>(0);
-  const totalTemposRef = useRef<{ soma: number; contagem: number }>({
-    soma: 0,
-    contagem: 0,
-  });
+
+  const inicioReferenciaMsRef = useRef<number | null>(
+    inicioSessaoIso && Number.isFinite(Date.parse(inicioSessaoIso))
+      ? Date.parse(inicioSessaoIso)
+      : null
+  );
+
+  useEffect(() => {
+    if (inicioSessaoIso) {
+      const parsed = Date.parse(inicioSessaoIso);
+      if (Number.isFinite(parsed)) {
+        inicioReferenciaMsRef.current = parsed;
+      }
+    }
+  }, [inicioSessaoIso]);
 
   /**
-   * Processes a single telemetry payload event, updating hit/miss counters, response times, and the chart series.
+   * Processes a single Contract 3 telemetry event (`dados.id_metrica` / `dados.valor`).
    */
   const processarEvento = useCallback(
     (evento: EventoTelemetriaPayload) => {
-      contadorSegundosRef.current += 1;
-      const segundoAtual = contadorSegundosRef.current;
-      const min = Math.floor(segundoAtual / 60);
-      const sec = segundoAtual % 60;
-      const tempoFormatado = `${min.toString().padStart(2, "0")}:${sec.toString().padStart(2, "0")}`;
-
-      const { dados } = evento;
-      const isAcerto =
-        dados.acerto === true ||
-        evento.tipo_evento === "acerto" ||
-        dados.id_metrica === "acerto";
-      const isErro =
-        dados.acerto === false ||
-        evento.tipo_evento === "erro" ||
-        dados.id_metrica === "erro";
-
-      let tempoResposta = typeof dados.tempo_resposta_ms === "number" ? dados.tempo_resposta_ms : undefined;
-      if (tempoResposta === undefined && dados.id_metrica === "tempo_resposta" && typeof dados.valor === "number") {
-        tempoResposta = dados.valor > 100 ? dados.valor : dados.valor * 1000;
+      const dados = evento?.dados;
+      if (!dados || typeof dados.id_metrica !== "string") {
+        return;
       }
 
-      setMetricas((prev) => {
-        const novosAcertos = isAcerto ? prev.acertos + 1 : prev.acertos;
-        const novosErros = isErro ? prev.erros + 1 : prev.erros;
-        const novoTotal = prev.totalEventos + 1;
+      const idMetrica = dados.id_metrica.trim().toLowerCase();
+      const valor = dados.valor;
+      if (!idMetrica || valor === undefined) {
+        return;
+      }
 
-        if (tempoResposta !== undefined && tempoResposta > 0) {
-          totalTemposRef.current.soma += tempoResposta;
-          totalTemposRef.current.contagem += 1;
+      const tsEventoMs = resolverTimestampEventoMs(evento);
+      if (inicioReferenciaMsRef.current === null) {
+        inicioReferenciaMsRef.current = tsEventoMs;
+      }
+
+      const segundoAtual = Math.max(
+        0,
+        Math.floor((tsEventoMs - inicioReferenciaMsRef.current) / 1000)
+      );
+      const tempoFormatado = formatarMinSeg(segundoAtual);
+
+      const isAcerto =
+        (idMetrica === "acerto" &&
+          (valor === true || valor === 1 || valor === "true" || valor === "sim")) ||
+        (idMetrica === "acertos" && typeof valor === "number" && valor > 0);
+
+      // "sim"/"nao": acerto declarado como categórica no manifesto (ex.: Toque no Alvo).
+      const isErro =
+        (idMetrica === "acerto" &&
+          (valor === false || valor === 0 || valor === "false" || valor === "nao")) ||
+        (idMetrica === "erro" &&
+          (valor === true || valor === 1 || valor === "true")) ||
+        (idMetrica === "erros" && typeof valor === "number" && valor > 0);
+
+      let tempoRespostaMs: number | undefined;
+      if (
+        (idMetrica === "tempo_resposta" ||
+          idMetrica === "tempo_resposta_ms" ||
+          idMetrica === "tempo_reacao" ||
+          idMetrica === "tempo_reacao_ms") &&
+        typeof valor === "number" &&
+        Number.isFinite(valor) &&
+        valor > 0
+      ) {
+        if (idMetrica.endsWith("_ms")) {
+          tempoRespostaMs = valor;
+        } else {
+          tempoRespostaMs = valor > 100 ? valor : valor * 1000;
         }
+      }
+
+      const valorEngajamento =
+        idMetrica === "engajamento" &&
+        typeof valor === "number" &&
+        Number.isFinite(valor)
+          ? Math.min(100, Math.max(0, valor))
+          : null;
+
+      const valorAtencao =
+        idMetrica === "atencao" &&
+        typeof valor === "number" &&
+        Number.isFinite(valor)
+          ? Math.min(100, Math.max(0, valor))
+          : null;
+
+      const valorEstresse =
+        idMetrica === "estresse" &&
+        typeof valor === "number" &&
+        Number.isFinite(valor)
+          ? Math.min(5, Math.max(1, Math.round(valor)))
+          : null;
+
+      setEstado((prev) => {
+        const novosAcertos = isAcerto
+          ? prev.metricas.acertos + (idMetrica === "acertos" && typeof valor === "number" ? valor : 1)
+          : prev.metricas.acertos;
+        const novosErros = isErro
+          ? prev.metricas.erros + (idMetrica === "erros" && typeof valor === "number" ? valor : 1)
+          : prev.metricas.erros;
+
+        const novaSomaTempos =
+          tempoRespostaMs !== undefined
+            ? prev.somaTemposMs + tempoRespostaMs
+            : prev.somaTemposMs;
+        const novaContagemTempos =
+          tempoRespostaMs !== undefined
+            ? prev.contagemTempos + 1
+            : prev.contagemTempos;
 
         const mediaResposta =
-          totalTemposRef.current.contagem > 0
-            ? Math.round(totalTemposRef.current.soma / totalTemposRef.current.contagem)
-            : prev.tempoMedioRespostaMs;
-
-        const novoEngajamento =
-          typeof dados.engajamento === "number"
-            ? Math.min(100, Math.max(0, dados.engajamento))
-            : prev.nivelEngajamento;
-
-        const novaAtencao =
-          typeof dados.atencao === "number"
-            ? Math.min(100, Math.max(0, dados.atencao))
-            : prev.nivelAtencao;
-
-        const novoEstresse =
-          typeof dados.estresse === "number"
-            ? Math.min(5, Math.max(1, Math.round(dados.estresse)))
-            : prev.nivelEstresseAtual;
+          novaContagemTempos > 0
+            ? Math.round(novaSomaTempos / novaContagemTempos)
+            : prev.metricas.tempoMedioRespostaMs;
 
         return {
-          acertos: novosAcertos,
-          erros: novosErros,
-          tempoMedioRespostaMs: mediaResposta,
-          nivelEngajamento: novoEngajamento,
-          nivelAtencao: novaAtencao,
-          nivelEstresseAtual: novoEstresse,
-          totalEventos: novoTotal,
+          somaTemposMs: novaSomaTempos,
+          contagemTempos: novaContagemTempos,
+          metricas: {
+            acertos: novosAcertos,
+            erros: novosErros,
+            tempoMedioRespostaMs: mediaResposta,
+            nivelEngajamento:
+              valorEngajamento !== null
+                ? valorEngajamento
+                : prev.metricas.nivelEngajamento,
+            nivelAtencao:
+              valorAtencao !== null ? valorAtencao : prev.metricas.nivelAtencao,
+            nivelEstresseAtual:
+              valorEstresse !== null
+                ? valorEstresse
+                : prev.metricas.nivelEstresseAtual,
+            totalEventos: prev.metricas.totalEventos + 1,
+          },
         };
       });
 
@@ -110,9 +207,11 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
         const ponto: PontoHistoricoTelemetria = {
           tempoFormatado,
           segundo: segundoAtual,
-          atencao: typeof dados.atencao === "number" ? dados.atencao : 85,
-          engajamento: typeof dados.engajamento === "number" ? dados.engajamento : 80,
-          estresse: typeof dados.estresse === "number" ? dados.estresse : 1,
+          atencao: valorAtencao,
+          engajamento: valorEngajamento,
+          estresse: valorEstresse,
+          idMetrica,
+          valor,
         };
         const novoHistorico = [...prev, ponto];
         if (novoHistorico.length > maxPontosHistorico) {
@@ -137,29 +236,20 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
     };
   }, [habilitado, processarEvento]);
 
-  /**
-   * Resets accumulated metric counters and clears the historical telemetry chart series.
-   */
   const limparTelemetria = useCallback(() => {
-    setMetricas({
-      acertos: 0,
-      erros: 0,
-      tempoMedioRespostaMs: 0,
-      nivelEngajamento: 0,
-      nivelAtencao: 0,
-      nivelEstresseAtual: 1,
-      totalEventos: 0,
-    });
+    setEstado(criarEstadoInicial());
     setHistorico([]);
-    contadorSegundosRef.current = 0;
-    totalTemposRef.current = { soma: 0, contagem: 0 };
-  }, []);
+    inicioReferenciaMsRef.current =
+      inicioSessaoIso && Number.isFinite(Date.parse(inicioSessaoIso))
+        ? Date.parse(inicioSessaoIso)
+        : null;
+  }, [inicioSessaoIso]);
 
   return {
-    metricas,
+    metricas: estado.metricas,
     historico,
     processarEvento,
     limparTelemetria,
-    temDados: metricas.totalEventos > 0,
+    temDados: estado.metricas.totalEventos > 0,
   };
 }

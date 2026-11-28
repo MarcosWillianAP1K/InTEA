@@ -8,12 +8,12 @@ import { supabase } from '../../../core/supabase/supabase.client.js';
 import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, Sessao } from '../models/sessao.model.js';
 import { RelatorioSessaoModel, RelatorioIAContrato } from '../models/relatorio.model.js';
 import { AnotacaoClinicaModel } from '../../anotacao/models/anotacao.model.js';
-import { SessaoTokenService } from './sessao-token.service.js';
 import { SessaoIaAnaliseService } from './sessao-ia-analise.service.js';
 import { TelemetriaModel, TelemetriaEvento } from '../../telemetria/models/telemetria.model.js';
 import {
   TelemetriaAgregacaoService,
   TelemetriaConsolidada,
+  classificarAcerto,
 } from '../../telemetria/services/telemetria-agregacao.service.js';
 import { ManifestoJogo } from '../../jogos/models/jogo.model.js';
 import { validarUUID } from '../../../core/utils/validators.js';
@@ -296,12 +296,12 @@ function extrairTentativasGrafico(
   let index = 1;
 
   for (const evt of eventos) {
-    const tipo = evt.tipo_evento?.toLowerCase() || '';
     const idMetrica = evt.dados?.id_metrica || '';
     const valor = evt.dados?.valor;
 
-    const isAcerto = tipo === 'acerto' || idMetrica === 'acerto' || valor === 'acerto' || valor === true;
-    const isErro = tipo === 'erro' || idMetrica === 'erro' || valor === 'erro' || valor === false;
+    const classificacao = classificarAcerto(evt);
+    const isAcerto = classificacao === 'acerto';
+    const isErro = classificacao === 'erro';
     const isTempo = typeof valor === 'number' && (idMetrica === 'tempo_resposta' || idMetrica === 'tempo_reacao');
 
     if (isAcerto || isErro || isTempo) {
@@ -574,15 +574,8 @@ export class SessaoResultadoService {
           dados_ia_json: relatorioRes.dados_ia_json,
         };
       } else {
-        // Tenta síntese canônica via SessaoIaAnaliseService (Card 2.2)
-        const relatorioIaService = SessaoIaAnaliseService.sintetizarRelatorio(sessao, telemetriaConsolidada);
-        // Fallback de retrocompatibilidade com SessaoTokenService
-        const relatorioFallback = SessaoTokenService.gerarRelatorioIA(sessao);
-        // Dá preferência ao mock se modificado em testes específicos
-        const relatorioEfetivo =
-          relatorioFallback && relatorioFallback.resumo.taxa_conclusao !== 85.5
-            ? relatorioFallback
-            : relatorioIaService || relatorioFallback;
+        // Sem relatório gravado: síntese a partir da telemetria real (nunca valores fixos)
+        const relatorioEfetivo = SessaoIaAnaliseService.sintetizarRelatorio(sessao, telemetriaConsolidada);
 
         if (relatorioEfetivo) {
           relatorioConsolidado = {

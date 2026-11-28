@@ -122,6 +122,21 @@ describe('Card 2.1 — TelemetriaAgregacaoService.agregarEventos (Pura em Memór
     expect(consolidado.violacoes_rn02).toHaveLength(0);
   });
 
+  it('deve contar acerto categórico sim/nao e não contar tempo_resposta como outro toque (Toque no Alvo)', () => {
+    const tentativa = (valor: string, segundo: number): TelemetriaEvento[] => [
+      { sessao_id: 's', tipo_evento: 'interacao_paciente', dados: { id_metrica: 'tempo_resposta', valor: 2.5 }, data_hora: `2026-10-08T10:00:${String(segundo).padStart(2, '0')}Z` },
+      { sessao_id: 's', tipo_evento: 'interacao_paciente', dados: { id_metrica: 'acerto', valor }, data_hora: `2026-10-08T10:00:${String(segundo).padStart(2, '0')}Z` },
+    ];
+    const eventos = [...tentativa('sim', 1), ...tentativa('nao', 2), ...tentativa('nao', 3), ...tentativa('nao', 4)];
+
+    const consolidado = TelemetriaAgregacaoService.agregarEventos(eventos);
+
+    expect(consolidado.precisao.total_acertos).toBe(1);
+    expect(consolidado.precisao.total_erros).toBe(3);
+    expect(consolidado.precisao.taxa_precisao_percentual).toBe(25);
+    expect(consolidado.precisao.total_toques).toBe(4);
+  });
+
   it('deve calcular taxa de precisão e toques a partir de eventos de acerto e erro', () => {
     const eventos: TelemetriaEvento[] = [
       {

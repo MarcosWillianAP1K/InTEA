@@ -27,7 +27,7 @@ import {
 } from "@/features/sessao";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
 import { usePacienteStore } from "@/features/paciente/store/paciente.store";
-import { SessionSocketManager } from "@/core/web.socket";
+import { SessionSocketManager, traduzirErroComando } from "@/core/web.socket";
 import { toast } from "sonner";
 
 /**
@@ -96,37 +96,62 @@ export function PainelPage() {
     abrirModalPreSessao();
   }
 
-  const handleTogglePausa = async (sessaoId: string, statusAtual: string) => {
+  const handleTogglePausa = async (
+    sessaoId: string,
+    statusAtual: StatusSessaoResumo,
+    sessionToken?: string
+  ) => {
     const isPausada = statusAtual === "pausada";
     const novoStatus: StatusSessaoResumo = isPausada ? "em_andamento" : "pausada";
+    const storeState = useSessionStore.getState();
+    const isMesmaSessaoAtiva = storeState.sessaoId === sessaoId;
+    const pinSessao =
+      sessionToken ||
+      (isMesmaSessaoAtiva ? storeState.pareamento?.sessionToken : undefined);
 
-    // 1. Atualização otimista e reativa na lista de sessões recentes
+    // 1. Se houver socket conectado e PIN disponível, exige ack do servidor
+    const manager = SessionSocketManager.getInstance();
+    if (pinSessao && manager.getSocket()?.connected) {
+      const ack = await manager.enviarComando({
+        tipo: isPausada ? "retomar" : "pausar",
+        sessionToken: pinSessao,
+      });
+
+      if (!ack.sucesso) {
+        toast.error(traduzirErroComando(ack));
+        return;
+      }
+    }
+
+    // 2. Atualização otimista na lista de sessões recentes
     setSessoesRecentes((prev) =>
       prev.map((s) => (s.id === sessaoId ? { ...s, status: novoStatus } : s))
     );
 
-    // 2. Notifica store Zustand e socket WebSocket para o jogo
-    if (isPausada) {
-      useSessionStore.getState().retomarSessao();
-      SessionSocketManager.getInstance().enviarComando({
-        tipo: "retomar",
-        sessionToken: sessaoId,
-      });
-      toast.success("Intervenção retomada.");
-    } else {
-      useSessionStore.getState().pausarSessao();
-      SessionSocketManager.getInstance().enviarComando({
-        tipo: "pausar",
-        sessionToken: sessaoId,
-      });
-      toast.info("Intervenção pausada.");
-    }
-
-    // 3. Persistência no Banco de Dados
+    // 3. Persistência no Banco de Dados (sempre com UUID)
     try {
       await sessaoService.atualizarStatus(sessaoId, novoStatus);
-    } catch (err) {
-      console.error("Erro ao sincronizar status de pausa no backend:", err);
+    } catch {
+      setSessoesRecentes((prev) =>
+        prev.map((s) => (s.id === sessaoId ? { ...s, status: statusAtual } : s))
+      );
+      toast.error("Não foi possível atualizar o status da sessão no servidor.");
+      return;
+    }
+
+    // 4. Sincroniza store Zustand apenas se for a sessão ativa correspondente
+    if (isMesmaSessaoAtiva) {
+      if (isPausada) {
+        storeState.retomarSessao();
+      } else {
+        storeState.pausarSessao();
+      }
+    }
+
+    if (isPausada) {
+      toast.success("Intervenção retomada.");
+    } else {
+      toast.info("Intervenção pausada.");
     }
   };
 
@@ -330,7 +355,9 @@ export function PainelPage() {
               dataHoraInicio={sessao.dataHora}
               status={sessao.status}
               concluindo={concluindoSessaoId === sessao.id}
-              onTogglePausa={() => handleTogglePausa(sessao.id, sessao.status)}
+              onTogglePausa={() =>
+                void handleTogglePausa(sessao.id, sessao.status, sessao.sessionToken)
+              }
               onCockpitClick={() => navigate(`/sessao/${sessao.id}/monitoramento`)}
               onConcluirClick={() => void handleConcluirSessao(sessao.id)}
               onVerRelatorioClick={() => navigate(`/sessao/${sessao.id}/resultado`)}

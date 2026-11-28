@@ -18,6 +18,10 @@ import { SessaoResultadoService } from '../services/sessao-resultado.service.js'
 import { RelatorioSessaoModel } from '../models/relatorio.model.js';
 import { SessaoGateway, RespostaComandoAck, EquipePresencaEvento } from '../../../core/websocket/sessao.gateway.js';
 import { AuthenticatedRequest } from '../../../core/middlewares/auth.middleware.js';
+import { PacienteModel } from '../../paciente/models/paciente.model.js';
+import { supabase } from '../../../core/supabase/supabase.client.js';
+
+type SupabaseUserResponse = Awaited<ReturnType<typeof supabase.auth.getUser>>;
 
 // UUIDs válidos RFC 4122 v4
 const UUID_TERAPEUTA_A = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
@@ -144,11 +148,12 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
     }
   });
 
-  function conectarSocketCliente(): Promise<ClientSocket> {
+  function conectarSocketCliente(token?: string): Promise<ClientSocket> {
     return new Promise((resolve, reject) => {
       const socket = ioc(wsUrl, {
         transports: ['websocket'],
         forceNew: true,
+        ...(token ? { auth: { token } } : {}),
       });
       socket.on('connect', () => {
         socketsAtivos.push(socket);
@@ -453,10 +458,23 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
   // 4. WebSocket: Observador de Equipe e Isolamento de Comandos
   // ============================================================================
   describe('4. WebSocket SessaoGateway — Acompanhamento Multidisciplinar ao Vivo (RF18, RF21, RNF01)', () => {
-    it('deve emitir equipe_presenca_atualizada e contabilizar observador_equipe conectado na sala', async () => {
+    beforeEach(() => {
       vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValue(criarSessaoMock());
-      const socketObservador = await conectarSocketCliente();
-      const socketTerapeuta = await conectarSocketCliente();
+      vi.spyOn(PacienteModel, 'possuiAcessoClinico').mockResolvedValue(true);
+      vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
+        if (jwt === 'jwt-terapeuta-a') {
+          return { data: { user: { id: UUID_TERAPEUTA_A } }, error: null } as unknown as SupabaseUserResponse;
+        }
+        if (jwt === 'jwt-terapeuta-b') {
+          return { data: { user: { id: UUID_TERAPEUTA_B } }, error: null } as unknown as SupabaseUserResponse;
+        }
+        return { data: { user: null }, error: { message: 'invalid' } } as unknown as SupabaseUserResponse;
+      });
+    });
+
+    it('deve emitir equipe_presenca_atualizada e contabilizar observador_equipe conectado na sala', async () => {
+      const socketObservador = await conectarSocketCliente('jwt-terapeuta-b');
+      const socketTerapeuta = await conectarSocketCliente('jwt-terapeuta-a');
 
       const presencaPromise = new Promise<EquipePresencaEvento>((resolve) => {
         socketObservador.on('equipe_presenca_atualizada', (evento: EquipePresencaEvento) => {
@@ -504,7 +522,7 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
 
     it('deve permitir que observador_equipe receba telemetria ao vivo da sessão', async () => {
       const socketDispositivo = await conectarSocketCliente();
-      const socketObservador = await conectarSocketCliente();
+      const socketObservador = await conectarSocketCliente('jwt-terapeuta-b');
 
       // Observador entra como observador_equipe
       await new Promise<void>((resolve) => {
@@ -543,7 +561,7 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
     });
 
     it('deve rejeitar comandos clínicos emitidos por observador_equipe com PERMISSAO_NEGADA (RF21)', async () => {
-      const socketObservador = await conectarSocketCliente();
+      const socketObservador = await conectarSocketCliente('jwt-terapeuta-b');
 
       await new Promise<void>((resolve) => {
         socketObservador.emit(
@@ -580,8 +598,7 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
     });
 
     it('deve permitir comandos clínicos emitidos pelo terapeuta condutor da sessão', async () => {
-      vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValue(criarSessaoMock());
-      const socketTerapeuta = await conectarSocketCliente();
+      const socketTerapeuta = await conectarSocketCliente('jwt-terapeuta-a');
       const socketDispositivo = await conectarSocketCliente();
 
       // Dispositivo do paciente entra na sessão

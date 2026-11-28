@@ -156,8 +156,9 @@ describe('Card 2.2 — SessaoIaAnaliseService (Síntese Analítica do Agente de 
 
     const textos = resultado?.analises_ia.join(' ') || '';
 
-    // Deve mencionar regulação
-    expect(textos).toContain('regulação comportamental');
+    // Deve trazer a precisão medida e nenhum julgamento clínico sem base
+    expect(textos).toContain('Precisão de 80%');
+    expect(textos).not.toMatch(/excelente|favorável|preservação estrita|limiares terapêuticos/);
     // Deve mencionar DDA
     expect(textos).toContain('Ajuste Dinâmico de Dificuldade');
     // Deve mencionar gatilhos a evitar do contexto
@@ -166,6 +167,19 @@ describe('Card 2.2 — SessaoIaAnaliseService (Síntese Analítica do Agente de 
     expect(textos).toContain('foco_atencional');
     // Deve mencionar tempo de resposta
     expect(textos).toContain('2.4 segundos');
+  });
+
+  it('não deve inventar intervenções DDA a partir do número de erros quando nada foi registrado', () => {
+    const semRegistroDda: TelemetriaConsolidada = {
+      ...telemetriaConsolidadaMock,
+      contagem_por_tipo: { acerto: 10, erro: 40 },
+      precisao: { total_toques: 50, total_acertos: 10, total_erros: 40, taxa_precisao_percentual: 20 },
+    };
+
+    const resultado = SessaoIaAnaliseService.sintetizarRelatorio(sessaoClinicaFinalizada, semRegistroDda);
+
+    expect(resultado?.resumo.intervencoes_dda).toBe(0);
+    expect(resultado?.analises_ia.join(' ')).toContain('Nenhum ajuste de dificuldade registrado');
   });
 
   it('deve mapear metricas_agregadas no formato canônico do Contrato 4', () => {

@@ -9,15 +9,8 @@ export interface TelemetriaChartProps {
 }
 
 /**
- * ============================================================================
- * COMPONENTE: TelemetriaChart (Front-end 2 — Luma Maiara / Card 4.1)
- * Renderização SVG vetorial reativa e ultraleve de séries temporais clínicas
- * ============================================================================
- */
-
-/**
  * Real-time vector SVG chart for continuous visualization of patient engagement and attention.
- * Renders high-performance dynamic curves without heavy third-party dependencies.
+ * Renders dynamic curves strictly from received telemetry points without fabricated defaults.
  */
 export const TelemetriaChart = React.memo(function TelemetriaChart({
   historico,
@@ -52,37 +45,53 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
     );
   }
 
-  // Gera coordenadas SVG
   const pontos = historico.length === 1 ? [historico[0], historico[0]] : historico;
   const stepX = (width - paddingX * 2) / Math.max(1, pontos.length - 1);
 
-  // Normaliza valores 0..100 para a altura SVG
   const getCoordinates = (value: number, index: number) => {
     const x = paddingX + index * stepX;
     const y = height - paddingY - (value / 100) * (height - paddingY * 2);
     return { x, y };
   };
 
-  const caminhoEngajamento = pontos
-    .map((p, i) => {
-      const { x, y } = getCoordinates(p.engajamento, i);
-      return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(" ");
+  const construirCaminho = (campo: "engajamento" | "atencao"): string => {
+    let iniciado = false;
+    const segmentos: string[] = [];
 
-  const caminhoAtencao = pontos
-    .map((p, i) => {
-      const { x, y } = getCoordinates(p.atencao, i);
-      return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(" ");
+    pontos.forEach((p, i) => {
+      const val = p[campo];
+      if (typeof val !== "number" || !Number.isFinite(val)) return;
+      const { x, y } = getCoordinates(val, i);
+      segmentos.push(`${iniciado ? "L" : "M"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+      iniciado = true;
+    });
 
-  // Área preenchida sob a curva de engajamento
-  const ultimaCoord = getCoordinates(pontos[pontos.length - 1].engajamento, pontos.length - 1);
-  const primeiraCoord = getCoordinates(pontos[0].engajamento, 0);
-  const areaEngajamento = `${caminhoEngajamento} L ${ultimaCoord.x} ${height - paddingY} L ${primeiraCoord.x} ${height - paddingY} Z`;
+    return segmentos.join(" ");
+  };
 
-  const ultimoPonto = pontos[pontos.length - 1];
+  const caminhoEngajamento = construirCaminho("engajamento");
+  const caminhoAtencao = construirCaminho("atencao");
+
+  const indicesEngajamento = pontos
+    .map((p, i) => (typeof p.engajamento === "number" ? i : -1))
+    .filter((i) => i >= 0);
+
+  let areaEngajamento = "";
+  if (indicesEngajamento.length > 0 && caminhoEngajamento) {
+    const primeiroIdx = indicesEngajamento[0];
+    const ultimoIdx = indicesEngajamento[indicesEngajamento.length - 1];
+    const primeiraCoord = getCoordinates(pontos[primeiroIdx].engajamento as number, primeiroIdx);
+    const ultimaCoord = getCoordinates(pontos[ultimoIdx].engajamento as number, ultimoIdx);
+    areaEngajamento = `${caminhoEngajamento} L ${ultimaCoord.x} ${height - paddingY} L ${primeiraCoord.x} ${height - paddingY} Z`;
+  }
+
+  const ultimoEngajamento = [...historico]
+    .reverse()
+    .find((p) => typeof p.engajamento === "number")?.engajamento ?? null;
+
+  const ultimaAtencao = [...historico]
+    .reverse()
+    .find((p) => typeof p.atencao === "number")?.atencao ?? null;
 
   return (
     <Card
@@ -104,11 +113,15 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
         <div className="flex items-center gap-4 text-2xs">
           <div className="flex items-center gap-1.5 font-medium">
             <span className="w-2.5 h-2.5 rounded-full bg-primary inline-block" />
-            <span>Engajamento ({ultimoPonto.engajamento}%)</span>
+            <span>
+              Engajamento ({ultimoEngajamento !== null ? `${ultimoEngajamento}%` : "—"})
+            </span>
           </div>
           <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
             <span className="w-2.5 h-2.5 rounded-full bg-violet-500 inline-block" />
-            <span>Atenção ({ultimoPonto.atencao}%)</span>
+            <span>
+              Atenção ({ultimaAtencao !== null ? `${ultimaAtencao}%` : "—"})
+            </span>
           </div>
         </div>
       </CardHeader>
@@ -154,26 +167,27 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
               );
             })}
 
-            {/* Área sombreada */}
-            <path d={areaEngajamento} fill="url(#engajamentoGrad)" />
+            {areaEngajamento && <path d={areaEngajamento} fill="url(#engajamentoGrad)" />}
 
-            {/* Linha Atenção */}
-            <path
-              d={caminhoAtencao}
-              fill="none"
-              stroke="#8b5cf6"
-              strokeWidth="2"
-              strokeDasharray="4 4"
-            />
+            {caminhoAtencao && (
+              <path
+                d={caminhoAtencao}
+                fill="none"
+                stroke="#8b5cf6"
+                strokeWidth="2"
+                strokeDasharray="4 4"
+              />
+            )}
 
-            {/* Linha Engajamento */}
-            <path
-              d={caminhoEngajamento}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              className="text-primary"
-            />
+            {caminhoEngajamento && (
+              <path
+                d={caminhoEngajamento}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                className="text-primary"
+              />
+            )}
 
             {/* Marcadores de tempo no eixo X */}
             {pontos.map((p, i) => {

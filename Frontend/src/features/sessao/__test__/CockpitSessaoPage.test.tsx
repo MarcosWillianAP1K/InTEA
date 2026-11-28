@@ -1,21 +1,27 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 import { CockpitSessaoPage } from "../pages/CockpitSessaoPage";
 import { useSessionStore } from "../store/sessionStore";
-import { sessaoService } from "../services/sessaoService";
+import { sessaoService } from "../services/sessao.service";
+import { SessionSocketManager, type RespostaComandoAck } from "@/core/web.socket";
+import { io } from "socket.io-client";
 import { toast } from "sonner";
 
-// Mock Sonner
 vi.mock("sonner", () => ({
   toast: {
     info: vi.fn(),
     success: vi.fn(),
     error: vi.fn(),
+    warning: vi.fn(),
   },
 }));
 
-// Mock do useNavigate do react-router-dom
+let currentMockSocket: Record<string, unknown>;
+vi.mock("socket.io-client", () => ({
+  io: vi.fn(() => currentMockSocket),
+}));
+
 const mockNavigate = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
@@ -26,23 +32,81 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
-describe("Card 3.4 — Testes do Cockpit de Monitoramento da Sessão (Hermeson Alves)", () => {
+describe("Testes do Cockpit de Monitoramento da Sessão", () => {
+  let mockSocket: {
+    connected: boolean;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+    on: ReturnType<typeof vi.fn>;
+    off: ReturnType<typeof vi.fn>;
+    emit: ReturnType<typeof vi.fn>;
+    listeners: Record<string, ((...args: unknown[]) => void)[]>;
+    triggerEvent: (event: string, ...args: unknown[]) => void;
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
+    SessionSocketManager._resetInstanceForTesting();
     useSessionStore.getState().reset();
+
+    const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
+    mockSocket = {
+      connected: false,
+      listeners,
+      connect: vi.fn().mockImplementation(() => {
+        mockSocket.connected = true;
+        mockSocket.triggerEvent("connect");
+      }),
+      disconnect: vi.fn().mockImplementation(() => {
+        mockSocket.connected = false;
+        mockSocket.triggerEvent("disconnect", "io client disconnect");
+      }),
+      on: vi.fn().mockImplementation((event: string, callback: (...args: unknown[]) => void) => {
+        if (!listeners[event]) listeners[event] = [];
+        listeners[event].push(callback);
+        return mockSocket;
+      }),
+      off: vi.fn().mockImplementation((event: string, callback: (...args: unknown[]) => void) => {
+        if (listeners[event]) {
+          listeners[event] = listeners[event].filter((cb) => cb !== callback);
+        }
+        return mockSocket;
+      }),
+      emit: vi.fn().mockImplementation(
+        (evento: string, _payload: unknown, ack?: (res: RespostaComandoAck) => void) => {
+          if (evento === "sessao:comando" && typeof ack === "function") {
+            ack({ sucesso: true });
+          }
+        }
+      ),
+      triggerEvent: (event: string, ...args: unknown[]) => {
+        listeners[event]?.forEach((cb) => cb(...args));
+      },
+    };
+
+    currentMockSocket = mockSocket;
+    vi.mocked(io).mockClear();
   });
 
-  const montarAmbienteSessaoAtiva = () => {
+  afterEach(() => {
+    SessionSocketManager._resetInstanceForTesting();
+    vi.restoreAllMocks();
+  });
+
+  const montarAmbienteSessaoAtiva = (opcoes?: { modoLivre?: boolean }) => {
     act(() => {
       useSessionStore.getState().abrirModalPreSessao({
         id: "jogo-aventura",
         titulo: "Aventura das Cores",
       });
-      useSessionStore.getState().selecionarPaciente({
-        id: "pac-hermeson",
-        nome: "Hermeson Alves",
-      });
+      if (!opcoes?.modoLivre) {
+        useSessionStore.getState().selecionarPaciente({
+          id: "pac-hermeson",
+          nome: "Hermeson Alves",
+        });
+      }
+      useSessionStore.getState().setSessaoId("sessao-teste-123");
       useSessionStore.getState().iniciarPareamento({
         sessionToken: "849 - 291",
       });
@@ -54,6 +118,17 @@ describe("Card 3.4 — Testes do Cockpit de Monitoramento da Sessão (Hermeson A
         conectadoEm: new Date().toISOString(),
       });
       useSessionStore.getState().iniciarIntervencao();
+    });
+  };
+
+  const emitirPapelServidor = (role: "terapeuta" | "observador_equipe") => {
+    act(() => {
+      mockSocket.triggerEvent("sessao_conectada", {
+        status: "ok",
+        sala: "session_849 - 291",
+        session_token: "849 - 291",
+        role,
+      });
     });
   };
 
@@ -73,7 +148,45 @@ describe("Card 3.4 — Testes do Cockpit de Monitoramento da Sessão (Hermeson A
     expect(screen.getByTestId("status-sessao-badge").textContent).toBe("Em Andamento");
   });
 
-  it("deve alternar entre pausa e retomada disparando toasts e atualizando a store", () => {
+  it("deve manter controles desabilitados para observador_equipe e antes da confirmação do servidor, inclusive após F5", async () => {
+    vi.spyOn(sessaoService, "buscarPorId").mockResolvedValue({
+      id: "sessao-teste-123",
+      terapeuta_id: "outro-terapeuta",
+      paciente_id: "pac-hermeson",
+      jogo_id: "jogo-aventura",
+      session_token: "849 - 291",
+      modo_sessao: "sessao_clinica",
+      status_sessao: "em_andamento",
+      paciente: { id: "pac-hermeson", nome: "Hermeson Alves" },
+      jogo: { id: "jogo-aventura", nome: "Aventura das Cores" },
+      terapeuta: { id: "outro-terapeuta", nome: "Dra. Condutora" },
+    });
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(mockSocket.emit).toHaveBeenCalledWith("entrar_sala", {
+        sessionToken: "849 - 291",
+      });
+    });
+
+    // Antes de sessao_conectada, controles permanecem desabilitados
+    expect((screen.getByTestId("botao-pausar") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("botao-finalizar-sessao") as HTMLButtonElement).disabled).toBe(true);
+
+    // Servidor confirma papel observador_equipe
+    emitirPapelServidor("observador_equipe");
+
+    expect(screen.getByTestId("banner-modo-observador")).toBeDefined();
+    expect((screen.getByTestId("botao-pausar") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("botao-finalizar-sessao") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("deve alternar entre pausa e retomada quando servidor confirma role terapeuta e ack de sucesso", async () => {
     montarAmbienteSessaoAtiva();
 
     render(
@@ -82,21 +195,59 @@ describe("Card 3.4 — Testes do Cockpit de Monitoramento da Sessão (Hermeson A
       </BrowserRouter>
     );
 
+    emitirPapelServidor("terapeuta");
+
     const botaoPausar = screen.getByTestId("botao-pausar");
-    fireEvent.click(botaoPausar);
+    await act(async () => {
+      fireEvent.click(botaoPausar);
+    });
 
     expect(useSessionStore.getState().isPausado).toBe(true);
     expect(toast.info).toHaveBeenCalledWith("Comando de pausa enviado ao jogo remoto.");
 
-    // Agora deve exibir o botão de Retomar
     const botaoRetomar = screen.getByTestId("botao-retomar");
-    fireEvent.click(botaoRetomar);
+    await act(async () => {
+      fireEvent.click(botaoRetomar);
+    });
 
     expect(useSessionStore.getState().isPausado).toBe(false);
     expect(toast.success).toHaveBeenCalledWith("Intervenção retomada no dispositivo.");
   });
 
-  it("deve abrir o modal de finalização, preencher anotações e encerrar a sessão", async () => {
+  it("deve exibir erro amigável e não pausar quando o ack de comando retornar DISPOSITIVO_OFFLINE", async () => {
+    montarAmbienteSessaoAtiva();
+
+    mockSocket.emit.mockImplementation(
+      (evento: string, _payload: unknown, ack?: (res: RespostaComandoAck) => void) => {
+        if (evento === "sessao:comando" && typeof ack === "function") {
+          ack({
+            sucesso: false,
+            codigo: "DISPOSITIVO_OFFLINE",
+            erro: "Dispositivo remoto desconectado",
+          });
+        }
+      }
+    );
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    emitirPapelServidor("terapeuta");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("botao-pausar"));
+    });
+
+    expect(useSessionStore.getState().isPausado).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith(
+      "O tablet do paciente está desconectado e não pôde receber o comando."
+    );
+  });
+
+  it("deve finalizar via REST com UUID sem comando WS finalizar e navegar para resultado", async () => {
     montarAmbienteSessaoAtiva();
 
     render(
@@ -105,55 +256,41 @@ describe("Card 3.4 — Testes do Cockpit de Monitoramento da Sessão (Hermeson A
       </BrowserRouter>
     );
 
-    // Clica para finalizar
-    const botaoFinalizar = screen.getByTestId("botao-finalizar-sessao");
-    fireEvent.click(botaoFinalizar);
+    emitirPapelServidor("terapeuta");
 
-    // Modal aberto
+    fireEvent.click(screen.getByTestId("botao-finalizar-sessao"));
     expect(screen.getByTestId("modal-finalizar-sessao")).toBeDefined();
 
-    // Digita observações clínicas preliminares
-    const textarea = screen.getByTestId("textarea-anotacoes-clinicas");
-    fireEvent.change(textarea, {
+    fireEvent.change(screen.getByTestId("textarea-anotacoes-clinicas"), {
       target: { value: "Excelente resposta ao reforço positivo." },
     });
 
-    // Confirma encerramento
     const spyFinalizarRest = vi.spyOn(sessaoService, "finalizar").mockResolvedValue({
       sucesso: true,
     });
 
-    const btnConfirmar = screen.getByTestId("botao-confirmar-finalizacao");
     await act(async () => {
-      fireEvent.click(btnConfirmar);
+      fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
     });
 
     expect(spyFinalizarRest).toHaveBeenCalledWith(
       "sessao-teste-123",
       "Excelente resposta ao reforço positivo."
     );
-    expect(useSessionStore.getState().status).toBe("finalizada");
-    expect(useSessionStore.getState().anotacoesClinicas).toBe(
-      "Excelente resposta ao reforço positivo."
+    expect(mockSocket.emit).not.toHaveBeenCalledWith(
+      "sessao:comando",
+      expect.objectContaining({ tipo: "finalizar" }),
+      expect.anything()
     );
+    expect(useSessionStore.getState().status).toBe("finalizada");
     expect(toast.success).toHaveBeenCalledWith(
       "Sessão finalizada com sucesso! Prontuário atualizado."
     );
     expect(mockNavigate).toHaveBeenCalledWith("/sessao/sessao-teste-123/resultado");
   });
 
-  it("deve redirecionar sessão em Modo Livre para /games com toast informativo (RN01)", async () => {
-    // Configura sessão em Modo Livre (sem paciente associado)
-    act(() => {
-      useSessionStore.getState().abrirModalPreSessao({
-        id: "jogo-livre",
-        titulo: "Jogo em Modo Livre",
-      });
-      useSessionStore.getState().iniciarPareamento({
-        sessionToken: "token-livre-456",
-      });
-      useSessionStore.getState().iniciarIntervencao();
-    });
+  it("não deve navegar nem finalizar localmente quando PATCH /api/sessao/:uuid/finalizar falhar", async () => {
+    montarAmbienteSessaoAtiva();
 
     render(
       <BrowserRouter>
@@ -161,17 +298,41 @@ describe("Card 3.4 — Testes do Cockpit de Monitoramento da Sessão (Hermeson A
       </BrowserRouter>
     );
 
-    // Abre modal de encerramento
-    const botaoFinalizar = screen.getByTestId("botao-finalizar-sessao");
-    fireEvent.click(botaoFinalizar);
+    emitirPapelServidor("terapeuta");
+    fireEvent.click(screen.getByTestId("botao-finalizar-sessao"));
+
+    vi.spyOn(sessaoService, "finalizar").mockResolvedValue({
+      sucesso: false,
+      error: "Erro interno ao persistir finalização.",
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
+    });
+
+    expect(toast.error).toHaveBeenCalledWith("Erro interno ao persistir finalização.");
+    expect(useSessionStore.getState().status).toBe("em_andamento");
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("deve redirecionar sessão em Modo Livre para /games com toast informativo", async () => {
+    montarAmbienteSessaoAtiva({ modoLivre: true });
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    emitirPapelServidor("terapeuta");
+    fireEvent.click(screen.getByTestId("botao-finalizar-sessao"));
 
     vi.spyOn(sessaoService, "finalizar").mockResolvedValue({
       sucesso: true,
     });
 
-    const btnConfirmar = screen.getByTestId("botao-confirmar-finalizacao");
     await act(async () => {
-      fireEvent.click(btnConfirmar);
+      fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
     });
 
     expect(useSessionStore.getState().status).toBe("finalizada");

@@ -1,11 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useSessionStore } from "@/features/sessao/store/sessionStore";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { useSessionPersistence } from "@/features/sessao/hooks/useSessionPersistence";
 import { useLiveTelemetry } from "@/features/sessao/hooks/useLiveTelemetry";
 import { useClinicalTimer } from "@/features/sessao/hooks/useClinicalTimer";
-import { SessionSocketManager } from "@/core/web.socket";
+import {
+  SessionSocketManager,
+  useSessionSocket,
+  traduzirErroSessao,
+  traduzirErroComando,
+  type DispositivoConectadoPayload,
+  type DispositivoReconectadoPayload,
+  type AlertaConexaoPayload,
+  type ErroSessaoPayload,
+} from "@/core/web.socket";
 import { ControlesClinicos } from "@/features/sessao/components/ControlesClinicos";
 import { ModalFinalizarSessao } from "../components/ModalFinalizarSessao";
 import { ModalAnotacaoSessaoAtiva } from "../components/ModalAnotacaoSessaoAtiva";
@@ -34,8 +43,6 @@ import {
 /**
  * Live clinical session monitoring cockpit supporting real-time telemetry charts,
  * DDA difficulty adjustments, session notes, pause/finish controls, and observer mode.
- *
- * @returns Rendered clinical session cockpit page.
  */
 export function CockpitSessaoPage() {
   const { id: paramSessaoId } = useParams<{ id: string }>();
@@ -46,9 +53,11 @@ export function CockpitSessaoPage() {
 
   // 2. Stores e estado da sessão
   const user = useAuthStore((state) => state.user);
+  const storeSessaoId = useSessionStore((state) => state.sessaoId);
   const status = useSessionStore((state) => state.status);
   const config = useSessionStore((state) => state.config);
   const pareamento = useSessionStore((state) => state.pareamento);
+  const dataHoraInicio = useSessionStore((state) => state.dataHoraInicio);
   const isPausado = useSessionStore((state) => state.isPausado ?? false);
   const nivelDdaAtual = useSessionStore((state) => state.nivelDdaAtual ?? 1);
 
@@ -56,36 +65,144 @@ export function CockpitSessaoPage() {
   const retomarSessao = useSessionStore((state) => state.retomarSessao);
   const ajustarDda = useSessionStore((state) => state.ajustarDda);
   const finalizarSessao = useSessionStore((state) => state.finalizarSessao);
+  const cancelarSessao = useSessionStore((state) => state.cancelarSessao);
   const restaurarSessao = useSessionStore((state) => state.restaurarSessao);
+  const confirmarConexaoDispositivo = useSessionStore(
+    (state) => state.confirmarConexaoDispositivo
+  );
+  const notificarDesconexaoDispositivo = useSessionStore(
+    (state) => state.notificarDesconexaoDispositivo
+  );
 
-  // Estado de condução e Modo Observador da Equipe Multidisciplinar
+  // Estado de condução e conectividade
   const [terapeutaCondutorId, setTerapeutaCondutorId] = useState<string | null>(null);
   const [terapeutaCondutorNome, setTerapeutaCondutorNome] = useState<string | null>(null);
+  const [reconectandoDispositivo, setReconectandoDispositivo] = useState(false);
+  const finalizandoLocalmenteRef = useRef(false);
+
+  // Separação estrita: PIN para WebSocket, UUID para REST e rotas
+  const pinSessao = pareamento?.sessionToken || null;
+  const sessaoUuid =
+    storeSessaoId ||
+    (paramSessaoId && paramSessaoId !== pinSessao ? paramSessaoId : null);
+
+  const isModoLivre = !config?.pacienteId || config.pacienteId === "modo-livre";
+
+  // Callbacks estáveis de eventos WebSocket da sessão
+  const handleSocketDispositivoConectado = useCallback(
+    (dispositivo: DispositivoConectadoPayload) => {
+      setReconectandoDispositivo(false);
+      confirmarConexaoDispositivo(dispositivo);
+    },
+    [confirmarConexaoDispositivo]
+  );
+
+  const handleSocketDispositivoDesconectado = useCallback(() => {
+    notificarDesconexaoDispositivo();
+  }, [notificarDesconexaoDispositivo]);
+
+  const handleSocketDispositivoReconectado = useCallback(
+    (payload: DispositivoReconectadoPayload) => {
+      setReconectandoDispositivo(false);
+      const info = (payload.dispositivo_info || {}) as Record<string, unknown>;
+      confirmarConexaoDispositivo({
+        deviceId:
+          (typeof info.device_id === "string" && info.device_id) ||
+          (typeof info.deviceId === "string" && info.deviceId) ||
+          payload.session_token,
+        tipoDispositivo:
+          (typeof info.tipo === "string" && info.tipo) ||
+          (typeof info.tipo_dispositivo === "string" && info.tipo_dispositivo) ||
+          "tablet",
+        modelo: typeof info.modelo === "string" ? info.modelo : undefined,
+        bateria: typeof info.bateria === "number" ? info.bateria : undefined,
+        latenciaMs:
+          typeof info.latencia_ms === "number" ? info.latencia_ms : undefined,
+        qualidadeSinal:
+          typeof info.qualidade_sinal === "string"
+            ? info.qualidade_sinal
+            : undefined,
+        conectadoEm: payload.reconectado_em || new Date().toISOString(),
+      });
+      toast.success("Dispositivo reconectado à sessão.");
+    },
+    [confirmarConexaoDispositivo]
+  );
+
+  const handleSocketAlertaConexao = useCallback((alerta: AlertaConexaoPayload) => {
+    setReconectandoDispositivo(true);
+    toast.warning(
+      alerta.advertencia ||
+        "Conexão perdida com o tablet. Aguardando reconexão..."
+    );
+  }, []);
+
+  const handleSocketSessaoInterrompida = useCallback(() => {
+    setReconectandoDispositivo(false);
+    cancelarSessao("Sessão interrompida por perda de conexão com o dispositivo.");
+    toast.warning(
+      "A sessão foi interrompida porque o dispositivo ficou desconectado por muito tempo."
+    );
+    navigate("/painel");
+  }, [cancelarSessao, navigate]);
+
+  const handleSocketSessaoFinalizada = useCallback(() => {
+    if (finalizandoLocalmenteRef.current) return;
+    finalizarSessao();
+    toast.info("Esta sessão clínica foi finalizada.");
+    if (isModoLivre) {
+      navigate("/games");
+    } else if (sessaoUuid) {
+      navigate(`/sessao/${encodeURIComponent(sessaoUuid)}/resultado`);
+    } else {
+      navigate("/painel");
+    }
+  }, [finalizarSessao, isModoLivre, navigate, sessaoUuid]);
+
+  const handleSocketErroSessao = useCallback((erro: ErroSessaoPayload) => {
+    toast.error(traduzirErroSessao(erro));
+  }, []);
+
+  // Garante entrada na sala (inclusive pós-F5 e após transição Modal -> Cockpit) e saída apenas no unmount real
+  const {
+    role: socketRole,
+    dispositivo: socketDispositivo,
+    erroAutenticacao,
+  } = useSessionSocket({
+    sessionToken: pinSessao,
+    autoConnect:
+      Boolean(pinSessao) &&
+      status !== "finalizada" &&
+      status !== "cancelada",
+    leaveOnUnmount: true,
+    onDispositivoConectado: handleSocketDispositivoConectado,
+    onDispositivoDesconectado: handleSocketDispositivoDesconectado,
+    onDispositivoReconectado: handleSocketDispositivoReconectado,
+    onAlertaConexao: handleSocketAlertaConexao,
+    onSessaoInterrompida: handleSocketSessaoInterrompida,
+    onSessaoFinalizada: handleSocketSessaoFinalizada,
+    onErroSessao: handleSocketErroSessao,
+  });
 
   // Sincronização do Cockpit com a Sessão Clínica (Backend / API / BD)
-  // REGRA CLÍNICA: O Cockpit DEVE aparecer SOMENTE quando a sessão está em andamento
   useEffect(() => {
     let ativo = true;
 
     async function sincronizarSessaoCockpit() {
       if (!paramSessaoId) return;
 
-      const storeSessaoId = useSessionStore.getState().sessaoId;
-      const storeToken = useSessionStore.getState().pareamento?.sessionToken;
-      const storeConfig = useSessionStore.getState().config;
-      const storeStatus = useSessionStore.getState().status;
-
-      // Se a sessão já estiver ativa no Zustand com os dados consistentes para este exato ID/Token, evita re-fetch cíclico
+      const storeState = useSessionStore.getState();
       const jaSincronizadoComEsteId =
-        (storeSessaoId === paramSessaoId || storeToken === paramSessaoId) &&
-        Boolean(storeConfig?.jogoTitulo && storeConfig?.pacienteNome);
+        (storeState.sessaoId === paramSessaoId ||
+          storeState.pareamento?.sessionToken === paramSessaoId) &&
+        Boolean(storeState.config?.jogoTitulo && storeState.config?.pacienteNome) &&
+        Boolean(storeState.pareamento?.sessionToken);
 
-      if (storeStatus === "em_andamento" && jaSincronizadoComEsteId) {
+      if (storeState.status === "em_andamento" && jaSincronizadoComEsteId) {
         return;
       }
 
       try {
-        // Busca a sessão no backend/API (BD) por ID ou Token de Pareamento
         let sessaoEncontrada = await sessaoService.buscarPorId(paramSessaoId);
         if (!sessaoEncontrada) {
           sessaoEncontrada = await sessaoService.buscarPorToken(paramSessaoId);
@@ -94,8 +211,7 @@ export function CockpitSessaoPage() {
         if (!ativo) return;
 
         if (!sessaoEncontrada) {
-          // Se já está ativo na store com título e paciente (ex: fluxo de testes locais ou mock ativo), mantém
-          if (storeStatus === "em_andamento" && storeConfig?.jogoTitulo) {
+          if (storeState.status === "em_andamento" && storeState.config?.jogoTitulo) {
             return;
           }
           toast.error("Sessão clínica não localizada no banco de dados.");
@@ -110,33 +226,16 @@ export function CockpitSessaoPage() {
           setTerapeutaCondutorNome(sessaoEncontrada.terapeuta.nome);
         }
 
-        const modoObservadorAtivo =
-          Boolean(user?.id) &&
-          Boolean(sessaoEncontrada.terapeuta_id) &&
-          sessaoEncontrada.terapeuta_id !== user?.id &&
-          sessaoEncontrada.modo_sessao !== "modo_livre";
-
         if (jaSincronizadoComEsteId) {
-          if (modoObservadorAtivo && sessaoEncontrada.session_token) {
-            SessionSocketManager.getInstance().entrarSala(sessaoEncontrada.session_token);
-            SessionSocketManager.getInstance()
-              .getSocket()
-              ?.emit("entrar_sessao", {
-                session_token: sessaoEncontrada.session_token,
-                role: "observador_equipe",
-              });
-          }
           return;
         }
 
-        // Se a sessão já foi finalizada, o Cockpit não deve aparecer: redireciona para a tela de resultado
         if (sessaoEncontrada.status_sessao === "finalizada") {
           toast.info("Esta sessão clínica já foi finalizada. Redirecionando para o relatório.");
-          navigate(`/sessao/${encodeURIComponent(sessaoEncontrada.id || paramSessaoId)}/resultado`);
+          navigate(`/sessao/${encodeURIComponent(sessaoEncontrada.id)}/resultado`);
           return;
         }
 
-        // Se a sessão estiver cancelada ou expirada, volta ao painel
         if (
           sessaoEncontrada.status_sessao === "cancelada" ||
           sessaoEncontrada.status_sessao === "expirada" ||
@@ -149,15 +248,13 @@ export function CockpitSessaoPage() {
           return;
         }
 
-        // Se a sessão for válida e estiver ativa/conectada/pausada/em_andamento:
         if (
           sessaoEncontrada.status_sessao === "em_andamento" ||
           sessaoEncontrada.status_sessao === "conectado" ||
           sessaoEncontrada.status_sessao === "pausada"
         ) {
-          // Busca dados complementares do jogo e do paciente se necessário
           let nomePacienteSessao = sessaoEncontrada.paciente?.nome;
-          let tituloJogoSessao = sessaoEncontrada.jogo?.nome;
+          let tituloJogoSessao = sessaoEncontrada.jogo?.nome || sessaoEncontrada.jogo?.titulo;
 
           if (!nomePacienteSessao && sessaoEncontrada.paciente_id) {
             try {
@@ -177,48 +274,52 @@ export function CockpitSessaoPage() {
             }
           }
 
-          const configInicial = sessaoEncontrada.configuracao_inicial_json as Record<string, unknown> | undefined;
+          if (!ativo) return;
+
+          const configInicial = sessaoEncontrada.configuracao_inicial_json as
+            | Record<string, unknown>
+            | undefined;
+          const dispInfo = sessaoEncontrada.dispositivo_info;
 
           restaurarSessao({
             sessaoId: sessaoEncontrada.id,
             status: "em_andamento",
             isPausado: sessaoEncontrada.status_sessao === "pausada",
+            dataHoraInicio: sessaoEncontrada.data_hora_inicio || null,
             config: {
               pacienteId: sessaoEncontrada.paciente_id || "",
               pacienteNome:
                 nomePacienteSessao ||
-                (sessaoEncontrada.modo_sessao === "modo_livre" ? "Modo Livre" : "Paciente Clínico"),
+                (sessaoEncontrada.modo_sessao === "modo_livre"
+                  ? "Modo Livre"
+                  : "Paciente Clínico"),
               jogoId: sessaoEncontrada.jogo_id || "",
               jogoTitulo: tituloJogoSessao || "Jogo Terapêutico",
-              nivelEstresseInicial: (configInicial?.estresse_inicial as number) ?? 1,
-              gatilhosEvitar: (configInicial?.gatilhos_evitar as string[]) ?? [],
+              nivelEstresseInicial:
+                (configInicial?.estresse_inicial as number) ?? 1,
+              gatilhosEvitar:
+                (configInicial?.gatilhos_evitar as string[]) ?? [],
             },
             pareamento: {
               sessionToken: sessaoEncontrada.session_token,
-              expiraEm: new Date(Date.now() + 3600000).toISOString(),
+              expiraEm:
+                sessaoEncontrada.expira_em ||
+                new Date(Date.now() + 3600000).toISOString(),
               tempoValidadeSegundos: 3600,
-              dispositivo: {
-                deviceId: "tablet-clinico-01",
-                modelo: "Tablet Clínico Pareado",
-                bateria: 95,
-                latenciaMs: 32,
-                conectadoEm: sessaoEncontrada.data_hora_inicio || new Date().toISOString(),
-              },
+              dispositivo: dispInfo
+                ? {
+                    deviceId: dispInfo.modelo || sessaoEncontrada.session_token,
+                    modelo: dispInfo.modelo,
+                    tipoDispositivo: dispInfo.tipo_dispositivo,
+                    bateria: dispInfo.bateria,
+                    latenciaMs: dispInfo.latencia_ms,
+                    conectadoEm:
+                      sessaoEncontrada.data_hora_inicio ||
+                      new Date().toISOString(),
+                  }
+                : null,
             },
           });
-
-          // Conecta o WebSocket na sala da sessão
-          if (sessaoEncontrada.session_token) {
-            SessionSocketManager.getInstance().entrarSala(sessaoEncontrada.session_token);
-            if (modoObservadorAtivo) {
-              SessionSocketManager.getInstance()
-                .getSocket()
-                ?.emit("entrar_sessao", {
-                  session_token: sessaoEncontrada.session_token,
-                  role: "observador_equipe",
-                });
-            }
-          }
         }
       } catch (err) {
         console.error("Erro ao sincronizar sessão no Cockpit:", err);
@@ -230,11 +331,12 @@ export function CockpitSessaoPage() {
     return () => {
       ativo = false;
     };
-  }, [paramSessaoId, restaurarSessao, navigate, user?.id]);
+  }, [paramSessaoId, restaurarSessao, navigate]);
 
   // 3. Telemetria em tempo real
   const { metricas, historico } = useLiveTelemetry({
     habilitado: status === "em_andamento",
+    inicioSessaoIso: dataHoraInicio,
   });
 
   // 4. Modais (Encerramento e Anotações Clínicas em Tempo Real)
@@ -242,106 +344,125 @@ export function CockpitSessaoPage() {
   const [isSubmittingFinalizar, setIsSubmittingFinalizar] = useState(false);
   const [modalAnotacaoAberto, setModalAnotacaoAberto] = useState(false);
 
-  // 5. Cronômetro clínico de alta precisão sincronizado com Dashboard e resiliente (Card 5, Fix)
-  const idSessaoEfetivo = paramSessaoId || pareamento?.sessionToken || "sessao-ativa";
-  const tokenSessao = pareamento?.sessionToken || paramSessaoId || "sessao-ativa";
+  // 5. Cronômetro clínico sincronizado com Dashboard
+  const idTimerSessao = sessaoUuid || pinSessao || "sessao-ativa";
   const { tempoFormatado } = useClinicalTimer({
-    sessaoId: idSessaoEfetivo,
+    sessaoId: idTimerSessao,
     ativo: status === "em_andamento",
     isPausado,
   });
 
-  // Determina se a sessão ativa está em Modo Livre (sem paciente associado)
-  const isModoLivre = !config?.pacienteId;
-
-  // Determina se o especialista logado está em Modo Observador da Equipe Multidisciplinar
+  // Papel decidido exclusivamente pelo servidor em `sessao_conectada.role`
+  const podeControlar = socketRole === "terapeuta";
   const isModoObservador =
-    !isModoLivre &&
-    Boolean(user?.id) &&
-    Boolean(terapeutaCondutorId) &&
-    terapeutaCondutorId !== user?.id;
+    socketRole === "observador_equipe" ||
+    (!socketRole &&
+      !isModoLivre &&
+      Boolean(user?.id) &&
+      Boolean(terapeutaCondutorId) &&
+      terapeutaCondutorId !== user?.id);
 
-  // Handlers de intervenção clínica imediata
+  // Handlers de intervenção clínica imediata (com ack do servidor)
 
-  /** Dispatches pause command to store, remote game via WebSocket, and backend REST (Manual Intervention). */
-  const handlePausar = () => {
-    if (isModoObservador) return;
+  const handlePausar = async () => {
+    if (!podeControlar || !pinSessao) return;
+
+    const ack = await SessionSocketManager.getInstance().enviarComando({
+      tipo: "pausar",
+      sessionToken: pinSessao,
+    });
+
+    if (!ack.sucesso) {
+      toast.error(traduzirErroComando(ack));
+      return;
+    }
+
     pausarSessao();
     toast.info("Comando de pausa enviado ao jogo remoto.");
-    const idSessaoPausa = paramSessaoId || pareamento?.sessionToken;
-    if (idSessaoPausa) {
-      void sessaoService.atualizarStatus(idSessaoPausa, "pausada").catch((err) => {
+
+    if (sessaoUuid) {
+      try {
+        await sessaoService.atualizarStatus(sessaoUuid, "pausada");
+      } catch (err) {
         console.error("Erro ao sincronizar status de pausa no backend:", err);
-      });
+      }
     }
-    SessionSocketManager.getInstance().enviarComando({
-      tipo: "pausar",
-      sessionToken: tokenSessao,
-    });
   };
 
-  /**
-   * Resumes session playback across application store and WebSocket runtime.
-   * Session Control: Unpauses clinical timer and signals game client to resume rendering.
-   */
-  const handleRetomar = () => {
-    if (isModoObservador) return;
+  const handleRetomar = async () => {
+    if (!podeControlar || !pinSessao) return;
+
+    const ack = await SessionSocketManager.getInstance().enviarComando({
+      tipo: "retomar",
+      sessionToken: pinSessao,
+    });
+
+    if (!ack.sucesso) {
+      toast.error(traduzirErroComando(ack));
+      return;
+    }
+
     retomarSessao();
     toast.success("Intervenção retomada no dispositivo.");
-    const idSessaoRetomar = paramSessaoId || pareamento?.sessionToken;
-    if (idSessaoRetomar) {
-      void sessaoService.atualizarStatus(idSessaoRetomar, "em_andamento").catch((err) => {
+
+    if (sessaoUuid) {
+      try {
+        await sessaoService.atualizarStatus(sessaoUuid, "em_andamento");
+      } catch (err) {
         console.error("Erro ao sincronizar status de retomada no backend:", err);
-      });
+      }
     }
-    SessionSocketManager.getInstance().enviarComando({
-      tipo: "retomar",
-      sessionToken: tokenSessao,
-    });
   };
 
-  /** Adjusts DDA level in store and broadcasts command to remote device. */
-  const handleAjustarDda = (nivel: number) => {
-    if (isModoObservador) return;
-    ajustarDda(nivel);
-    SessionSocketManager.getInstance().enviarComando({
+  const handleAjustarDda = async (nivel: number) => {
+    if (!podeControlar || !pinSessao) return;
+
+    const ack = await SessionSocketManager.getInstance().enviarComando({
       tipo: "ajustar_dda",
-      sessionToken: tokenSessao,
+      sessionToken: pinSessao,
       parametros: { nivelDda: nivel },
     });
+
+    if (!ack.sucesso) {
+      toast.error(traduzirErroComando(ack));
+      return;
+    }
+
+    ajustarDda(nivel);
   };
 
-  /** Submits session conclusion, updates state, and routes to results page. */
   const handleConfirmarFinalizacao = async (anotacoes: string) => {
-    if (isModoObservador) return;
+    if (!podeControlar) return;
+
+    if (!sessaoUuid) {
+      toast.error("Identificador da sessão indisponível para encerramento.");
+      return;
+    }
+
     setIsSubmittingFinalizar(true);
 
     try {
-      const sessaoIdFinalizacao = paramSessaoId || useSessionStore.getState().sessaoId;
+      const resposta = await sessaoService.finalizar(sessaoUuid, anotacoes);
 
-      if (sessaoIdFinalizacao) {
-        try {
-          await sessaoService.finalizar(sessaoIdFinalizacao, anotacoes);
-        } catch {
-          // Mantém integridade da experiência
-        }
+      if (!resposta.sucesso) {
+        toast.error(
+          resposta.error || "Não foi possível encerrar a sessão. Tente novamente."
+        );
+        return;
       }
 
-      SessionSocketManager.getInstance().enviarComando({
-        tipo: "finalizar",
-        sessionToken: tokenSessao,
-      });
-
+      finalizandoLocalmenteRef.current = true;
       finalizarSessao(anotacoes);
       setModalFinalizarAberto(false);
 
       if (isModoLivre) {
-        toast.info("Partida em Modo Livre concluída sem persistência em prontuário.");
+        toast.info(
+          "Partida em Modo Livre concluída sem persistência em prontuário."
+        );
         navigate("/games");
       } else {
         toast.success("Sessão finalizada com sucesso! Prontuário atualizado.");
-        const idDestino = paramSessaoId || sessaoIdFinalizacao || "recém-encerrada";
-        navigate(`/sessao/${encodeURIComponent(idDestino)}/resultado`);
+        navigate(`/sessao/${encodeURIComponent(sessaoUuid)}/resultado`);
       }
     } catch {
       toast.error("Erro ao encerrar a sessão. Tente novamente.");
@@ -350,9 +471,14 @@ export function CockpitSessaoPage() {
     }
   };
 
-  const nomePaciente = config?.pacienteNome || (isModoLivre ? "Modo Livre" : "Paciente Clínico");
+  const nomePaciente =
+    config?.pacienteNome || (isModoLivre ? "Modo Livre" : "Paciente Clínico");
   const tituloJogo = config?.jogoTitulo || "Jogo Terapêutico";
-  const dispositivo = pareamento?.dispositivo;
+  const dispositivo = socketDispositivo ?? pareamento?.dispositivo ?? null;
+  const isDispositivoOnline =
+    Boolean(dispositivo) &&
+    !reconectandoDispositivo &&
+    (status === "em_andamento" || status === "pareado");
 
   return (
     <div
@@ -361,13 +487,12 @@ export function CockpitSessaoPage() {
     >
       {/* Cabeçalho do Cockpit Clínico */}
       <header className="border-b border-border bg-card/60 backdrop-blur-md px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30 shadow-xs">
-        {/* Esquerda: Identificação do Paciente e Jogo */}
         <div className="flex items-center gap-3 sm:gap-4">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => navigate("/jogos")}
-            className="h-9 w-9 p-0 rounded-xl text-muted-foreground hover:text-foreground"
+            className="min-h-11 min-w-11 p-0 rounded-xl text-muted-foreground hover:text-foreground"
             title="Voltar aos Jogos"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -390,24 +515,26 @@ export function CockpitSessaoPage() {
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Gamepad2 className="h-3.5 w-3.5 text-primary" />
-              <span data-testid="cockpit-jogo-titulo" className="font-medium text-foreground/80">
+              <span
+                data-testid="cockpit-jogo-titulo"
+                className="font-medium text-foreground/80"
+              >
                 {tituloJogo}
               </span>
               <span>•</span>
-              <span className="font-mono text-2xs">PIN: {tokenSessao}</span>
+              <span className="font-mono text-2xs">
+                PIN: {pinSessao || "—"}
+              </span>
             </div>
           </div>
         </div>
 
         {/* Direita: Cronômetro e Badges */}
         <div className="flex items-center gap-4">
-          {/* Cronômetro */}
           <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-muted/60 border border-border">
             <Clock
               className={`h-4 w-4 ${
-                isPausado
-                  ? "text-amber-500 animate-pulse"
-                  : "text-primary"
+                isPausado ? "text-amber-500 animate-pulse" : "text-primary"
               }`}
             />
             <span
@@ -418,7 +545,6 @@ export function CockpitSessaoPage() {
             </span>
           </div>
 
-          {/* Status Badge */}
           <Badge
             data-testid="status-sessao-badge"
             variant="outline"
@@ -430,14 +556,29 @@ export function CockpitSessaoPage() {
                   : "bg-muted text-muted-foreground border-border"
             }`}
           >
-            {isPausado ? "Em Pausa" : status === "em_andamento" ? "Em Andamento" : status}
+            {isPausado
+              ? "Em Pausa"
+              : status === "em_andamento"
+                ? "Em Andamento"
+                : status}
           </Badge>
         </div>
       </header>
 
       {/* Conteúdo Principal do Cockpit */}
       <main className="flex-1 p-4 sm:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
-        {/* Banner Informativo do Modo Observador da Equipe Multidisciplinar (RF13, RF21, RN04) */}
+        {/* Banner de erro de autenticação do WebSocket */}
+        {erroAutenticacao && (
+          <div
+            role="alert"
+            data-testid="banner-erro-autenticacao-ws"
+            className="rounded-2xl border border-destructive/30 bg-destructive/10 px-5 py-3.5 text-sm font-medium text-destructive"
+          >
+            Sua sessão de autenticação expirou ou foi recusada pelo servidor. Faça login novamente para reconectar o monitoramento ao vivo.
+          </div>
+        )}
+
+        {/* Banner Informativo do Modo Observador da Equipe Multidisciplinar */}
         {isModoObservador && (
           <div
             role="status"
@@ -470,14 +611,14 @@ export function CockpitSessaoPage() {
           <ControlesClinicos
             isPausado={isPausado}
             nivelDda={nivelDdaAtual}
-            onPausar={handlePausar}
-            onRetomar={handleRetomar}
-            onAjustarDda={handleAjustarDda}
+            onPausar={() => void handlePausar()}
+            onRetomar={() => void handleRetomar()}
+            onAjustarDda={(nivel) => void handleAjustarDda(nivel)}
             onAbrirModalFinalizar={() => {
-              if (!isModoObservador) setModalFinalizarAberto(true);
+              if (podeControlar) setModalFinalizarAberto(true);
             }}
             onAbrirAnotacoes={() => setModalAnotacaoAberto(true)}
-            desabilitado={isModoObservador}
+            desabilitado={!podeControlar}
             isModoLivre={isModoLivre}
           />
         </section>
@@ -495,20 +636,22 @@ export function CockpitSessaoPage() {
 
           <div className="lg:col-span-1">
             <TabletDiagnosticCard
-              latenciaMs={dispositivo?.latenciaMs ?? 38}
-              bateria={dispositivo?.bateria ?? 92}
-              dispositivoNome={dispositivo?.modelo || "Tablet Clínico Pareado"}
-              isConectado={status === "em_andamento" || status === "pareado"}
+              latenciaMs={dispositivo?.latenciaMs}
+              bateria={dispositivo?.bateria}
+              qualidadeSinal={dispositivo?.qualidadeSinal}
+              dispositivoNome={dispositivo?.modelo}
+              isConectado={isDispositivoOnline}
+              reconnectando={reconectandoDispositivo}
             />
           </div>
         </section>
       </main>
 
-      {/* Modal de Anotações Clínicas em Tempo Real */}
+      {/* Modal de Anotações Clínicas em Tempo Real (sempre com UUID da sessão) */}
       <ModalAnotacaoSessaoAtiva
         aberto={modalAnotacaoAberto}
         onFechar={() => setModalAnotacaoAberto(false)}
-        sessaoId={paramSessaoId || tokenSessao}
+        sessaoId={sessaoUuid || ""}
         pacienteId={config?.pacienteId}
         pacienteNome={config?.pacienteNome}
         isModoLivre={isModoLivre}

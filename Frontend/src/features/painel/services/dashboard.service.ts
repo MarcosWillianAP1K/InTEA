@@ -28,6 +28,7 @@ import {
 
 interface RawSessaoApiItem {
   id: string;
+  session_token?: string;
   paciente_id?: string | null;
   jogo_id?: string;
   modo_sessao?: string;
@@ -213,6 +214,7 @@ export const dashboardService = {
           const sessoes = extrairArray<RawSessaoApiItem>(resSessoes, "sessoes");
           return sessoes.slice(0, limite).map((s) => ({
             id: s.id,
+            sessionToken: s.session_token,
             pacienteId: s.paciente_id || s.paciente?.id || "modo-livre",
             pacienteNome:
               s.paciente?.nome ||

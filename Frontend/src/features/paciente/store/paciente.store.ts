@@ -32,6 +32,7 @@ interface PatientsState {
   setStatusFilter: (status: string) => void;
   setSortOrder: (order: string) => void;
   resetFilters: () => void;
+  reset: () => void;
 
   // Helpers
   getSelectedPatient: () => Patient | null;
@@ -106,6 +107,15 @@ export const usePatientsStore = create<PatientsState>((set, get) => ({
   setSortOrder: (sortOrder: string) => set({ sortOrder }),
   resetFilters: () =>
     set({
+      searchTerm: "",
+      categoryFilter: "all",
+      statusFilter: "all",
+      sortOrder: "recent",
+    }),
+  reset: () =>
+    set({
+      patients: {},
+      selectedPatientId: null,
       searchTerm: "",
       categoryFilter: "all",
       statusFilter: "all",

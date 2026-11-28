@@ -321,4 +321,83 @@ describe("Card 3.1 & 3.4 — Testes da Página Mestre de Resultados da Sessão (
     expect(screen.getByRole("button", { name: /Voltar ao Histórico/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /Ir para Jogos/i })).toBeDefined();
   });
+
+  it("deve exibir estado de erro (e nunca dados inventados) quando a API falhar, mesmo com SessionStore populado", async () => {
+    useSessionStore.setState({
+      config: {
+        jogoId: "jogo-1",
+        jogoTitulo: "Mundo das Cores",
+        pacienteId: "pac-1",
+        pacienteNome: "Paciente Local",
+      },
+      pareamento: {
+        sessionToken: "123-456",
+        expiraEm: new Date(Date.now() + 60000).toISOString(),
+        tempoValidadeSegundos: 60,
+      },
+    });
+
+    vi.spyOn(sessaoService, "buscarResultado").mockResolvedValueOnce({
+      sucesso: false,
+      status: 500,
+      error: "Erro interno ao consultar resultado",
+    });
+
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage sessaoId="sessao-erro-500" />
+      </BrowserRouter>
+    );
+
+    expect(await screen.findByTestId("error-state")).toBeDefined();
+    expect(screen.getByText("Erro interno ao consultar resultado")).toBeDefined();
+    expect(screen.queryByTestId("resultado-sessao-page")).toBeNull();
+    expect(screen.queryByText(/88\.5%/)).toBeNull();
+    expect(screen.queryByText(/Alta \(84%\)/)).toBeNull();
+  });
+
+  it("deve exibir o valor real de estabilidade_foco no card Estabilidade de Foco e fallback neutro quando ausente", () => {
+    const { unmount } = render(
+      <BrowserRouter>
+        <ResultadoSessaoPage
+          initialData={{
+            ...dadosSessaoMock,
+            metricas_consolidadas: {
+              duracao_segundos: 600,
+              taxa_conclusao: 32.5,
+              intervencoes_dda: 1,
+              estabilidade_foco: 30,
+            },
+          }}
+        />
+      </BrowserRouter>
+    );
+
+    const cardFoco = screen.getByTestId("card-estabilidade-foco");
+    expect(cardFoco.textContent).toContain("Baixa (30%)");
+    expect(cardFoco.textContent).not.toContain("84%");
+
+    unmount();
+
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage
+          initialData={{
+            ...dadosSessaoMock,
+            metricas_consolidadas: {
+              duracao_segundos: 600,
+              taxa_conclusao: 78,
+              intervencoes_dda: 0,
+              estabilidade_foco: null,
+            },
+          }}
+        />
+      </BrowserRouter>
+    );
+
+    expect(screen.getByTestId("card-estabilidade-foco").textContent).toContain("—");
+    expect(screen.getByTestId("card-estabilidade-foco").textContent).toContain(
+      "Sem dados suficientes"
+    );
+  });
 });

@@ -6,12 +6,21 @@ import {
   EventoSessaoInterrompida
 } from './sessao.reconnection.js';
 import { SocketRateLimiter } from './socket.limiter.js';
-import { SessaoModel, STATUS_SESSAO } from '../../api/sessao/models/sessao.model.js';
+import { SessaoModel, STATUS_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
+import { PacienteModel } from '../../api/paciente/models/paciente.model.js';
+import { eventBus } from '../events/event-bus.js';
 import { AuditoriaService } from '../../api/auditoria/services/auditoria.service.js';
 import { supabase } from '../supabase/supabase.client.js';
 import { hasSuperAdminClaim } from '../auth/privilegios.js';
 
 export type RoleSocket = 'terapeuta' | 'dispositivo' | 'observador_equipe' | string;
+
+/** Sessões nesses estados não aceitam ninguém novo na sala. */
+const STATUS_SEM_ENTRADA: readonly string[] = [
+  STATUS_SESSAO.FINALIZADA,
+  STATUS_SESSAO.CANCELADA,
+  STATUS_SESSAO.EXPIRADA,
+];
 
 export interface EntrarSessaoPayload {
   session_token: string;
@@ -177,6 +186,8 @@ export interface ResultadoValidacaoComando {
 
 export class SessaoGateway {
   private static instance?: SessaoGateway;
+  // O event bus é global; registra uma vez e sempre usa a instância atual (os testes recriam o gateway).
+  private static ouvindoEncerramento = false;
   private static telemetriaCallback?: TelemetriaPersistenciaCallback;
   private io: SocketIOServer;
   private sessaoNamespace: Namespace;
@@ -253,12 +264,36 @@ export class SessaoGateway {
     });
 
     SessaoController.registrarCallbackPresenca((token) => this.obterPresencaDispositivo(token));
+
+    // Finalizar/cancelar pelo REST também avisa o jogo e o painel na sala.
+    if (!SessaoGateway.ouvindoEncerramento) {
+      SessaoGateway.ouvindoEncerramento = true;
+      eventBus.ouvir('sessao:finalizada', async ({ sessao }) => {
+        SessaoGateway.instance?.encerrarSessaoNaSala(sessao.session_token, 'finalizada');
+      });
+      eventBus.ouvir('sessao:cancelada', async ({ sessao }) => {
+        SessaoGateway.instance?.encerrarSessaoNaSala(sessao.session_token, 'cancelada');
+      });
+    }
+  }
+
+  /**
+   * Avisa a sala que a sessão terminou e cancela a janela de queda pendente.
+   */
+  encerrarSessaoNaSala(sessionToken: string, status: 'finalizada' | 'cancelada'): void {
+    if (!sessionToken) return;
+    this.reconnectionManager.cancelarTemporizador(sessionToken);
+    this.notificarSessaoFinalizada(sessionToken, status);
   }
 
   /**
    * Configures listeners for connection, room joining, heartbeat, and disconnection.
    */
   private configurarNamespace(): void {
+    this.sessaoNamespace.use((socket, next) => void this.autenticarHandshake(socket, next));
+    if (this.io && typeof (this.io as { use?: unknown }).use === 'function') {
+      this.io.use((socket, next) => void this.autenticarHandshake(socket, next));
+    }
     this.sessaoNamespace.on('connection', (socket: Socket) => {
       this.configurarSocket(socket);
     });
@@ -266,6 +301,29 @@ export class SessaoGateway {
       this.io.on('connection', (socket: Socket) => {
         this.configurarSocket(socket);
       });
+    }
+  }
+
+  /**
+   * Valida o JWT enviado em `handshake.auth.token`. Sem token, o cliente é anônimo e só pode
+   * entrar como dispositivo do jogo. Token inválido ou falha do Supabase recusam a conexão.
+   */
+  private async autenticarHandshake(socket: Socket, next: (err?: Error) => void): Promise<void> {
+    const token = (socket.handshake?.auth as { token?: unknown } | undefined)?.token;
+    if (typeof token !== 'string' || token.trim() === '') {
+      return next();
+    }
+    try {
+      const { data, error } = await supabase.auth.getUser(token.trim());
+      if (error || !data?.user) {
+        return next(new Error('NAO_AUTORIZADO'));
+      }
+      socket.data.usuarioId = data.user.id;
+      socket.data.isSuperAdmin = hasSuperAdminClaim(data.user);
+      next();
+    } catch (err) {
+      console.error('[SessaoGateway] Falha ao validar JWT no handshake:', err);
+      next(new Error('NAO_AUTORIZADO'));
     }
   }
 
@@ -330,18 +388,17 @@ export class SessaoGateway {
 
     const handlerEntrada = async (payload: EntradaPayload, ack?: (res: unknown) => void) => {
       const token = payload?.session_token || payload?.sessionToken || '';
-      await this.lidarEntradaSessao(socket, {
+      const entrou = await this.lidarEntradaSessao(socket, {
         session_token: token,
         role: payload?.role,
         jogo_id: payload?.jogo_id || payload?.jogoId,
         dispositivo_info: payload?.dispositivo_info || payload?.dispositivoInfo,
-        terapeuta_id: payload?.terapeuta_id || payload?.terapeutaId,
         nome: payload?.nome,
         especialidade: payload?.especialidade,
         registro_conselho: payload?.registro_conselho || payload?.registroConselho,
       });
       if (typeof ack === 'function') {
-        ack({ sucesso: true, session_token: token });
+        ack({ sucesso: entrou, session_token: token, role: entrou ? socket.data.role : undefined });
       }
     };
 
@@ -354,9 +411,10 @@ export class SessaoGateway {
     });
 
     // 3. Finalização de sessão solicitada pela interface web do terapeuta
-    socket.on('finalizar_sessao', (dados?: { session_token?: string; sessionToken?: string }) => {
-      const token = dados?.session_token || dados?.sessionToken || (socket.data.sessionToken as string | undefined);
-      if (token) {
+    // Só o terapeuta já dentro da sala avisa o fim; o token vem da sala, não do payload.
+    socket.on('finalizar_sessao', () => {
+      const token = socket.data.sessionToken as string | undefined;
+      if (token && socket.data.role === 'terapeuta') {
         this.notificarSessaoFinalizada(token);
       }
     });
@@ -392,61 +450,76 @@ export class SessaoGateway {
   /**
    * Processes client joining (therapist web panel or remote game) in the session room.
    */
-  private async lidarEntradaSessao(socket: Socket, payload: EntrarSessaoPayload): Promise<void> {
+  private async lidarEntradaSessao(socket: Socket, payload: EntrarSessaoPayload): Promise<boolean> {
+    const recusar = (error: string, codigo: string): false => {
+      socket.emit('erro_sessao', { error, codigo });
+      return false;
+    };
+
     if (!payload || !payload.session_token) {
-      socket.emit('erro_sessao', {
-        error: 'Parâmetro obrigatório ausente: session_token'
-      });
-      return;
+      return recusar('Parâmetro obrigatório ausente: session_token', 'TOKEN_AUSENTE');
     }
 
     const tokenNormalizado = this.normalizarToken(payload.session_token);
     const sala = `session_${tokenNormalizado}`;
-    let role = payload.role || 'terapeuta';
-    let terapeutaIdResolvido = payload.terapeuta_id;
-    let isSuperAdmin = false;
+    const usuarioId = socket.data.usuarioId as string | undefined;
+    const isSuperAdmin = socket.data.isSuperAdmin === true;
 
-    const handshakeToken = (socket.handshake as { auth?: { token?: unknown } } | undefined)?.auth
-      ?.token;
-
-    if (role === 'terapeuta' && typeof handshakeToken === 'string' && handshakeToken.trim() !== '') {
-      try {
-        const resAuth = await supabase.auth.getUser(handshakeToken.trim());
-        if (resAuth?.error || !resAuth?.data?.user) {
-          socket.emit('erro_sessao', {
-            error: 'Não autorizado: token JWT inválido ou expirado na conexão WebSocket.',
-            codigo: 'NAO_AUTORIZADO',
-          });
-          return;
-        }
-        terapeutaIdResolvido = resAuth.data.user.id;
-        isSuperAdmin = hasSuperAdminClaim(resAuth.data.user);
-      } catch {
-        // Ignora falha quando auth não está configurado no ambiente de teste
-      }
+    let sessaoBanco: Sessao | null;
+    try {
+      sessaoBanco = await SessaoModel.buscarPorToken(tokenNormalizado);
+    } catch (err) {
+      console.error('[SessaoGateway] Erro ao buscar sessão na entrada da sala:', err);
+      return recusar('Erro interno ao validar a sessão.', 'ERRO_INTERNO');
+    }
+    if (!sessaoBanco) {
+      return recusar('Sessão não encontrada para o token informado.', 'SESSAO_NAO_ENCONTRADA');
+    }
+    if (STATUS_SEM_ENTRADA.includes(sessaoBanco.status_sessao)) {
+      return recusar('Esta sessão já foi encerrada.', 'SESSAO_ENCERRADA');
     }
 
-    if (role === 'terapeuta' && terapeutaIdResolvido) {
-      try {
-        const sessaoBanco = await SessaoModel.buscarPorToken(tokenNormalizado);
-        if (
-          sessaoBanco &&
-          sessaoBanco.terapeuta_id &&
-          sessaoBanco.terapeuta_id !== terapeutaIdResolvido &&
-          !isSuperAdmin
-        ) {
-          role = 'observador_equipe';
-        }
-      } catch {
-        // Ignora falha quando o model não está disponível em testes isolados
+    // O papel é decidido aqui, nunca pelo payload. Sem JWT no handshake só existe "dispositivo".
+    let role: RoleSocket;
+    if (!usuarioId) {
+      if (payload.role && payload.role !== 'dispositivo') {
+        return recusar('Não autorizado: entrar como terapeuta ou observador exige JWT no handshake.', 'NAO_AUTORIZADO');
       }
+      const expirada =
+        sessaoBanco.status_sessao === STATUS_SESSAO.AGUARDANDO_PAREAMENTO &&
+        !!sessaoBanco.expira_em &&
+        Date.now() > new Date(sessaoBanco.expira_em).getTime();
+      if (expirada) {
+        return recusar('Token de pareamento expirado. Solicite um novo código ao terapeuta.', 'TOKEN_EXPIRADO');
+      }
+      if (payload.jogo_id && payload.jogo_id !== sessaoBanco.jogo_id) {
+        return recusar('O jogo conectado não corresponde ao jogo selecionado pelo terapeuta para esta sessão.', 'JOGO_DIVERGENTE');
+      }
+      role = 'dispositivo';
+    } else if (payload.role === 'dispositivo') {
+      return recusar('Contas de terapeuta não podem entrar como dispositivo do jogo.', 'PERMISSAO_NEGADA');
+    } else if (sessaoBanco.terapeuta_id === usuarioId || isSuperAdmin) {
+      role = payload.role === 'observador_equipe' ? 'observador_equipe' : 'terapeuta';
+    } else {
+      // RN04: quem não conduz a sessão só observa, com as mesmas regras do REST (ativo, mesma clínica, vínculo).
+      let temAcesso = false;
+      try {
+        temAcesso = sessaoBanco.paciente_id
+          ? await PacienteModel.possuiAcessoClinico(sessaoBanco.paciente_id, usuarioId)
+          : false;
+      } catch (err) {
+        console.error('[SessaoGateway] Erro ao verificar acesso clínico do observador:', err);
+        return recusar('Erro interno ao validar o acesso à sessão.', 'ERRO_INTERNO');
+      }
+      if (!temAcesso) {
+        return recusar('Acesso negado: sem vínculo ativo com o paciente desta sessão.', 'PERMISSAO_NEGADA');
+      }
+      role = 'observador_equipe';
     }
-
-    socket.data.isSuperAdmin = isSuperAdmin;
 
     socket.data.sessionToken = tokenNormalizado;
     socket.data.role = role;
-    socket.data.terapeutaId = terapeutaIdResolvido;
+    socket.data.terapeutaId = usuarioId;
     socket.join(sala);
 
     // Confirmação de entrada na sala
@@ -468,7 +541,7 @@ export class SessaoGateway {
       mapa.set(socket.id, {
         socket_id: socket.id,
         role,
-        terapeuta_id: terapeutaIdResolvido,
+        terapeuta_id: usuarioId,
         nome: payload.nome,
         especialidade: payload.especialidade,
         registro_conselho: payload.registro_conselho,
@@ -480,23 +553,10 @@ export class SessaoGateway {
 
     // Se o cliente conectando for o dispositivo do jogo:
     if (role === 'dispositivo') {
-      // Validação de jogo e injeção do pacote de pré-contexto DDA diretamente para o game
-      SessaoModel.buscarPorToken(tokenNormalizado).then(sessaoBanco => {
-        if (sessaoBanco) {
-          if (payload.jogo_id && payload.jogo_id !== sessaoBanco.jogo_id) {
-            socket.emit('erro_sessao', {
-              error: 'O jogo conectado não corresponde ao jogo selecionado pelo terapeuta para esta sessão.',
-            });
-            return;
-          }
-
-          socket.emit('contexto_dda_inicial', {
-            session_token: tokenNormalizado,
-            contexto: sessaoBanco.contexto_dda_json || {},
-          });
-        }
-      }).catch(err => {
-        console.error('[SessaoGateway] Erro ao recuperar contexto DDA para envio inicial:', err);
+      // RN03: o contexto pré-sessão chega ao jogo antes do primeiro evento de telemetria.
+      socket.emit('contexto_dda_inicial', {
+        session_token: tokenNormalizado,
+        contexto: sessaoBanco.contexto_dda_json || {},
       });
 
       this.reconnectionManager.registrarReconexao(tokenNormalizado);
@@ -546,6 +606,7 @@ export class SessaoGateway {
         this.emitirGlobal(sala, 'dispositivo_conectado', evento);
       }
     }
+    return true;
   }
 
   /**
@@ -727,12 +788,12 @@ export class SessaoGateway {
    *
    * @param sessionToken - Session PIN code.
    */
-  notificarSessaoFinalizada(sessionToken: string): void {
+  notificarSessaoFinalizada(sessionToken: string, status: 'finalizada' | 'cancelada' = 'finalizada'): void {
     const tokenNormalizado = this.normalizarToken(sessionToken);
     const sala = `session_${tokenNormalizado}`;
     const evento = {
       session_token: tokenNormalizado,
-      status_sessao: 'finalizada',
+      status_sessao: status,
       finalizado_em: new Date().toISOString()
     };
     this.sessaoNamespace.to(sala).emit('sessao_finalizada', evento);
@@ -866,6 +927,15 @@ export class SessaoGateway {
     payloadRaw: unknown,
     ack?: (resposta: { sucesso: boolean; erro?: string; codigo?: string; timestamp?: string }) => void
   ): void {
+    if (socket.data.role !== 'dispositivo' || !socket.data.sessionToken) {
+      const erro = 'Somente o dispositivo do jogo, já dentro da sala da sessão, pode enviar telemetria.';
+      socket.emit('erro_telemetria', { sucesso: false, error: erro, codigo: 'PERMISSAO_NEGADA' });
+      if (typeof ack === 'function') {
+        ack({ sucesso: false, erro, codigo: 'PERMISSAO_NEGADA' });
+      }
+      return;
+    }
+
     const validacao = this.validarPayloadTelemetria(socket, payloadRaw);
 
     if (!validacao.valido || !validacao.eventoNormalizado) {
@@ -947,6 +1017,14 @@ export class SessaoGateway {
 
     const payload = payloadRaw as Record<string, unknown>;
 
+    if (!socket.data.sessionToken) {
+      return {
+        valido: false,
+        erro: 'Entre na sala da sessão antes de enviar comandos clínicos',
+        codigo: 'SESSAO_NAO_INGRESSADA'
+      };
+    }
+
     // Extração e validação do session_token (suporta session_token, token_sessao e sessionToken)
     const tokenInformado = (payload.session_token || payload.token_sessao || payload.sessionToken) as string | undefined;
     const tokenSocket = socket.data.sessionToken as string | undefined;
@@ -972,15 +1050,6 @@ export class SessaoGateway {
       };
     }
 
-    // Permissão: dispositivo remoto do paciente não pode emitir comandos clínicos
-    if (socket.data.role === 'dispositivo') {
-      return {
-        valido: false,
-        erro: 'Dispositivos remotos não possuem autorização para emitir comandos clínicos',
-        codigo: 'PERMISSAO_NEGADA'
-      };
-    }
-
     // Permissão: observadores da equipe multidisciplinar possuem acesso exclusivamente de leitura
     if (socket.data.role === 'observador_equipe') {
       return {
@@ -988,6 +1057,15 @@ export class SessaoGateway {
         erro: 'Observadores da equipe possuem acesso exclusivamente de leitura e não possuem autorização para emitir comandos clínicos',
         codigo: 'PERMISSAO_NEGADA',
         codigoDetalhado: 'PERMISSAO_NEGADA_OBSERVADOR'
+      };
+    }
+
+    // Permissão: só o terapeuta condutor (ou SuperAdmin) emite comandos; o dispositivo nunca
+    if (socket.data.role !== 'terapeuta') {
+      return {
+        valido: false,
+        erro: 'Somente o terapeuta condutor da sessão pode emitir comandos clínicos',
+        codigo: 'PERMISSAO_NEGADA'
       };
     }
 
@@ -1055,7 +1133,7 @@ export class SessaoGateway {
       tipo_comando: comandoIdentificado,
       parametros,
       timestamp: new Date().toISOString(),
-      emitido_por: socket.id
+      emitido_por: String(socket.data.role ?? 'desconhecido')
     };
 
     return {

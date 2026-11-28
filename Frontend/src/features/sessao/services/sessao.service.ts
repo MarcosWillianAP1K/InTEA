@@ -83,16 +83,42 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
   const pacienteObj = (r.paciente && typeof r.paciente === "object" ? r.paciente : null) as Record<string, unknown> | null;
   const terapeutaObj = (r.terapeuta && typeof r.terapeuta === "object" ? r.terapeuta : null) as Record<string, unknown> | null;
   const relatorioObj = (r.relatorio && typeof r.relatorio === "object" ? r.relatorio : {}) as Record<string, unknown>;
-  const iaJson = (r.dados_ia && typeof r.dados_ia === "object"
-    ? r.dados_ia
-    : (relatorioObj.dados_ia_json && typeof relatorioObj.dados_ia_json === "object" ? relatorioObj.dados_ia_json : {})) as Record<string, unknown>;
+  const iaJsonRaw =
+    r.dados_ia && typeof r.dados_ia === "object"
+      ? r.dados_ia
+      : r.insights_ia && typeof r.insights_ia === "object"
+        ? r.insights_ia
+        : relatorioObj.dados_ia_json && typeof relatorioObj.dados_ia_json === "object"
+          ? relatorioObj.dados_ia_json
+          : null;
+  const iaJson = (iaJsonRaw || {}) as Record<string, unknown>;
+
+  const rawMetricasConsolidadas =
+    r.metricas_consolidadas && typeof r.metricas_consolidadas === "object"
+      ? (r.metricas_consolidadas as Record<string, unknown>)
+      : r.metricas_cards && typeof r.metricas_cards === "object"
+        ? (r.metricas_cards as Record<string, unknown>)
+        : null;
+
+  const numeroOuNulo = (val: unknown): number | null => {
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val === "string" && val.trim() !== "") {
+      const parsed = Number(val);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  };
 
   const id = String(sessaoObj.id || r.id || "");
   const sessionToken = String(sessaoObj.session_token || r.session_token || "");
   const statusSessao = (sessaoObj.status_sessao || r.status_sessao || "finalizada") as StatusSessao;
   const dataHoraInicio = (sessaoObj.data_hora_inicio || r.data_hora_inicio) as string | undefined;
   const dataHoraFim = (sessaoObj.data_hora_fim || r.data_hora_fim) as string | null | undefined;
-  const duracaoSegundos = Number(sessaoObj.duracao_segundos ?? r.duracao_segundos ?? 1200);
+  const duracaoSegundos =
+    numeroOuNulo(sessaoObj.duracao_segundos) ??
+    numeroOuNulo(r.duracao_segundos) ??
+    numeroOuNulo(rawMetricasConsolidadas?.duracao_segundos) ??
+    0;
   const isModoLivre = sessaoObj.modo_sessao === "modo_livre" || Boolean(r.is_modo_livre) || !pacienteObj;
 
   const paciente = pacienteObj
@@ -100,7 +126,7 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
         id: String(pacienteObj.id),
         nome: String(pacienteObj.nome || "Paciente"),
         data_nascimento: pacienteObj.data_nascimento ? String(pacienteObj.data_nascimento) : undefined,
-        diagnostico: pacienteObj.diagnostico ? String(pacienteObj.diagnostico) : "Avaliação Clínica TEA",
+        diagnostico: pacienteObj.diagnostico ? String(pacienteObj.diagnostico) : undefined,
       }
     : null;
 
@@ -108,7 +134,7 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
     ? {
         id: String(jogoObj.id),
         titulo: String(jogoObj.titulo || jogoObj.nome || "Jogo Terapêutico"),
-        categoria: jogoObj.categoria ? String(jogoObj.categoria) : "Atenção Compartilhada",
+        categoria: jogoObj.categoria ? String(jogoObj.categoria) : undefined,
       }
     : null;
 
@@ -116,40 +142,44 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
     ? {
         id: String(terapeutaObj.id),
         nome: String(terapeutaObj.nome || "Terapeuta Responsável"),
-        registro_profissional: String(
-          terapeutaObj.registro_profissional || terapeutaObj.crefito || "CREFITO-TO"
-        ),
+        registro_profissional: terapeutaObj.registro_profissional
+          ? String(terapeutaObj.registro_profissional)
+          : terapeutaObj.crefito
+            ? String(terapeutaObj.crefito)
+            : undefined,
         crefito: terapeutaObj.crefito ? String(terapeutaObj.crefito) : null,
       }
     : null;
 
   const iaResumo = (iaJson.resumo && typeof iaJson.resumo === "object" ? iaJson.resumo : {}) as Record<string, unknown>;
-  const taxaConclusao = Number(
-    iaResumo.taxa_conclusao ??
-    iaJson.taxa_conclusao_percentual ??
-    92
-  );
+  const taxaConclusao =
+    numeroOuNulo(rawMetricasConsolidadas?.taxa_conclusao) ??
+    numeroOuNulo(iaResumo.taxa_conclusao) ??
+    numeroOuNulo(iaJson.taxa_conclusao_percentual);
 
-  const intervencoesDda = Number(
-    iaResumo.intervencoes_dda ??
-    iaJson.intervencoes_dda ??
-    3
-  );
+  const intervencoesDda =
+    numeroOuNulo(rawMetricasConsolidadas?.intervencoes_dda) ??
+    numeroOuNulo(iaResumo.intervencoes_dda) ??
+    numeroOuNulo(iaJson.intervencoes_dda) ??
+    0;
+
+  const conteudoRelatorio =
+    typeof relatorioObj.conteudo === "string" && relatorioObj.conteudo.trim().length > 0
+      ? relatorioObj.conteudo.trim()
+      : null;
 
   const analisesIa: string[] = Array.isArray(iaJson.analises_ia)
     ? (iaJson.analises_ia as string[])
     : Array.isArray(iaJson.sugestoes_proxima_sessao)
-    ? [
-        String(relatorioObj.conteudo || "Paciente demonstrou engajamento sustentado ao longo da intervenção."),
-        ...(iaJson.sugestoes_proxima_sessao as string[]),
-      ]
-    : [
-        String(relatorioObj.conteudo || "Paciente participou ativamente da intervenção clínica com o jogo terapêutico."),
-        "O motor contextual DDA atuou modulando a dificuldade de forma dinâmica e preventiva.",
-        "Evolução satisfatória na precisão de resposta e autorregulação comportamental.",
-      ];
+      ? [
+          ...(conteudoRelatorio ? [conteudoRelatorio] : []),
+          ...(iaJson.sugestoes_proxima_sessao as string[]),
+        ]
+      : conteudoRelatorio
+        ? [conteudoRelatorio]
+        : [];
 
-  const metricasConsolidadasRaw = (iaJson.metricas_consolidadas && typeof iaJson.metricas_consolidadas === "object"
+  const metricasConsolidadasIa = (iaJson.metricas_consolidadas && typeof iaJson.metricas_consolidadas === "object"
     ? iaJson.metricas_consolidadas
     : {}) as Record<string, unknown>;
 
@@ -162,17 +192,17 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
       tendencia: "crescente" | "decrescente" | "estavel";
     }>;
   } else {
-    if (metricasConsolidadasRaw.tempo_resposta_medio_segundos !== undefined) {
+    if (metricasConsolidadasIa.tempo_resposta_medio_segundos !== undefined) {
       metricasAgregadas.push({
         id_metrica: "tempo_resposta",
-        valor_dominante: `${metricasConsolidadasRaw.tempo_resposta_medio_segundos}s`,
+        valor_dominante: `${metricasConsolidadasIa.tempo_resposta_medio_segundos}s`,
         tendencia: "crescente",
       });
     }
-    if (metricasConsolidadasRaw.precisao_acertos_percentual !== undefined) {
+    if (metricasConsolidadasIa.precisao_acertos_percentual !== undefined) {
       metricasAgregadas.push({
         id_metrica: "precisao",
-        valor_dominante: `${metricasConsolidadasRaw.precisao_acertos_percentual}%`,
+        valor_dominante: `${metricasConsolidadasIa.precisao_acertos_percentual}%`,
         tendencia: "estavel",
       });
     }
@@ -183,37 +213,32 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
         tendencia: "estavel",
       });
     }
-    if (metricasAgregadas.length === 0) {
-      metricasAgregadas = [
-        {
-          id_metrica: "tempo_resposta",
-          valor_dominante: "2.8s",
-          tendencia: "crescente",
-        },
-      ];
-    }
   }
 
-  const dadosIa: RelatorioIAResultado = {
-    token_sessao: sessionToken,
-    duracao_segundos: duracaoSegundos,
-    resumo: {
-      taxa_conclusao: taxaConclusao,
-      intervencoes_dda: intervencoesDda,
-    },
-    analises_ia: analisesIa,
-    metricas_agregadas: metricasAgregadas,
-  };
+  const dadosIa: RelatorioIAResultado | null =
+    iaJsonRaw !== null || conteudoRelatorio !== null
+      ? {
+          token_sessao: sessionToken,
+          duracao_segundos: duracaoSegundos,
+          resumo: {
+            taxa_conclusao: taxaConclusao,
+            intervencoes_dda: intervencoesDda,
+          },
+          analises_ia: analisesIa,
+          metricas_agregadas: metricasAgregadas,
+        }
+      : null;
 
-  const metricasConsolidadas: MetricasConsolidadas = (r.metricas_consolidadas as MetricasConsolidadas) || {
-    duracao_segundos: duracaoSegundos,
+  const metricasConsolidadas: MetricasConsolidadas = {
+    duracao_segundos: numeroOuNulo(rawMetricasConsolidadas?.duracao_segundos) ?? duracaoSegundos,
     taxa_conclusao: taxaConclusao,
     intervencoes_dda: intervencoesDda,
-    pontuacao_geral: 950,
-    estabilidade_foco: 88,
-    tempo_medio_resposta_ms: 650,
-    total_acertos: 45,
-    total_erros: 4,
+    pontuacao_geral: numeroOuNulo(rawMetricasConsolidadas?.pontuacao_geral),
+    estabilidade_foco: numeroOuNulo(rawMetricasConsolidadas?.estabilidade_foco),
+    taxa_precisao_percentual: numeroOuNulo(rawMetricasConsolidadas?.taxa_precisao_percentual),
+    tempo_medio_resposta_ms: numeroOuNulo(rawMetricasConsolidadas?.tempo_medio_resposta_ms),
+    total_acertos: numeroOuNulo(rawMetricasConsolidadas?.total_acertos),
+    total_erros: numeroOuNulo(rawMetricasConsolidadas?.total_erros),
   };
 
   // Preservar historico_evolutivo retornado pelo backend (GET /api/sessao/:id/resultado)

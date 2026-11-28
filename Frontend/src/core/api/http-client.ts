@@ -105,11 +105,35 @@ export const http: HttpClient = createHttpClient({
         localStorage.removeItem("refresh_token");
         localStorage.removeItem("token");
         localStorage.removeItem("intea:auth-store");
-        sessionStorage.removeItem("token");
+
         try {
-          import("@/features/autenticacao/store/authStore").then(({ useAuthStore }) => {
-            useAuthStore.getState().limparSessao();
-          }).catch(() => {});
+          const chavesRemover: string[] = [];
+          for (let i = 0; i < sessionStorage.length; i++) {
+            const chave = sessionStorage.key(i);
+            if (
+              chave &&
+              (chave === "token" ||
+                chave === "access_token" ||
+                chave === "usuario_id" ||
+                chave === "intea_active_session" ||
+                chave.startsWith("intea_anotacao_draft_") ||
+                chave.startsWith("draft_anotacao_sessao_") ||
+                chave.startsWith("intea_clinical_timer_"))
+            ) {
+              chavesRemover.push(chave);
+            }
+          }
+          chavesRemover.forEach((chave) => sessionStorage.removeItem(chave));
+        } catch {
+          // Falha graciosa em ambientes restritos
+        }
+
+        try {
+          import("@/features/autenticacao/store/authStore")
+            .then(({ useAuthStore }) => {
+              useAuthStore.getState().limparSessao();
+            })
+            .catch(() => {});
         } catch {
           // Ignora caso a store não esteja carregada
         }

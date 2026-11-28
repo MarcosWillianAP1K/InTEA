@@ -122,13 +122,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
-  /** Confirms remote device handshake and transitions status to 'pareado'. */
+  /** Confirms remote device handshake and transitions status to 'pareado' (or preserves 'em_andamento' on reconnect). */
   confirmarConexaoDispositivo: (dispositivo: DispositivoConectadoPayload) => {
     const currentPareamento = get().pareamento;
     if (!currentPareamento) return;
+    const currentStatus = get().status;
 
     set({
-      status: "pareado",
+      status: currentStatus === "em_andamento" ? "em_andamento" : "pareado",
       erro: null,
       pareamento: {
         ...currentPareamento,
