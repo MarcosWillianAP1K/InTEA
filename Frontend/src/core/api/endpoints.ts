@@ -22,6 +22,7 @@ export const ENDPOINTS = {
   },
   PACIENTE: {
     BASE: "/paciente",
+    BUSCAR: "/paciente/buscar",
     BY_ID: (id: string) => `/paciente/${id}`,
     HARD_DELETE: (id: string) => `/paciente/${id}/hard`,
     REATIVAR: (id: string) => `/paciente/${id}/reativar`,
@@ -37,7 +38,6 @@ export const ENDPOINTS = {
   JOGOS: {
     BASE: "/jogos",
     BY_ID: (id: string) => `/jogos/${id}`,
-    MANIFESTO: (id: string) => `/jogos/${id}/manifesto`,
   },
   SESSAO: {
     BASE: "/sessao",
@@ -87,6 +87,7 @@ export const ENDPOINTS = {
     TERAPEUTA_HARD: "/terapeuta/:id/hard",
     TERAPEUTA_REATIVAR: "/terapeuta/:id/reativar",
     PACIENTE_BASE: "/paciente",
+    PACIENTE_BUSCAR: "/paciente/buscar",
     PACIENTE_BY_ID: "/paciente/:id",
     PACIENTE_HARD: "/paciente/:id/hard",
     PACIENTE_REATIVAR: "/paciente/:id/reativar",
@@ -96,7 +97,6 @@ export const ENDPOINTS = {
     PACIENTE_HISTORICO_JOGO: "/paciente/:id/historico/jogo/:jogoId",
     JOGOS_BASE: "/jogos",
     JOGOS_BY_ID: "/jogos/:id",
-    JOGOS_MANIFESTO: "/jogos/:id/manifesto",
     SESSAO_INICIAR: "/sessao/iniciar",
     SESSAO_CODIGO_PAREAMENTO: "/sessao/codigo-pareamento",
     SESSAO_BY_ID: "/sessao/:id",

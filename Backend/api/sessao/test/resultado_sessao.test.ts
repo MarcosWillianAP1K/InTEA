@@ -465,12 +465,12 @@ describe('SessaoResultadoService — Endpoint GET /api/sessao/:id/resultado (RF1
     expect(res.erro).toContain('Paciente vinculado à sessão não encontrado');
   });
 
-  it('deve retornar 200 OK com fallback de relatório via SessaoTokenService quando relatorio_sessao for nulo', async () => {
+  it('deve retornar 200 OK com relatório sintetizado da telemetria quando relatorio_sessao for nulo', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(mockSessaoFinalizada);
     vi.spyOn(RelatorioSessaoModel, 'buscarPorSessaoId').mockResolvedValue(null);
     vi.spyOn(AnotacaoClinicaModel, 'listarPorSessao').mockResolvedValue([]);
 
-    const { SessaoTokenService } = await import('../services/sessao-token.service.js');
+    const { SessaoIaAnaliseService } = await import('../services/sessao-ia-analise.service.js');
     const mockSintese = {
       token_sessao: 'ABCD-1234',
       duracao_segundos: 1200,
@@ -478,7 +478,7 @@ describe('SessaoResultadoService — Endpoint GET /api/sessao/:id/resultado (RF1
       analises_ia: ['Análise gerada em fallback'],
       metricas_agregadas: [],
     };
-    vi.spyOn(SessaoTokenService, 'gerarRelatorioIA').mockReturnValue(mockSintese);
+    vi.spyOn(SessaoIaAnaliseService, 'sintetizarRelatorio').mockReturnValue(mockSintese);
 
     vi.spyOn(supabase, 'from').mockImplementation((table: string) => {
       if (table === 'terapeuta') {
@@ -813,6 +813,80 @@ describe('SessaoResultadoService — Endpoint GET /api/sessao/:id/resultado (RF1
     expect(grafico.tentativas[0].acerto).toBe(true);
     expect(grafico.tentativas[0].intervencaoDda?.tipoIntervencao).toBe('Modulação de Estímulo');
     expect(grafico.tentativas[1].acerto).toBe(false);
+  });
+
+  it('deve normalizar estresse textual (medio -> 3) e ler gatilhos_sensoriais_evitar em contexto_dda_json', async () => {
+    vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue({
+      ...mockSessaoFinalizada,
+      contexto_dda_json: {
+        nivel_estresse_inicial: 'medio',
+        gatilhos_sensoriais_evitar: ['luz_piscante', 'som_agudo'],
+      },
+    });
+    vi.spyOn(RelatorioSessaoModel, 'buscarPorSessaoId').mockResolvedValue(null);
+    vi.spyOn(AnotacaoClinicaModel, 'listarPorSessao').mockResolvedValue([]);
+    vi.spyOn(supabase, 'from').mockImplementation((table: string) => {
+      if (table === 'terapeuta') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: terapeutaId, clinica_id: clinicaId, is_super_admin: false, status_ativo: true, nome: 'Dr. Marcos' },
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === 'paciente') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: pacienteId, clinica_id: clinicaId, status_ativo: true, nome: 'Lucas', data_nascimento: '2019-01-10' },
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === 'terapeuta_paciente') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { paciente_id: pacienteId },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      if (table === 'auditoria_sessao') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              order: vi.fn().mockResolvedValue({ data: [], error: null }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          }),
+        }),
+      } as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const res = await SessaoResultadoService.obterResultadoConsolidado(sessaoId, terapeutaId);
+    expect(res.sucesso).toBe(true);
+    expect(res.dados?.paciente?.nivel_estresse_inicial).toBe(3);
+    expect(Number.isNaN(res.dados?.paciente?.nivel_estresse_inicial)).toBe(false);
+    expect(res.dados?.paciente?.gatilhos_evitar).toEqual(['luz_piscante', 'som_agudo']);
   });
 });
 

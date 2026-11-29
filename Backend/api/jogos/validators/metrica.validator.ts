@@ -118,7 +118,7 @@ export class MetricaValidator {
 
     // 3. Validação do valor da telemetria de acordo com o tipo estrito da métrica
     if (metricaDeclarada.tipo_metrica === 'numerica') {
-      if (typeof valor !== 'number' || isNaN(valor)) {
+      if (typeof valor !== 'number' || !Number.isFinite(valor)) {
         return {
           podeGravar: false,
           erro: `Métrica numérica '${id_metrica}' recebeu valor não numérico (${typeof valor}: ${valor}). Gravação bloqueada.`

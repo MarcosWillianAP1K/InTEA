@@ -65,14 +65,20 @@ flowchart TB
   * **Calibrador Pré-Sessão:** Recebe o contexto fornecido pelo terapeuta no InTEA antes do primeiro estímulo (**RN03**, **Contrato 3**), estabelecendo o limiar basal de tolerância sensorial e cognitiva.
   * **Motor DDA (*Dynamic Difficulty Adjustment*):** Algoritmo adaptativo que consome a telemetria em streaming e devolve comandos de modulação de dificuldade ao jogo, evitando tanto o tédio quanto a frustração/crise sensorial.
   * **Sintetizador Analítico:** Ao final da sessão, agrega as métricas temporais, calcula dispersões e gera o parecer clínico automatizado (**Contrato 4**).
+* **Estado Atual de Integração:** O agente de IA (`Agente-InTEA`, Python/FastAPI) ainda não está integrado ao backend (integração prevista para a Fase 5). Provisoriamente, o encerramento de sessão (`PATCH /api/sessao/:id/finalizar`) sintetiza o relatório diretamente a partir da telemetria real via `SessaoIaAnaliseService.sintetizarRelatorio`, registrando apenas fatos medidos em `relatorio_sessao`, sem julgamento clínico.
 
 ### 2.3. Camada 3: InTEA (Painel Web e API — Nosso Escopo Principal)
 * **Função Principal:** Ponto único de entrada, supervisão, governança e tomada de decisão do profissional de saúde.
 * **Componentes Centrais:**
   * **Interface Web SPA:** Desenvolvida em React 19, TypeScript e Tailwind CSS, proporcionando dashboards ergonômicos, catálogo de jogos, cockpit de sessão ativa e visualização de prontuários com gráficos dinâmicos.
   * **Backend API RESTful:** Construído em Node.js e Express sob Clean Architecture (Controller $\rightarrow$ Service $\rightarrow$ Model), garantindo validação estrita de esquemas e proteção contra enumeração IDOR.
-  * **Gateway WebSocket (Socket.IO):** Gerencia as salas efêmeras de sessão (`/sessao/{session_token}`), o handshake de pareamento remoto, a tolerância a quedas transitórias (60s) e a notificação de eventos em tempo real.
+  * **Gateway WebSocket (Socket.IO):** Gerencia as salas efêmeras de sessão (`/sessao` e `/`), autentica terapeutas via JWT no handshake (clientes sem token entram apenas como `dispositivo`, papel sempre decidido pelo servidor), aplica tolerância de 60s apenas enquanto a sessão está `em_andamento` ou `pausada`, grava auditoria `intervencao_dda` a cada ajuste aceito e propaga `sessao_finalizada` a partir do event bus REST.
   * **Camada de Persistência (Supabase/PostgreSQL):** Esquema relacional estruturado em 3ª Forma Normal (3FN), com Row Level Security (RLS), chaves primárias e estrangeiras exclusivamente em UUID, soft delete clínico imutável (**RN05**) e isolamento multi-tenant por clínica (**RN04**).
+
+### 2.4. Repositórios Complementares do Ecossistema (Fora Deste Repositório)
+Dois componentes do ecossistema vivem em repositórios separados (ainda sem Git remoto):
+* **`ScriptJogoTeste-InTEA`:** Simulador do jogo em Node/TypeScript usado para testar pareamento, envio de telemetria, comandos clínicos (tabela `NIVEIS_DDA` de `1` a `5`) e encerramento de sessão sem a Unity. Implementa o jogo de teste **"Toque no Alvo"** (`id_jogo: "toque-alvo-01"`, UUID `66666666-6666-4666-8666-666666666666`).
+* **`Agente-InTEA`:** Serviço do agente de IA em Python/FastAPI com rotas `/v1/dda/avaliar` e `/v1/relatorio`, autenticado pelo cabeçalho/chave `AGENTE_SERVICE_KEY`. Ainda não integrado ao backend (Fase 5).
 
 ---
 

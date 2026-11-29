@@ -304,6 +304,27 @@ describe("Sprint 11 — Página Mestre e Componentes do Histórico do Paciente (
       expect(screen.getByText(/Acesso Negado ao Histórico Clínico/i)).toBeDefined();
     });
 
+    it("deve exibir tela de erro 403 Forbidden quando receber HttpError real com .status (sem .response)", async () => {
+      vi.mocked(pacienteService.buscarPorId).mockResolvedValue(pacienteMock as any);
+      const httpError403 = Object.assign(
+        new Error("Terapeuta sem vínculo ativo com o paciente"),
+        { status: 403 },
+      );
+      vi.mocked(pacienteService.buscarHistoricoGeral).mockRejectedValue(httpError403);
+
+      render(
+        <MemoryRouter initialEntries={["/pacientes/pac-001/historico"]}>
+          <Routes>
+            <Route path="/pacientes/:id/historico" element={<HistoricoPacientePage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("estado-erro-403")).toBeDefined();
+      });
+    });
+
     it("deve alternar para visualização de jogo específico ao clicar no seletor", async () => {
       vi.mocked(pacienteService.buscarPorId).mockResolvedValue(pacienteMock as any);
       vi.mocked(pacienteService.buscarHistoricoGeral).mockResolvedValue({
@@ -344,6 +365,7 @@ describe("Sprint 11 — Página Mestre e Componentes do Histórico do Paciente (
           "pac-001",
           "jogo-floresta-01",
           expect.any(Object),
+          expect.objectContaining({ signal: expect.any(AbortSignal) }),
         );
       });
     });

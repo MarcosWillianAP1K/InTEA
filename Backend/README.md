@@ -97,16 +97,16 @@ npm run build
 
 ### Sessão e Pareamento Remoto (`/api/sessao`)
 
-- `GET /api/sessao/codigo-pareamento` — Emissão de código alfanumérico único de pareamento remoto (PIN) (**RF10**)
+- `GET /api/sessao/codigo-pareamento` — Emissão de código PIN único no formato `XXXX-XXXX` via `crypto.randomInt` com alfabeto sem caracteres ambíguos (`ABCDEFGHJKMNPQRSTUVWXYZ23456789`, sem `O`/`0`/`I`/`1`/`L`) (**RF10**)
 - `POST /api/sessao/iniciar` — Inicialização de sessão clínica ou modo livre com injeção de contexto DDA (**RF12**, **RN01**, **RN03**)
 - `POST /api/sessao/parear` — Handshake do dispositivo externo conectando à sala WebSocket (**RF10**)
 - `GET /api/sessao/:id` — Consulta de estado e metadados da sessão por UUID
 - `GET /api/sessao/token/:token` — Consulta de dados da sessão através do `session_token`/PIN (**RF10**)
 - `GET /api/sessao/:token/status` — Verificação de status e presença do dispositivo remoto (**RF10**)
-- `PATCH /api/sessao/:id/finalizar` — Encerramento formal com consolidação analítica, síntese de IA e auditoria (**RF13**, **RF17**)
-- `DELETE /api/sessao/:id/cancelar` — Cancelamento controlado de sessão pendente (**RF13**)
+- `PATCH /api/sessao/:id/finalizar` — Encerramento formal: publica no event bus (`sessao_finalizada` para a sala e cancela janela de queda), sintetiza o relatório a partir da telemetria real via `SessaoIaAnaliseService.sintetizarRelatorio` (fatos medidos, provisório até a integração com `Agente-InTEA` na Fase 5) e grava auditoria (**RF13**, **RF17**)
+- `DELETE /api/sessao/:id/cancelar` — Cancelamento controlado de sessão pendente, publicando no event bus para cancelar a janela de queda e emitir `sessao_finalizada` com `status_sessao: "cancelada"` (**RF13**)
 - `PATCH /api/sessao/:id/status` — Transição controlada da máquina de estados da sessão
-- `GET /api/sessao/:id/resultado` — Consulta consolidada de telemetria, síntese da IA e anotações pós-sessão (**RF14**)
+- `GET /api/sessao/:id/resultado` — Consulta consolidada de telemetria, síntese de fatos medidos (`relatorio_sessao`) e anotações pós-sessão (**RF14**)
 - `GET /api/sessao/:id/exportar` — Emissão de laudo clínico estruturado e anonimizado em conformidade com a LGPD (**RF20**)
 
 ### Anotações Clínicas (`/api/anotacao`)
@@ -117,8 +117,18 @@ npm run build
 
 ---
 
+## Seed de Jogos (`Backend/scripts/seed-jogos.ts`)
+
+O seed de catálogo (`Database/seeds/01_seed_jogos.sql` e `Backend/scripts/seed-jogos.ts`) inclui o jogo de teste **"Toque no Alvo"** (`UUID 66666666-6666-4666-8666-666666666666`, manifesto `toque-alvo-01`) com as métricas `tempo_resposta` (numérica, s), `acerto` (categórica `sim`/`nao`), `toques_fora_alvo` (numérica) e `tempo_ocioso` (numérica, s).
+
+---
+
 ## Gateway WebSocket em Tempo Real (`Backend/core/websocket/`)
 
-- **`sessao.gateway.ts`:** gerencia salas isoladas (`sessao:{session_token}`), pareamento instantâneo (`dispositivo_conectado`), streaming de eventos de telemetria (`telemetria_amostra`), comandos clínicos em tempo real (`sessao:comando`: `pausar`, `retomar`, `ajustar_dda`, `encerrar`) e encerramento sincronizado (`finalizar_sessao`).
-- **`sessao.reconnection.ts`:** preserva a sessão ativa com janela de tolerância de 60 segundos em quedas momentâneas de Wi-Fi do tablet/VR.
-- **`socket.limiter.ts`:** aplica controle de taxa (*rate limiting*) por socket para prevenir sobrecarga por flooding de pacotes.
+- **`sessao.gateway.ts`:**
+  - Middleware de handshake nos namespaces `/sessao` e `/`: valida `handshake.auth.token` (JWT Supabase) via `supabase.auth.getUser`; token inválido ou erro recusa a conexão (`connect_error` `NAO_AUTORIZADO`); sem token conecta como cliente anônimo.
+  - Em `entrar_sessao`/`entrar_sala`, o servidor decide o papel (`role` e `terapeuta_id` do payload não definem permissão): anônimo só entra como `dispositivo`; JWT do condutor ou SuperAdmin entra como `terapeuta` (ou `observador_equipe` se solicitado); JWT de não condutor entra como `observador_equipe` somente com `PacienteModel.possuiAcessoClinico` (senão `PERMISSAO_NEGADA`); conta com JWT pedindo `dispositivo` recebe `PERMISSAO_NEGADA`. Erros saem em `erro_sessao { error, codigo }` e o ack retorna `{ sucesso, session_token, role }`.
+  - Telemetria (`sessao:telemetria`/`telemetria`) é aceita apenas de `dispositivo` já na sala (`PERMISSAO_NEGADA` caso contrário). Comandos (`sessao:comando` etc.) e `finalizar_sessao` são aceitos apenas de `terapeuta` na sala; o comando encaminhado ao jogo leva `emitido_por: "terapeuta"` e cada `ajustar_dificuldade_dda` aceito grava `acao: "intervencao_dda"` em `auditoria_sessao`.
+  - Ouve o event bus de `finalizar`/`cancelar` REST, cancelando a janela de queda e emitindo `sessao_finalizada { session_token, status_sessao: "finalizada" | "cancelada", finalizado_em }` para a sala.
+- **`sessao.reconnection.ts`:** janela de tolerância de 60 segundos em quedas de conexão; o timer só grava `interrompida_por_queda` e só avisa a sala se a sessão ainda estiver `em_andamento` ou `pausada`.
+- **`socket.limiter.ts`:** aplica controle de taxa (*rate limiting*) de 20 eventos/s por socket para prevenir sobrecarga por flooding de pacotes.

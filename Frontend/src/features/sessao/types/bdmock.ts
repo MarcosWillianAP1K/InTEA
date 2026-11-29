@@ -328,7 +328,42 @@ export async function iniciarSessaoMock(
     modo_sessao: dto.modo_sessao || "sessao_clinica",
     status_sessao: dto.status_sessao || "aguardando_pareamento",
     contexto_dda_json: isModoLivre ? undefined : dto.contexto_dda_json,
-    dispositivo_info: (dto.dispositivo_info as unknown as Sessao["dispositivo_info"]) || null,
+    dispositivo_info: dto.dispositivo_info
+      ? {
+          tipo_dispositivo:
+            typeof dto.dispositivo_info.tipo_dispositivo === "string"
+              ? dto.dispositivo_info.tipo_dispositivo
+              : undefined,
+          modelo:
+            typeof dto.dispositivo_info.modelo === "string"
+              ? dto.dispositivo_info.modelo
+              : undefined,
+          bateria:
+            typeof dto.dispositivo_info.bateria === "number"
+              ? dto.dispositivo_info.bateria
+              : undefined,
+          latencia_ms:
+            typeof dto.dispositivo_info.latencia_ms === "number"
+              ? dto.dispositivo_info.latencia_ms
+              : undefined,
+          conectado:
+            typeof dto.dispositivo_info.conectado === "boolean"
+              ? dto.dispositivo_info.conectado
+              : undefined,
+          resolucao:
+            typeof dto.dispositivo_info.resolucao === "string"
+              ? dto.dispositivo_info.resolucao
+              : undefined,
+          sistema_operacional:
+            typeof dto.dispositivo_info.sistema_operacional === "string"
+              ? dto.dispositivo_info.sistema_operacional
+              : undefined,
+          ultimo_heartbeat:
+            typeof dto.dispositivo_info.ultimo_heartbeat === "string"
+              ? dto.dispositivo_info.ultimo_heartbeat
+              : undefined,
+        }
+      : null,
     data_hora_inicio: agora,
     data_hora_fim: null,
     expira_em: expira,

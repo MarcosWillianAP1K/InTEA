@@ -190,5 +190,45 @@ describe('Middleware de Headers de Segurança HTTP e Proteção CSRF/CORS (RNF03
       expect(origens).toContain('https://app2.intea.com');
       expect(origens).toContain('https://frontend.intea.com');
     });
+
+    it('obterOrigensAutorizadas deve ler CORS_ALLOWED_ORIGINS, ignorar "*" e não expor localhost em produção', () => {
+      process.env.NODE_ENV = 'production';
+      process.env.CORS_ORIGIN = '*';
+      process.env.CORS_ALLOWED_ORIGINS = 'https://clinica.intea.com.br/';
+      delete process.env.FRONTEND_URL;
+
+      const origens = obterOrigensAutorizadas();
+
+      expect(origens).toContain('https://clinica.intea.com.br');
+      expect(origens).not.toContain('*');
+      expect(origens).not.toContain('http://localhost:5173');
+      expect(origens).not.toContain('http://localhost:3000');
+    });
+
+    it('CSP connect-src não deve conter wildcard "*" quando SUPABASE_URL não estiver definida', async () => {
+      delete process.env.SUPABASE_URL;
+
+      const resposta = await fetch(`${baseUrl}/api/paciente/prontuario`);
+      const csp = resposta.headers.get('content-security-policy') || '';
+      const matchConnect = csp.match(/connect-src[^;]*/);
+
+      expect(matchConnect?.[0]).toBeDefined();
+      expect(matchConnect?.[0]).not.toContain('*');
+    });
+
+    it('preflight OPTIONS deve aceitar o header x-session-token em Access-Control-Allow-Headers', async () => {
+      const resposta = await fetch(`${baseUrl}/api/paciente/prontuario`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'Content-Type, x-session-token',
+        },
+      });
+
+      expect(resposta.status).toBe(204);
+      const allowHeaders = (resposta.headers.get('access-control-allow-headers') || '').toLowerCase();
+      expect(allowHeaders).toContain('x-session-token');
+    });
   });
 });

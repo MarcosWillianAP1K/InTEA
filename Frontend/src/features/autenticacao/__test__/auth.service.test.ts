@@ -10,20 +10,25 @@ import {
 } from "../types/bdmock";
 import { http } from "@/core/api/http-client";
 import { ENDPOINTS } from "@/core/api/endpoints";
+import { tokenStorage } from "@/core/auth/token-storage";
 
 describe("Domínio Auth — authService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tokenStorage.clear();
+    sessionStorage.clear();
     localStorage.clear();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    tokenStorage.clear();
+    sessionStorage.clear();
     localStorage.clear();
   });
 
   describe("Modo API (Requisições HTTP bem-sucedidas)", () => {
-    it("deve realizar login via ENDPOINTS.AUTH.LOGIN e armazenar tokens", async () => {
+    it("deve realizar login via ENDPOINTS.AUTH.LOGIN e armazenar tokens no sessionStorage", async () => {
       const payloadLogin = {
         email: "marcos.terapeuta@intea.com.br",
         password: "Senha@123",
@@ -45,17 +50,24 @@ describe("Domínio Auth — authService", () => {
         payloadLogin,
       );
       expect(resultado).toEqual(mockResposta);
-      expect(localStorage.getItem("access_token")).toBe(
+      expect(tokenStorage.getAccessToken()).toBe(
         MOCK_AUTH_TOKENS.access_token,
       );
-      expect(localStorage.getItem("refresh_token")).toBe(
+      expect(tokenStorage.getRefreshToken()).toBe(
         MOCK_AUTH_TOKENS.refresh_token,
       );
+      expect(localStorage.getItem("access_token")).toBeNull();
+      expect(localStorage.getItem("refresh_token")).toBeNull();
     });
 
-    it("deve chamar ENDPOINTS.AUTH.LOGOUT e limpar storage no logout", async () => {
-      localStorage.setItem("access_token", "token-ativo");
-      localStorage.setItem("refresh_token", "refresh-ativo");
+    it("deve chamar ENDPOINTS.AUTH.LOGOUT e limpar sessionStorage e localStorage no logout", async () => {
+      tokenStorage.setTokens({
+        access_token: "token-ativo",
+        refresh_token: "refresh-ativo",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+      localStorage.setItem("access_token", "token-legado");
 
       const postSpy = vi.spyOn(http, "post").mockResolvedValue({
         success: true,
@@ -65,15 +77,13 @@ describe("Domínio Auth — authService", () => {
       await authService.logout();
 
       expect(postSpy).toHaveBeenCalledWith(ENDPOINTS.AUTH.LOGOUT);
+      expect(tokenStorage.getTokens()).toBeNull();
       expect(localStorage.getItem("access_token")).toBeNull();
       expect(localStorage.getItem("refresh_token")).toBeNull();
     });
 
     it("deve renovar token via ENDPOINTS.AUTH.REFRESH", async () => {
-      localStorage.setItem(
-        "refresh_token",
-        MOCK_AUTH_TOKENS.refresh_token as string,
-      );
+      tokenStorage.setTokens(MOCK_AUTH_TOKENS);
       const novosTokens = {
         access_token: "novo-access-token",
         refresh_token: "novo-refresh-token",
@@ -91,7 +101,7 @@ describe("Domínio Auth — authService", () => {
         refresh_token: MOCK_AUTH_TOKENS.refresh_token,
       });
       expect(resultado).toEqual(novosTokens);
-      expect(localStorage.getItem("access_token")).toBe("novo-access-token");
+      expect(tokenStorage.getAccessToken()).toBe("novo-access-token");
     });
 
     it("deve obter perfil do usuário logado via ENDPOINTS.AUTH.ME", async () => {
@@ -116,9 +126,10 @@ describe("Domínio Auth — authService", () => {
       });
 
       expect(resultado.data.user?.email).toBe("marcos.terapeuta@intea.com.br");
-      expect(localStorage.getItem("access_token")).toBe(
+      expect(tokenStorage.getAccessToken()).toBe(
         MOCK_AUTH_TOKENS.access_token,
       );
+      expect(localStorage.getItem("access_token")).toBeNull();
     });
 
     it("deve autenticar super admin usando bdmock quando a API falhar", async () => {
@@ -144,12 +155,19 @@ describe("Domínio Auth — authService", () => {
       ).rejects.toThrow();
     });
 
-    it("deve executar logout com bdmock e limpar localStorage", async () => {
-      localStorage.setItem("access_token", "mock-jwt-teste");
+    it("deve executar logout com bdmock e limpar sessionStorage e localStorage", async () => {
+      tokenStorage.setTokens({
+        access_token: "mock-jwt-teste",
+        refresh_token: "mock-refresh-teste",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+      localStorage.setItem("access_token", "mock-jwt-legado");
       vi.spyOn(http, "post").mockRejectedValue(new Error("Falha de rede"));
 
       await authService.logout();
 
+      expect(tokenStorage.getTokens()).toBeNull();
       expect(localStorage.getItem("access_token")).toBeNull();
     });
 
@@ -173,12 +191,12 @@ describe("Domínio Auth — authService", () => {
   });
 
   describe("Verificação de Sessão Local (estaAutenticado)", () => {
-    it("deve retornar false quando não houver token no localStorage", () => {
+    it("deve retornar false quando não houver token no sessionStorage", () => {
       expect(authService.estaAutenticado()).toBe(false);
     });
 
-    it("deve retornar true quando houver token válido no localStorage", () => {
-      localStorage.setItem("access_token", MOCK_AUTH_TOKENS.access_token);
+    it("deve retornar true quando houver token válido no sessionStorage", () => {
+      tokenStorage.setTokens(MOCK_AUTH_TOKENS);
       expect(authService.estaAutenticado()).toBe(true);
     });
   });

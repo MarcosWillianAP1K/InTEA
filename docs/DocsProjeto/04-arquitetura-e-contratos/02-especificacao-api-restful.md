@@ -85,10 +85,10 @@ Governa a orquestração do pareamento remoto, máquina de estados e laudos anal
 | `POST` | `/api/sessao/iniciar` | `authMiddleware, verificarVisibilidadePaciente` | Cria sessão, valida paciente, gera PIN de 15 min e injeta contexto DDA Contrato 2 (**RN01**, **RN03**). |
 | `GET` | `/api/sessao/contexto-sugerido/:pacienteId` | `authMiddleware, verificarVisibilidadePaciente` | Consulta gatilhos sensoriais da anamnese e histórico para calibração pré-sessão (**RF12**, **RF17**, **RN04**). |
 | `GET` | `/api/sessao/:id` | `authMiddleware, sessaoMiddleware` | Consulta dados da sessão com proteção anti-IDOR (**RN01**, **RN04**). |
-| `PATCH` | `/api/sessao/:id/finalizar` | `authMiddleware, sessaoMiddleware` | Finaliza formalmente a intervenção, registrando o encerramento. |
-| `DELETE`| `/api/sessao/:id/cancelar` | `authMiddleware, sessaoMiddleware` | Cancela sessão em andamento e fecha as salas de WebSocket. |
-| `GET` | `/api/sessao/:token/status` | Nenhum (Público - Consumo pelo Tablet) | Validação via regex `/^[A-Z0-9]{3,5}-?[A-Z0-9]{3,5}$/i` com TTL de 15 min. |
-| `GET` | `/api/sessao/:id/resultado` | `authMiddleware, sessaoMiddleware` | Retorna o laudo em 3FN consolidado com o parecer da IA (**RF14**). |
+| `PATCH` | `/api/sessao/:id/finalizar` | `authMiddleware, sessaoMiddleware` | Finaliza formalmente a intervenção, publica no event bus (`sessao_finalizada` para a sala e cancelamento da janela de queda) e sintetiza o relatório da telemetria real (`SessaoIaAnaliseService.sintetizarRelatorio`, provisório até a Fase 5). |
+| `DELETE`| `/api/sessao/:id/cancelar` | `authMiddleware, sessaoMiddleware` | Cancela sessão pendente e publica no event bus (`sessao_finalizada` com `status_sessao: "cancelada"`), cancelando a janela de queda. |
+| `GET` | `/api/sessao/:token/status` | Nenhum (Público - Consumo pelo Tablet) | Validação do PIN `XXXX-XXXX` (alfabeto sem ambíguos `ABCDEFGHJKMNPQRSTUVWXYZ23456789` via `crypto.randomInt`) com TTL de 15 min. |
+| `GET` | `/api/sessao/:id/resultado` | `authMiddleware, sessaoMiddleware` | Retorna o laudo em 3FN com fatos medidos da telemetria real (`intervencoes_dda` pelo máximo entre auditoria e telemetria; `estabilidade_foco` exibido como "Regularidade de Interação") (**RF14**). |
 | `GET` | `/api/sessao/:id/exportar` | `authMiddleware, sessaoMiddleware` | Gera e faz streaming do arquivo PDF padronizado para impressão (**RF20**). |
 
 ---
@@ -116,3 +116,22 @@ Catálogo de jogos terapêuticos e manifestos técnicos homologados:
 | :---: | :--- | :--- | :--- |
 | `GET` | `/api/jogos` | `authMiddleware` | Catálogo geral com filtros por objetivo clínico e status de instalação. |
 | `GET` | `/api/jogos/:id` | `authMiddleware` | Retorna o manifesto técnico do jogo com declaração de `tipo_metrica` (**Contrato 1**). |
+
+---
+
+### 3.6. Gateway WebSocket (`/sessao` e `/`)
+
+O middleware de handshake valida `handshake.auth.token` (JWT Supabase) via `supabase.auth.getUser`; token inválido ou erro recusa com `connect_error` `NAO_AUTORIZADO`, e ausência de token conecta como cliente anônimo. Em `entrar_sessao`/`entrar_sala`, o papel é decidido exclusivamente pelo servidor (`dispositivo` para anônimo; `terapeuta` ou `observador_equipe` para condutor/SuperAdmin; `observador_equipe` para não condutor somente se `PacienteModel.possuiAcessoClinico`). O ack retorna `{ sucesso, session_token, role }` e recusas saem em `erro_sessao { error, codigo }`.
+
+| Código de Erro | Evento | Condição |
+| :--- | :--- | :--- |
+| `NAO_AUTORIZADO` | `connect_error` / `erro_sessao` | JWT inválido/erro no handshake; ou cliente anônimo pedindo papel diferente de `dispositivo`. |
+| `SESSAO_NAO_ENCONTRADA` | `erro_sessao` | Sessão inexistente na entrada da sala. |
+| `SESSAO_ENCERRADA` | `erro_sessao` | Sessão com status `finalizada`, `cancelada` ou `expirada`. |
+| `TOKEN_EXPIRADO` | `erro_sessao` | PIN expirado enquanto a sessão está em `aguardando_pareamento`. |
+| `JOGO_DIVERGENTE` | `erro_sessao` | `jogo_id` informado diverge do jogo configurado na sessão. |
+| `PERMISSAO_NEGADA` | `erro_sessao` / `erro_telemetria` / `erro_comando` | JWT pedindo `dispositivo`; não condutor sem acesso clínico (**RN04**); telemetria de papel diferente de `dispositivo` na sala; comando de papel diferente de `terapeuta` (observador inclui `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`). |
+| `SESSAO_NAO_INGRESSADA` | `erro_comando` | Comando emitido antes de ingressar na sala. |
+
+* **Comandos e Auditoria:** Comandos entregues ao jogo carregam `emitido_por: "terapeuta"`. O painel inicia no nível `3` e envia `parametros: { nivelDda: 1..5 }`. Cada `ajustar_dificuldade_dda` aceito grava em `auditoria_sessao` `acao: "intervencao_dda"`, `origem: "terapeuta_web"` e `detalhes_json: { session_token, parametros, emitido_por }`.
+* **Encerramento e Queda:** `finalizar_sessao` via WebSocket só é aceito de `terapeuta` na sala (token obtido da sala). `PATCH /api/sessao/:id/finalizar` e `DELETE /api/sessao/:id/cancelar` publicam no event bus, cancelando a janela de queda de 60s e emitindo `sessao_finalizada { session_token, status_sessao: "finalizada" | "cancelada", finalizado_em }` para a sala. O timer de queda de 60s só grava `interrompida_por_queda` e só notifica a sala se a sessão ainda estiver `em_andamento` ou `pausada`.

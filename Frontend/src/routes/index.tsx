@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Navigate, Outlet, Route, Routes as RouterRoutes } from "react-router-dom";
 import { SidebarLayout, FocusLayout } from "@/layout";
 import { LoginPage, RedefinirSenhaPage } from "@/features/autenticacao";
@@ -19,13 +20,48 @@ import { useSessionPersistence } from "@/features/sessao/hooks/useSessionPersist
 
 /**
  * Authenticated route guard.
- * Redirects unauthenticated users to /login.
+ * Revalidates hydrated sessions against `/auth/me` before rendering protected content.
  */
 export function ProtectedRoute() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const sessaoValidadaServidor = useAuthStore((s) => s.sessaoValidadaServidor);
+  const carregarUsuario = useAuthStore((s) => s.carregarUsuario);
+  const [validando, setValidando] = useState(
+    () => isAuthenticated && !sessaoValidadaServidor,
+  );
   useSessionPersistence();
 
+  useEffect(() => {
+    let ativo = true;
+    if (isAuthenticated && !sessaoValidadaServidor) {
+      setValidando(true);
+      void carregarUsuario().finally(() => {
+        if (ativo) setValidando(false);
+      });
+    } else {
+      setValidando(false);
+    }
+    return () => {
+      ativo = false;
+    };
+  }, [isAuthenticated, sessaoValidadaServidor, carregarUsuario]);
+
   if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (validando) {
+    return (
+      <div
+        data-testid="validando-sessao-protegida"
+        className="min-h-screen flex items-center justify-center bg-background text-xs text-muted-foreground"
+      >
+        Verificando sessão clínica...
+      </div>
+    );
+  }
+
+  if (!sessaoValidadaServidor) {
     return <Navigate to="/login" replace />;
   }
 

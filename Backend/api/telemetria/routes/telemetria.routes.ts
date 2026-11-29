@@ -5,6 +5,8 @@
 import { Router } from 'express';
 import { TelemetriaController } from '../controllers/telemetria.controller.js';
 import { authMiddleware } from '../../../core/middlewares/auth.middleware.js';
+import { telemetriaRateLimiter } from '../../../core/middlewares/rate-limit.middleware.js';
+import { telemetriaAuthMiddleware } from '../middlewares/telemetria-auth.middleware.js';
 
 export const telemetriaRoutes = Router();
 
@@ -95,6 +97,10 @@ export const telemetriaRoutes = Router();
  *           application/json:
  *             example:
  *               error: "Campos obrigatórios ausentes: sessao_id/token_sessao, tipo_evento, dados e dados.id_metrica são obrigatórios"
+ *       401:
+ *         description: Credencial ausente, inválida, expirada ou sessão encerrada
+ *       403:
+ *         description: Credencial de sessão não corresponde à sessão informada no payload
  *       404:
  *         description: Sessão não encontrada
  *         content:
@@ -109,11 +115,13 @@ export const telemetriaRoutes = Router();
  *               error: "Não é possível registrar telemetria para uma sessão que não está em andamento."
  *               detalhes: "sessao_inativa"
  *       422:
- * description: Violação de tipagem clínica ou métrica não declarada no manifesto
+ *         description: Violação de tipagem clínica ou métrica não declarada no manifesto
  *         content:
  *           application/json:
  *             example:
- * error: "Métrica 'tempo_resposta' não declarada no manifesto do jogo (proibido fallback)."
+ *               error: "Métrica 'tempo_resposta' não declarada no manifesto do jogo (proibido fallback)."
+ *       429:
+ *         description: Limite de taxa excedido para envio de telemetria
  *       500:
  *         description: Erro interno ao registrar evento de telemetria
  *         content:
@@ -121,7 +129,7 @@ export const telemetriaRoutes = Router();
  *             example:
  *               error: "Erro interno ao registrar evento de telemetria"
  */
-telemetriaRoutes.post('/', TelemetriaController.registrar);
+telemetriaRoutes.post('/', telemetriaRateLimiter, telemetriaAuthMiddleware, TelemetriaController.registrar);
 
 /**
  * @swagger
@@ -206,6 +214,10 @@ telemetriaRoutes.post('/', TelemetriaController.registrar);
  *           application/json:
  *             example:
  *               error: "Identificador de sessão (sessao_id ou token_sessao) e array eventos são obrigatórios"
+ *       401:
+ *         description: Credencial ausente, inválida, expirada ou sessão encerrada
+ *       403:
+ *         description: Credencial de sessão não corresponde à sessão informada no payload
  *       404:
  *         description: Sessão não encontrada
  *         content:
@@ -220,11 +232,13 @@ telemetriaRoutes.post('/', TelemetriaController.registrar);
  *               error: "Não é possível registrar telemetria para uma sessão que não está em andamento."
  *               detalhes: "sessao_inativa"
  *       422:
- * description: Violação de tipagem clínica ou métrica não declarada no manifesto
+ *         description: Violação de tipagem clínica ou métrica não declarada no manifesto
  *         content:
  *           application/json:
  *             example:
- * error: "Métrica 'tempo_resposta' não declarada no manifesto do jogo (proibido fallback)."
+ *               error: "Métrica 'tempo_resposta' não declarada no manifesto do jogo (proibido fallback)."
+ *       429:
+ *         description: Limite de taxa excedido para envio de telemetria em lote
  *       500:
  *         description: Erro interno ao registrar lote
  *         content:
@@ -232,7 +246,7 @@ telemetriaRoutes.post('/', TelemetriaController.registrar);
  *             example:
  *               error: "Erro interno ao registrar lote de telemetria"
  */
-telemetriaRoutes.post('/lote', TelemetriaController.registrarLote);
+telemetriaRoutes.post('/lote', telemetriaRateLimiter, telemetriaAuthMiddleware, TelemetriaController.registrarLote);
 
 /**
  * @swagger

@@ -21,17 +21,20 @@ interface PatientsState {
   categoryFilter: string;
   statusFilter: string;
   sortOrder: string;
+  loading: boolean;
+  error: string | null;
 
   // Actions
   addPatient: (patient: Patient) => void;
   upsertPatient: (patient: Patient) => void;
-  fetchPatients: () => Promise<void>;
+  fetchPatients: (options?: { signal?: AbortSignal }) => Promise<void>;
   setSelectedPatientId: (id: string | null) => void;
   setSearchTerm: (term: string) => void;
   setCategoryFilter: (category: string) => void;
   setStatusFilter: (status: string) => void;
   setSortOrder: (order: string) => void;
   resetFilters: () => void;
+  reset: () => void;
 
   // Helpers
   getSelectedPatient: () => Patient | null;
@@ -49,10 +52,13 @@ export const usePatientsStore = create<PatientsState>((set, get) => ({
   categoryFilter: "all",
   statusFilter: "all",
   sortOrder: "recent",
+  loading: false,
+  error: null,
 
-  fetchPatients: async () => {
+  fetchPatients: async (options?: { signal?: AbortSignal }) => {
+    set({ loading: true, error: null });
     try {
-      const lista = await pacienteService.listar();
+      const lista = await pacienteService.listar(undefined, options);
       if (Array.isArray(lista)) {
         const novosPacientes: Record<string, Patient> = {};
         for (const p of lista) {
@@ -66,6 +72,8 @@ export const usePatientsStore = create<PatientsState>((set, get) => ({
               state.selectedPatientId && novosPacientes[state.selectedPatientId]
                 ? state.selectedPatientId
                 : lista[0]?.id || null,
+            loading: false,
+            error: null,
           }));
         } else if (lista.length > 0) {
           set((state) => ({
@@ -74,11 +82,30 @@ export const usePatientsStore = create<PatientsState>((set, get) => ({
               ...novosPacientes,
             },
             selectedPatientId: state.selectedPatientId || lista[0]?.id || null,
+            loading: false,
+            error: null,
           }));
+        } else {
+          set({ loading: false, error: null });
         }
+      } else {
+        set({ loading: false, error: null });
       }
-    } catch {
-      // Falha silenciosa para resiliência offline e isolamento de testes
+    } catch (err: unknown) {
+      if (
+        err &&
+        typeof err === "object" &&
+        "isCancelledError" in err &&
+        (err as { isCancelledError?: boolean }).isCancelledError
+      ) {
+        set({ loading: false });
+        return;
+      }
+      const mensagem =
+        err instanceof Error && err.message
+          ? err.message
+          : "Não foi possível carregar a lista de pacientes.";
+      set({ error: mensagem, loading: false });
     }
   },
 
@@ -110,6 +137,17 @@ export const usePatientsStore = create<PatientsState>((set, get) => ({
       categoryFilter: "all",
       statusFilter: "all",
       sortOrder: "recent",
+    }),
+  reset: () =>
+    set({
+      patients: {},
+      selectedPatientId: null,
+      searchTerm: "",
+      categoryFilter: "all",
+      statusFilter: "all",
+      sortOrder: "recent",
+      loading: false,
+      error: null,
     }),
 
   getSelectedPatient: () => {

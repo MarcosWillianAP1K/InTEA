@@ -63,7 +63,7 @@ function serializarFiltros(
  */
 function normalizarAnotacao(raw: unknown): AnotacaoClinica | null {
   if (!raw || typeof raw !== "object") return null;
-  const a = raw as Record<string, unknown>;
+  const a = raw as Partial<AnotacaoClinica>;
   if (!a.id || typeof a.id !== "string") return null;
 
   const soft_delete = Boolean(a.soft_delete);
@@ -71,9 +71,18 @@ function normalizarAnotacao(raw: unknown): AnotacaoClinica | null {
     typeof a.status_ativo === "boolean" ? a.status_ativo : !soft_delete;
 
   return {
-    ...(a as unknown as AnotacaoClinica),
+    id: a.id,
+    terapeuta_id: typeof a.terapeuta_id === "string" ? a.terapeuta_id : "",
+    paciente_id: typeof a.paciente_id === "string" ? a.paciente_id : "",
+    sessao_id: typeof a.sessao_id === "string" ? a.sessao_id : null,
+    conteudo: typeof a.conteudo === "string" ? a.conteudo : "",
     soft_delete,
     status_ativo,
+    terapeuta_nome: a.terapeuta_nome,
+    paciente_nome: a.paciente_nome,
+    created_at: a.created_at,
+    updated_at: a.updated_at,
+    autor: a.autor,
   };
 }
 

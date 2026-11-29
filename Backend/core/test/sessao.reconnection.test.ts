@@ -9,8 +9,31 @@ import {
   EventoSessaoInterrompida
 } from '../websocket/sessao.reconnection.js';
 import { SessaoGateway } from '../websocket/sessao.gateway.js';
-import { SessaoModel } from '../../api/sessao/models/sessao.model.js';
+import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
 import { AuditoriaService } from '../../api/auditoria/services/auditoria.service.js';
+import { supabase } from '../supabase/supabase.client.js';
+
+type SupabaseUserResponse = Awaited<ReturnType<typeof supabase.auth.getUser>>;
+
+const TERAPEUTA_CONDUTOR_ID = '11111111-1111-1111-1111-111111111111';
+
+function criarSessaoAtivaMock(token = '849-291'): Sessao {
+  return {
+    id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+    terapeuta_id: TERAPEUTA_CONDUTOR_ID,
+    paciente_id: '22222222-2222-2222-2222-222222222222',
+    jogo_id: '33333333-3333-3333-3333-333333333333',
+    session_token: token,
+    modo_sessao: MODO_SESSAO.SESSAO_CLINICA,
+    contexto_dda_json: {},
+    status_sessao: STATUS_SESSAO.EM_ANDAMENTO,
+    data_hora_inicio: new Date().toISOString(),
+    expira_em: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    data_hora_fim: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
 
 describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', () => {
   describe('Unidade: SessaoReconnectionManager', () => {
@@ -39,6 +62,34 @@ describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', ()
 
       const estado = manager.obterEstado('849-291');
       expect(estado?.status).toBe('desconectado_transitorio');
+    });
+
+    it('não deve marcar queda nem avisar a sala quando a sessão já foi finalizada pelo terapeuta (A5)', async () => {
+      vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValue({
+        ...criarSessaoAtivaMock(),
+        status_sessao: STATUS_SESSAO.FINALIZADA,
+      });
+      const onTimeout = vi.fn();
+      manager.registrarDesconexao('849-291', 'io client disconnect', onTimeout);
+
+      await new Promise((r) => setTimeout(r, 90));
+
+      expect(onTimeout).not.toHaveBeenCalled();
+      expect(SessaoModel.atualizarStatus).not.toHaveBeenCalled();
+    });
+
+    it('deve marcar queda quando a sessão ainda está em andamento', async () => {
+      vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValue(criarSessaoAtivaMock());
+      const onTimeout = vi.fn();
+      manager.registrarDesconexao('849-291', 'transport close', onTimeout);
+
+      await new Promise((r) => setTimeout(r, 90));
+
+      expect(onTimeout).toHaveBeenCalledTimes(1);
+      expect(SessaoModel.atualizarStatus).toHaveBeenCalledWith(
+        'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+        STATUS_SESSAO.INTERROMPIDA_POR_QUEDA
+      );
     });
 
     it('deve registrar reconexão dentro da janela de graça e cancelar temporizador', async () => {
@@ -114,20 +165,34 @@ describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', ()
     });
 
     beforeEach(() => {
-      vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValue(null);
+      vi.restoreAllMocks();
+      vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
+        const clean = token.trim().toUpperCase();
+        if (clean === '849-291' || clean === '849291') {
+          return criarSessaoAtivaMock('849-291');
+        }
+        return null;
+      });
       vi.spyOn(SessaoModel, 'atualizarStatus').mockResolvedValue(null as any);
       vi.spyOn(AuditoriaService, 'registrarSilencioso').mockResolvedValue(undefined as any);
+      vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
+        if (jwt === 'jwt-condutor') {
+          return { data: { user: { id: TERAPEUTA_CONDUTOR_ID } }, error: null } as unknown as SupabaseUserResponse;
+        }
+        return { data: { user: null }, error: { message: 'invalid' } } as unknown as SupabaseUserResponse;
+      });
       const gateway = SessaoGateway.obterInstancia();
       gateway.resetarPresencas();
       // Configura tolerância rápida de 80ms para teste de integração
       gateway.obterReconnectionManager().definirJanelaTolerancia(80);
     });
 
-    function createClientSocket(): Promise<ClientSocket> {
+    function createClientSocket(token?: string): Promise<ClientSocket> {
       return new Promise((resolve, reject) => {
         const socket = ioc(serverUrl, {
           transports: ['websocket'],
-          forceNew: true
+          forceNew: true,
+          ...(token ? { auth: { token } } : {}),
         });
         socket.on('connect', () => resolve(socket));
         socket.on('connect_error', (err) => reject(err));
@@ -135,7 +200,7 @@ describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', ()
     }
 
     it('deve emitir alerta de desconexão transitória para o terapeuta quando o tablet desconectar', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       await new Promise<void>((resolve) => {
@@ -165,7 +230,7 @@ describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', ()
     });
 
     it('deve transicionar para interrompida_por_queda se o tablet não reconectar dentro da janela', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       await new Promise<void>((resolve) => {

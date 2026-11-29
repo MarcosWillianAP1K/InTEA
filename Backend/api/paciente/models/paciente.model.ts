@@ -1161,6 +1161,46 @@ export class PacienteModel {
   }
 
   /**
+   * Mesmas regras de `verificarVisibilidadePaciente` (RN04) para quem não é rota Express, como o WebSocket:
+   * terapeuta ativo, mesma clínica do paciente e vínculo em `terapeuta_paciente`. SuperAdmin do banco passa direto.
+   * Erro de banco lança exceção para o chamador recusar em vez de liberar.
+   */
+  static async possuiAcessoClinico(pacienteId: string, terapeutaId: string): Promise<boolean> {
+    const [pacienteRes, terapeutaRes] = await Promise.all([
+      supabase.from('paciente').select('id, clinica_id').eq('id', pacienteId).maybeSingle(),
+      supabase
+        .from('terapeuta')
+        .select('id, clinica_id, is_super_admin, status_ativo')
+        .eq('id', terapeutaId)
+        .maybeSingle(),
+    ]);
+    if (pacienteRes.error || terapeutaRes.error) {
+      throw new Error('Falha ao consultar paciente ou terapeuta para checagem de acesso clínico.');
+    }
+    const paciente = pacienteRes.data as { clinica_id: string | null } | null;
+    const terapeuta = terapeutaRes.data as
+      | { clinica_id: string | null; is_super_admin: boolean | null; status_ativo: boolean | null }
+      | null;
+    if (!paciente || !terapeuta) return false;
+    if (terapeuta.is_super_admin) return true;
+    if (!terapeuta.status_ativo) return false;
+    if (paciente.clinica_id && terapeuta.clinica_id && paciente.clinica_id !== terapeuta.clinica_id) {
+      return false;
+    }
+
+    const vinculoRes = await supabase
+      .from('terapeuta_paciente')
+      .select('paciente_id')
+      .eq('terapeuta_id', terapeutaId)
+      .eq('paciente_id', pacienteId)
+      .maybeSingle();
+    if (vinculoRes.error) {
+      throw new Error('Falha ao consultar vínculo terapeuta-paciente.');
+    }
+    return !!vinculoRes.data;
+  }
+
+  /**
    * Checks whether an active link exists between a patient and a therapist in `terapeuta_paciente`.
    *
    * @param pacienteId - The UUID identifier of the patient.

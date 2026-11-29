@@ -1524,7 +1524,7 @@ Todas as respostas seguem formatos previsíveis:
 - **Método:** `GET`
 - **URL:** `/api/sessao/codigo-pareamento`
 - **Headers Requeridos:** `Authorization: Bearer <TOKEN_JWT>`
-- **Finalidade:** Gera um código PIN legível e seguro (ex.: `4M5S-8U7B`), garantindo unicidade no banco de dados para digitação facilitada no jogo externo pelo paciente ou mediador.
+- **Finalidade:** Gera um código PIN legível e único no formato `XXXX-XXXX` (ex.: `4M5S-8U7B`), sorteado com `crypto.randomInt` sobre o alfabeto sem caracteres ambíguos `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (sem `O`, `0`, `I`, `1`, `L`), garantindo unicidade no banco de dados para digitação no jogo externo.
 - **Respostas:**
   - **Status `200 OK`:**
 
@@ -1787,11 +1787,15 @@ Todas as respostas seguem formatos previsíveis:
 - **Path Parameters:** `id` (`string`, UUID ou session token).
 - **Contexto Clínico e Regras:**
   - O terapeuta encerra formalmente a intervenção terapêutica no Cockpit.
-  - Transiciona atômica da FSM para `finalizada` e carimba `data_hora_fim`.
+  - Transiciona a FSM para `finalizada` e carimba `data_hora_fim`.
+  - Publica no event bus (`sessao:finalizada`), fazendo o gateway WebSocket cancelar qualquer janela de queda de 60s pendente e emitir `sessao_finalizada` (`{ session_token, status_sessao: "finalizada", finalizado_em }`) para a sala.
   - Registra evento imutável na trilha de auditoria clínica (`sessao_finalizada`).
-  - **Geração de Relatório de Síntese IA (RF17):**
-    - Se `modo_sessao = "sessao_clinica"` e paciente vinculado: aciona o motor de inteligência clínica (`gerarRelatorioIA`), consolida anotações do terapeuta e persiste no prontuário (`relatorio_sessao`).
-    - Se `modo_sessao = "modo_livre"` (**RN01**): não gera relatório IA nem persiste em prontuário.
+  - **Síntese do Relatório da Sessão (RF17):**
+    - Se `modo_sessao = "sessao_clinica"` e paciente vinculado: sintetiza o relatório a partir da **telemetria real** via `SessaoIaAnaliseService.sintetizarRelatorio(sessao, telemetria, intervencoesRegistradas)` e persiste em `relatorio_sessao` (comportamento provisório até a integração com o `Agente-InTEA` na Fase 5). O antigo gerador com valores fixos foi removido.
+    - `intervencoes_dda` corresponde ao maior valor entre as ações `intervencao_dda` gravadas em `auditoria_sessao` e os eventos DDA presentes na telemetria (não há estimativa a partir de erros).
+    - `analises_ia` traz apenas fatos medidos (precisão, tempo médio de resposta, regularidade de interação, ajustes registrados, gatilhos e objetivo informados), sem julgamento clínico.
+    - Na agregação (`classificarAcerto`), `id_metrica: "acerto"` aceita `true`, `1` ou `"sim"` como acerto e `false`, `0` ou `"nao"` como erro; eventos que trazem apenas medida (como `tempo_resposta`) não contam como novo toque.
+    - Se `modo_sessao = "modo_livre"` (**RN01**): não gera relatório nem persiste em prontuário.
 - **Request Body (JSON - Opcional):**
 
   ```json
@@ -1826,8 +1830,10 @@ Todas as respostas seguem formatos previsíveis:
               "intervencoes_dda": 2
             },
             "analises_ia": [
-              "Desempenho de foco atencional acima da média histórica do paciente.",
-              "Sem indícios de fadiga sensorial durante o ciclo ativo."
+              "Precisão de 92.5%: 37 acertos e 3 erros em 40 tentativas avaliadas.",
+              "Tempo médio de resposta: 1.42 segundos (40 amostras).",
+              "Regularidade de interação: 88% (classificação 'alta').",
+              "2 ajuste(s) de dificuldade (Ajuste Dinâmico de Dificuldade) registrado(s) na sessão."
             ],
             "metricas_agregadas": [
               {
@@ -1878,7 +1884,7 @@ Todas as respostas seguem formatos previsíveis:
 - **URL:** `/api/sessao/:id/cancelar`
 - **Headers Requeridos:** `Authorization: Bearer <TOKEN_JWT>`
 - **Path Parameters:** `id` (`string`, UUID da sessão).
-- **Regras:** Impede cancelamento de sessões já encerradas (`finalizada`, `expirada` ou `cancelada`), retornando status 400. Registra auditoria com motivo e estado anterior.
+- **Regras:** Impede cancelamento de sessões já encerradas (`finalizada`, `expirada` ou `cancelada`), retornando status 400. Registra auditoria com motivo e estado anterior, e publica no event bus (`sessao:cancelada`) para que o gateway WebSocket cancele a janela de queda e emita `sessao_finalizada` (`{ session_token, status_sessao: "cancelada", finalizado_em }`) para a sala.
 - **Respostas:**
   - **Status `200 OK`:**
 
@@ -1928,6 +1934,8 @@ Todas as respostas seguem formatos previsíveis:
   - **Autorização e Vínculo Institucional (RN04):** Requer que o terapeuta requisitante autenticado possua vínculo ativo com o paciente na mesma clínica (`public.terapeuta_tem_acesso_paciente(s.paciente_id)`). Caso contrário, a API retorna **`403 Forbidden`**. SuperAdmins possuem bypass auditado.
   - **Regra de Ouro do Modo Livre (RN01):** Partidas em Modo Livre (`modo_sessao = "modo_livre"`) retornam metadados operacionais da partida com `paciente: null`, `paciente_id: null` e omitem `relatorio` (`relatorio: null`), pois nenhuma linha é inserida na tabela `public.relatorio_sessao`.
   - **Validação de Ciclo:** Se a sessão ainda estiver em andamento (`em_andamento`) ou pendente (`aguardando_pareamento`), a requisição é rejeitada com **`400 Bad Request`**.
+  - **Indicador `estabilidade_foco` (Regularidade de Interação):** O campo de dados mantém o nome `estabilidade_foco`, mas na interface é apresentado como **"Regularidade de Interação"**; mede a constância do número de eventos por janela de tempo, não foco nem acerto.
+  - **Contagem de Intervenções e Síntese Provisória:** `intervencoes_dda` reflete o maior valor entre as ações `intervencao_dda` gravadas em `auditoria_sessao` e eventos DDA da telemetria. Até a integração com o `Agente-InTEA` (Fase 5), `analises_ia` traz apenas fatos medidos pela síntese real (`SessaoIaAnaliseService.sintetizarRelatorio`).
 - **Respostas:**
   - **Status `200 OK` (Sessão Clínica Finalizada com Sucesso):**
 
@@ -1988,8 +1996,10 @@ Todas as respostas seguem formatos previsíveis:
             "intervencoes_dda": 2
           },
           "analises_ia": [
-            "Desempenho de foco atencional acima da média histórica do paciente.",
-            "Sem indícios de fadiga sensorial durante o ciclo ativo."
+            "Precisão de 92.5%: 37 acertos e 3 erros em 40 tentativas avaliadas.",
+            "Tempo médio de resposta: 1.42 segundos (40 amostras).",
+            "Regularidade de interação: 88% (classificação 'alta').",
+            "2 ajuste(s) de dificuldade (Ajuste Dinâmico de Dificuldade) registrado(s) na sessão."
           ],
           "metricas_agregadas": [
             {
@@ -2050,8 +2060,10 @@ Todas as respostas seguem formatos previsíveis:
               "intervencoes_dda": 2
             },
             "analises_ia": [
-              "Desempenho de foco atencional acima da média histórica do paciente.",
-              "Sem indícios de fadiga sensorial durante o ciclo ativo."
+              "Precisão de 92.5%: 37 acertos e 3 erros em 40 tentativas avaliadas.",
+              "Tempo médio de resposta: 1.42 segundos (40 amostras).",
+              "Regularidade de interação: 88% (classificação 'alta').",
+              "2 ajuste(s) de dificuldade (Ajuste Dinâmico de Dificuldade) registrado(s) na sessão."
             ],
             "metricas_agregadas": [
               {
@@ -2368,7 +2380,8 @@ Todas as respostas seguem formatos previsíveis:
 - **Método:** `GET`
 - **URL:** `/api/auditoria/sessao/:sessaoId`
 - **Headers Requeridos:** `Authorization: Bearer <TOKEN_JWT>`
-- **Finalidade:** Retorna os registros imutáveis gerados durante o ciclo de vida da intervenção (pareamento, comandos do terapeuta, encerramento, cancelamento) para conformidade regulatória e auditoria clínica.
+- **Finalidade:** Retorna os registros imutáveis gerados durante o ciclo de vida da intervenção (pareamento, ajustes de dificuldade `intervencao_dda`, comandos do terapeuta, encerramento, cancelamento) para conformidade regulatória e auditoria clínica.
+  - A cada comando `ajustar_dificuldade_dda` aceito no WebSocket, o gateway grava em `auditoria_sessao` um evento com `acao: "intervencao_dda"`, `origem: "terapeuta_web"` e `detalhes_json: { session_token, parametros, emitido_por }`. Essa contagem compõe o campo `intervencoes_dda` do relatório da sessão.
 - **Path Parameters:** `sessaoId` (`string`, UUID obrigatório).
 - **Segurança:** Acesso restrito ao terapeuta da sessão ou SuperAdmin (**RN04**).
 - **Respostas:**
@@ -2723,29 +2736,59 @@ O módulo de anotações provê o registro médico-terapêutico estruturado pós
 
 ## 8. Gateway WebSocket em Tempo Real (`/sessao`)
 
-O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o namespace `/sessao`. A comunicação é particionada por salas exclusivas (`session_<session_token>`), garantindo isolamento total entre pacientes e sessões concorrentes.
+O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o namespace `/sessao` (com compatibilidade no namespace raiz `/`). A comunicação é particionada por salas exclusivas (`session_<session_token>`), garantindo isolamento entre sessões concorrentes.
 
-### 8.1 Matriz de Eventos WebSocket
+### 8.1 Autenticação no Handshake e Definição de Papel no Servidor
+
+- **Middleware de Handshake (`/sessao` e `/`):** Quando `handshake.auth.token` (JWT Supabase) é enviado, o servidor valida o token com `supabase.auth.getUser`. Token inválido ou falha na validação recusam a conexão com `connect_error` contendo `NAO_AUTORIZADO`. Sem token, o cliente conecta como **anônimo**.
+- **Papel decidido pelo servidor em `entrar_sessao` / `entrar_sala`:** Os campos `role` e `terapeuta_id` enviados no payload não concedem privilégios. O servidor atribui o papel conforme a identidade autenticada:
+  - **Cliente anônimo:** entra apenas como `dispositivo` (solicitar outro papel retorna `NAO_AUTORIZADO`). Valida também expiração do PIN em `aguardando_pareamento` (`TOKEN_EXPIRADO`) e correspondência de `jogo_id` (`JOGO_DIVERGENTE`).
+  - **JWT + condutor da sessão (ou SuperAdmin):** entra como `terapeuta` (pode optar por `observador_equipe`).
+  - **JWT + não condutor:** entra como `observador_equipe` apenas se `PacienteModel.possuiAcessoClinico` confirmar terapeuta ativo, mesma clínica e vínculo em `terapeuta_paciente`; caso contrário retorna `PERMISSAO_NEGADA`.
+  - **Conta com JWT pedindo `dispositivo`:** recusada com `PERMISSAO_NEGADA`.
+- **Ack e erros de entrada:** Sucesso devolve no callback de ack `{ sucesso: true, session_token, role }` e emite `sessao_conectada`. Recusas emitem `erro_sessao { error, codigo }` e devolvem `{ sucesso: false, session_token, role: undefined }` no ack.
+- **Permissões pós-entrada:**
+  - `sessao:telemetria` / `telemetria`: aceita apenas de `dispositivo` já na sala (senão `PERMISSAO_NEGADA`).
+  - `sessao:comando` (`comando_jogo`, `enviar_comando`, `comando_clinico`): fora da sala retorna `SESSAO_NAO_INGRESSADA`; observador recebe `PERMISSAO_NEGADA` com `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`; qualquer papel diferente de `terapeuta` recebe `PERMISSAO_NEGADA`. O comando entregue ao jogo traz `emitido_por` igual ao papel (`"terapeuta"`), nunca o id do socket.
+  - `finalizar_sessao` via WebSocket: aceito apenas de `terapeuta` já na sala, usando o `session_token` associado à sala.
+
+### 8.2 Códigos de Erro do WebSocket
+
+| Código | Evento / Canal | Motivo |
+| :--- | :--- | :--- |
+| `NAO_AUTORIZADO` | `connect_error` / `erro_sessao` | JWT inválido ou erro do Supabase no handshake; ou cliente anônimo pedindo papel diferente de `dispositivo`. |
+| `TOKEN_AUSENTE` | `erro_sessao` / `erro_telemetria` | Payload sem `session_token`. |
+| `SESSAO_NAO_ENCONTRADA` | `erro_sessao` | Sessão inexistente para o token informado. |
+| `SESSAO_ENCERRADA` | `erro_sessao` | Tentativa de entrar em sessão com status `finalizada`, `cancelada` ou `expirada`. |
+| `TOKEN_EXPIRADO` | `erro_sessao` | PIN expirado enquanto a sessão ainda está em `aguardando_pareamento`. |
+| `JOGO_DIVERGENTE` | `erro_sessao` | `jogo_id` informado pelo dispositivo diverge do jogo da sessão. |
+| `PERMISSAO_NEGADA` | `erro_sessao` / `erro_telemetria` / `erro_comando` | JWT pedindo `dispositivo`; não condutor sem acesso clínico (**RN04**); telemetria enviada por quem não é `dispositivo` na sala; comando enviado por papel diferente de `terapeuta` (observador inclui `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`). |
+| `SESSAO_NAO_INGRESSADA` | `erro_comando` | Comando enviado antes de ingressar na sala da sessão. |
+| `DISPOSITIVO_OFFLINE` | `erro_comando` | Comando emitido quando o dispositivo do jogo está desconectado. |
+| `RATE_LIMIT_EXCEDIDO` | `erro_rate_limit` | Taxa de telemetria acima de 20 eventos/segundo no socket. |
+
+### 8.3 Matriz de Eventos WebSocket
 
 | Evento | Direção | Emissor | Finalidade Técnica | Requisito / Regra |
 | :--- | :---: | :---: | :--- | :--- |
-| `entrar_sessao` | C → S | Terapeuta / Jogo | Conecta o socket e ingressa na sala da sessão | **RF10** |
-| `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala | **RF10** |
+| `entrar_sessao` / `entrar_sala` | C → S | Terapeuta / Observador / Jogo | Ingressa na sala da sessão; servidor valida sessão e atribui o papel | **RF10**, **RN04** |
+| `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala com `role` atribuído pelo servidor | **RF10** |
+| `erro_sessao` | S → C | Backend | Recusa de entrada na sala (`{ error, codigo }`) | **RF10**, **RN04** |
 | `dispositivo_conectado` | S → Sala | Backend | Notifica ao Cockpit do terapeuta que o tablet concluiu o handshake | **RF10** |
 | `ping_presenca` | C → S | Tablet do Jogo | Heartbeat contínuo com nível de bateria e latência | **RNF04** |
 | `pong_presenca` | S → C | Backend | Confirmação de presença e sincronização de relógio | **RNF04** |
-| `sessao:telemetria` / `telemetria` | C → S | Tablet do Jogo | Ingestão e streaming de telemetria (< 100ms) | **RF12**, **RNF05** |
-| `sessao:comando` / `comando_jogo` | C → S | Terapeuta | Envio de ordens clínicas ao jogo (pausar, retomar, ajustar DDA) | **RF13**, **RF21** |
+| `sessao:telemetria` / `telemetria` | C → S | Dispositivo na sala | Ingestão e streaming de telemetria (< 100ms) | **RF12**, **RNF05** |
+| `sessao:comando` / `comando_jogo` | C → S | Terapeuta na sala | Envio de ordens clínicas ao jogo (pausar, retomar, ajustar DDA); `emitido_por: "terapeuta"` | **RF13**, **RF21** |
 | `dispositivo_desconectado` | S → Sala | Backend | Alerta imediato de queda de sinal com timestamp e causa | **RNF04** |
 | `sessao:alerta_conexao` | S → Sala | Backend | Alerta com janela de tolerância de 60s para reconexão | **RNF04** |
 | `dispositivo_reconectado` | S → Sala | Backend | Restauração confirmada com cálculo de `tempo_offline_ms` | **RNF04** |
-| `sessao:interrompida_por_queda` | S → Sala | Backend | Disparado se a desconexão ultrapassar 60 segundos | **RNF04** |
-| `finalizar_sessao` | C → S | Terapeuta | Sinaliza solicitação de término da sessão | **RF13** |
-| `sessao_finalizada` | S → Sala | Backend | Notificação de encerramento formal para todos os clientes da sala | **RF13** |
+| `sessao_interrompida` / `sessao:interrompida` | S → Sala | Backend | Disparado após 60s de queda apenas se a sessão ainda estiver `em_andamento` ou `pausada` | **RNF04** |
+| `finalizar_sessao` | C → S | Terapeuta na sala | Sinaliza término da sessão usando o `session_token` da sala | **RF13** |
+| `sessao_finalizada` | S → Sala | Backend | Emitido também por `PATCH /finalizar` e `DELETE /cancelar` via event bus (`{ session_token, status_sessao, finalizado_em }`), cancelando a janela de queda | **RF13** |
 
 ---
 
-### 8.2 Exemplos de Payloads WebSocket
+### 8.4 Exemplos de Payloads WebSocket
 
 #### Evento: `sessao:telemetria` (Ingestão do Jogo para o Cockpit)
 
@@ -2761,7 +2804,7 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 }
 ```
 
-> **Controle de Taxa (Card 2.4 - RNF03):** O gateway aplica rate limit de 20 eventos por segundo por conexão socket via algoritmo de janela deslizante. Se excedido, emite o evento `erro_rate_limit` com código `RATE_LIMIT_EXCEDIDO` e descarta o excesso.
+> **Controle de Taxa (RNF03):** O gateway aplica rate limit de 20 eventos por segundo por conexão socket via janela deslizante. Se excedido, emite `erro_rate_limit` com código `RATE_LIMIT_EXCEDIDO` e descarta o excesso. Apenas o `dispositivo` já na sala pode enviar telemetria.
 
 #### Evento: `sessao:comando` (Comando do Terapeuta para o Jogo Remoto)
 
@@ -2770,13 +2813,24 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
   "session_token": "4M5S-8U7B",
   "tipo_comando": "ajustar_dificuldade_dda",
   "parametros": {
-    "novo_nivel": 3,
-    "reduzir_estimulos": true
+    "nivelDda": 2
   }
 }
 ```
 
-> **Comandos Suportados:** `pausar_jogo`, `retomar_jogo`, `ajustar_dificuldade_dda`, `solicitar_encerramento`. Apenas sockets autenticados com papel `terapeuta` possuem permissão (**RF21**); dispositivos remotos que tentarem emitir comandos recebem erro `PERMISSAO_NEGADA`.
+> **Comandos Suportados:** `pausar_jogo`, `retomar_jogo`, `ajustar_dificuldade_dda`, `solicitar_encerramento`. O painel inicia no nível `3` e envia `parametros: { nivelDda: 1..5 }` (cada jogo converte o nível em parâmetros próprios; o jogo de teste **Toque no Alvo** usa a tabela `NIVEIS_DDA`, de `1` mais fácil a `5` mais difícil). O comando encaminhado ao jogo leva `emitido_por: "terapeuta"`. Cada `ajustar_dificuldade_dda` aceito grava `acao: "intervencao_dda"` (`origem: "terapeuta_web"`, `detalhes_json: { session_token, parametros, emitido_por }`) em `auditoria_sessao`.
+
+#### Evento: `sessao_finalizada` (Servidor para Todos na Sala)
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "status_sessao": "finalizada",
+  "finalizado_em": "2026-10-07T23:55:20.000Z"
+}
+```
+
+> **Disparo via REST:** Tanto `PATCH /api/sessao/:id/finalizar` (`status_sessao: "finalizada"`) quanto `DELETE /api/sessao/:id/cancelar` (`status_sessao: "cancelada"`) publicam no event bus; o gateway cancela a janela de queda de 60s e emite `sessao_finalizada` para toda a sala.
 
 #### Evento: `ping_presenca` e Diagnóstico do Tablet
 

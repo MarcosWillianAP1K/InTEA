@@ -12,9 +12,10 @@
 // - Sessões Clínicas gravam telemetria na tabela 'telemetria_evento'.
 // ==============================================================================
 
-import { TelemetriaModel, TelemetriaEvento } from '../models/telemetria.model.js';
+import { TelemetriaModel, TelemetriaEvento, MAX_TIPO_EVENTO_LENGTH } from '../models/telemetria.model.js';
 import { SessaoModel, MODO_SESSAO, STATUS_SESSAO, Sessao } from '../../sessao/models/sessao.model.js';
 import { JogoModel, ManifestoJogo } from '../../jogos/models/jogo.model.js';
+import { MetricaValidator } from '../../jogos/validators/metrica.validator.js';
 import { validarUUID } from '../../../core/utils/validators.js';
 
 export interface ResultadoPersistenciaTelemetria {
@@ -125,51 +126,20 @@ export class TelemetriaService {
     evento: EntradaTelemetriaEvento,
     manifesto: ManifestoJogo | null
   ): { valido: boolean; motivo?: string } {
-    if (!manifesto) return { valido: true };
-
-    const idMetrica = evento.dados?.id_metrica;
-    if (!idMetrica) return { valido: true };
-
-    const metricasSuportadas = manifesto.metricas_suportadas || [];
-    const metricaHomologada = metricasSuportadas.find((m) => m.id_metrica === idMetrica);
-
-    if (!metricaHomologada) {
+    if (!manifesto || !Array.isArray(manifesto.metricas_suportadas) || manifesto.metricas_suportadas.length === 0) {
       return {
         valido: false,
-        motivo: `Métrica '${idMetrica}' não declarada no manifesto do jogo (RN02 - proibido fallback).`,
+        motivo: 'Jogo sem manifesto clínico homologado (RN02 - proibido fallback).',
       };
     }
 
-    const tipoDeclarado = metricaHomologada.tipo_metrica;
-    if (tipoDeclarado !== 'numerica' && tipoDeclarado !== 'categorica') {
+    const resultado = MetricaValidator.validarGravacaoProntuario(evento, manifesto);
+    if (!resultado.podeGravar) {
+      const erroBase = resultado.erro || 'Métrica incompatível com o manifesto do jogo.';
       return {
         valido: false,
-        motivo: `Métrica '${idMetrica}' possui tipo inválido '${tipoDeclarado}' no manifesto (RN02).`,
+        motivo: erroBase.includes('RN02') ? erroBase : `${erroBase} (RN02)`,
       };
-    }
-
-    const valorBruto = evento.dados.valor;
-    if (tipoDeclarado === 'numerica') {
-      if (typeof valorBruto !== 'number' || Number.isNaN(valorBruto)) {
-        return {
-          valido: false,
-          motivo: `Valor não-numérico recebido para métrica numérica '${idMetrica}' (RN02).`,
-        };
-      }
-    } else if (tipoDeclarado === 'categorica') {
-      if (typeof valorBruto !== 'string') {
-        return {
-          valido: false,
-          motivo: `Valor não-string recebido para métrica categórica '${idMetrica}' (RN02).`,
-        };
-      }
-
-      if (metricaHomologada.valores && !metricaHomologada.valores.includes(valorBruto)) {
-        return {
-          valido: false,
-          motivo: `Valor '${valorBruto}' fora do domínio homologado [${metricaHomologada.valores.join(', ')}] para '${idMetrica}' (RN02).`,
-        };
-      }
     }
 
     return { valido: true };
@@ -186,6 +156,14 @@ export class TelemetriaService {
     sessaoIdentificador: string,
     evento: EntradaTelemetriaEvento
   ): Promise<ResultadoPersistenciaTelemetria> {
+    const tipoEventoLimpo = typeof evento.tipo_evento === 'string' ? evento.tipo_evento.trim() : '';
+    if (!tipoEventoLimpo || tipoEventoLimpo.length > MAX_TIPO_EVENTO_LENGTH) {
+      return {
+        persistido: false,
+        motivo: `tipo_evento_invalido: deve conter entre 1 e ${MAX_TIPO_EVENTO_LENGTH} caracteres`,
+      };
+    }
+
     const sessao = await this.resolverSessao(sessaoIdentificador || evento.sessao_id || '');
 
     if (!sessao) {
@@ -211,24 +189,20 @@ export class TelemetriaService {
       };
     }
 
-    // Validação estrita contra o manifesto clínico do jogo
-    if (sessao.jogo_id) {
-      const jogo = await this.resolverJogoComCache(sessao.jogo_id);
-      if (jogo?.manifesto_json) {
-        const validacao = this.validarEventoRN02(evento, jogo.manifesto_json);
-        if (!validacao.valido) {
-          return {
-            persistido: false,
-            motivo: validacao.motivo,
-            violacaoRN02: true,
-          };
-        }
-      }
+    // Validação estrita contra o manifesto clínico do jogo (RN02 sem exceção)
+    const jogo = sessao.jogo_id ? await this.resolverJogoComCache(sessao.jogo_id) : null;
+    const validacao = this.validarEventoRN02(evento, jogo?.manifesto_json ?? null);
+    if (!validacao.valido) {
+      return {
+        persistido: false,
+        motivo: validacao.motivo,
+        violacaoRN02: true,
+      };
     }
 
     const eventoCompleto: TelemetriaEvento = {
       sessao_id: sessao.id,
-      tipo_evento: evento.tipo_evento,
+      tipo_evento: tipoEventoLimpo,
       dados: evento.dados,
       data_hora: evento.data_hora || new Date().toISOString(),
     };
@@ -254,6 +228,17 @@ export class TelemetriaService {
   ): Promise<ResultadoPersistenciaTelemetria> {
     if (!eventos || eventos.length === 0) {
       return { persistido: true, total: 0 };
+    }
+
+    for (const evt of eventos) {
+      const tipoEventoLimpo = typeof evt.tipo_evento === 'string' ? evt.tipo_evento.trim() : '';
+      if (!tipoEventoLimpo || tipoEventoLimpo.length > MAX_TIPO_EVENTO_LENGTH) {
+        return {
+          persistido: false,
+          motivo: `tipo_evento_invalido: deve conter entre 1 e ${MAX_TIPO_EVENTO_LENGTH} caracteres`,
+          total: eventos.length,
+        };
+      }
     }
 
     const sessao = await this.resolverSessao(sessaoIdentificador || eventos[0]?.sessao_id || '');
@@ -283,27 +268,24 @@ export class TelemetriaService {
       };
     }
 
-    // Validação estrita do lote contra o manifesto clínico do jogo
-    if (sessao.jogo_id) {
-      const jogo = await this.resolverJogoComCache(sessao.jogo_id);
-      if (jogo?.manifesto_json) {
-        for (const evt of eventos) {
-          const validacao = this.validarEventoRN02(evt, jogo.manifesto_json);
-          if (!validacao.valido) {
-            return {
-              persistido: false,
-              motivo: validacao.motivo,
-              violacaoRN02: true,
-              total: eventos.length,
-            };
-          }
-        }
+    // Validação estrita do lote contra o manifesto clínico do jogo (RN02 sem exceção)
+    const jogo = sessao.jogo_id ? await this.resolverJogoComCache(sessao.jogo_id) : null;
+    const manifesto = jogo?.manifesto_json ?? null;
+    for (const evt of eventos) {
+      const validacao = this.validarEventoRN02(evt, manifesto);
+      if (!validacao.valido) {
+        return {
+          persistido: false,
+          motivo: validacao.motivo,
+          violacaoRN02: true,
+          total: eventos.length,
+        };
       }
     }
 
     const eventosFormatados: TelemetriaEvento[] = eventos.map((e) => ({
       sessao_id: sessao.id,
-      tipo_evento: e.tipo_evento,
+      tipo_evento: e.tipo_evento.trim(),
       dados: e.dados,
       data_hora: e.data_hora || new Date().toISOString(),
     }));

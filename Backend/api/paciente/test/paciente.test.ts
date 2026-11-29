@@ -1577,3 +1577,80 @@ describe('RBAC AdminMiddleware — Criação e Edição de Paciente restritas a 
     expect(reqResPatch.getStatus()).toBe(403);
   });
 });
+
+describe('POST /api/paciente/buscar — Busca com filtros no body (sem CPF na URL)', () => {
+  it('deve exigir autenticação e aceitar cpf/filtros via body retornando pacientes sanitizados', async () => {
+    const { pacienteRoutes } = await import('../routes/paciente.routes.js');
+    const { PacienteService } = await import('../services/paciente.service.js');
+
+    const terapeutaId = '11111111-1111-4111-a111-111111111111';
+    const clinicaId = '22222222-2222-4222-a222-222222222222';
+
+    vi.spyOn(supabase.auth, 'getUser').mockResolvedValue({
+      data: {
+        user: {
+          id: terapeutaId,
+          email: 'terapeuta@intea.com.br',
+          app_metadata: { is_super_admin: false },
+        },
+      },
+      error: null,
+    } as unknown as Awaited<ReturnType<typeof supabase.auth.getUser>>);
+
+    vi.spyOn(supabase, 'from').mockImplementation((tabela: string) => {
+      if (tabela === 'terapeuta') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: terapeutaId,
+                  clinica_id: clinicaId,
+                  is_super_admin: false,
+                  status_ativo: true,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof supabase.from>;
+      }
+      return {} as unknown as ReturnType<typeof supabase.from>;
+    });
+
+    const listarSpy = vi.spyOn(PacienteService, 'listar').mockResolvedValue({
+      data: [
+        {
+          id: '33333333-3333-4333-a333-333333333333',
+          nome: 'Paciente Busca CPF',
+          cpf: '12345678901',
+          data_nascimento: '2018-01-01',
+          status_ativo: true,
+        } as unknown as Awaited<ReturnType<typeof PacienteService.listar>>['data'][number],
+      ],
+      meta: { total: 1, page: 1, limit: 10, totalPages: 1 },
+    });
+
+    const handlersBuscar = obterHandlersPaciente(pacienteRoutes, '/buscar', 'post');
+    expect(handlersBuscar.length).toBeGreaterThan(0);
+
+    const reqResSemAuth = criarMockReqResPaciente({
+      headers: {},
+      body: { cpf: '12345678901' },
+    });
+    await executarPipelinePaciente(handlersBuscar, reqResSemAuth.req, reqResSemAuth.res);
+    expect(reqResSemAuth.getStatus()).toBe(401);
+
+    const reqResComAuth = criarMockReqResPaciente({
+      headers: { authorization: 'Bearer token-valido' },
+      body: { cpf: '12345678901', nome: 'Paciente', page: 1, limit: 10 },
+    });
+    await executarPipelinePaciente(handlersBuscar, reqResComAuth.req, reqResComAuth.res);
+    expect(reqResComAuth.getStatus()).toBe(200);
+    expect(listarSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ cpf: '12345678901', nome: 'Paciente', page: 1, limit: 10 }),
+      expect.objectContaining({ id: terapeutaId }),
+      false,
+    );
+  });
+});

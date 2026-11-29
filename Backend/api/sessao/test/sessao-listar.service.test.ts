@@ -9,6 +9,7 @@ import type { Request, Response } from 'express';
 import { SessaoListarService, SessaoServiceError } from '../services/sessao-listar.service.js';
 import { SessaoController } from '../controllers/sessao.controller.js';
 import { SessaoModel, MODO_SESSAO, STATUS_SESSAO, type Sessao } from '../models/sessao.model.js';
+import { validarIntervaloHistorico, type RequestComQueryRange } from '../../../core/middlewares/query-range.middleware.js';
 import { supabase } from '../../../core/supabase/supabase.client.js';
 import type { AuthenticatedRequest, UsuarioAutenticado } from '../../../core/middlewares/auth.middleware.js';
 
@@ -422,6 +423,82 @@ describe('SessaoListarService.listar e SessaoController.listar — Visibilidade 
       expect(mockHttp.getJson().error).toBe(
         'Acesso negado: o terapeuta não possui vínculo ativo com este paciente (RN04).'
       );
+    });
+  });
+
+  // ============================================================================
+  // Ramo 4: Filtro de datas (sem dupla concatenação ISO após query-range middleware)
+  // ============================================================================
+  describe('4. Filtro temporal em GET /api/sessao (SessaoModel.listar + validarIntervaloHistorico)', () => {
+    it('não deve duplicar T00:00:00.000Z / T23:59:59.999Z quando o middleware já entrega datas em ISO', async () => {
+      const gteMock = vi.fn().mockReturnThis();
+      const lteMock = vi.fn().mockReturnThis();
+      const eqMock = vi.fn().mockReturnThis();
+      const orderMock = vi.fn().mockReturnThis();
+      const rangeMock = vi.fn().mockResolvedValue({
+        data: [sessaoTerapeutaA],
+        error: null,
+        count: 1,
+      });
+
+      vi.spyOn(supabase, 'from').mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: eqMock,
+          gte: gteMock,
+          lte: lteMock,
+          order: orderMock,
+          range: rangeMock,
+        }),
+      } as unknown as ReturnType<typeof supabase.from>);
+
+      const req = {
+        query: { dataInicio: '2026-10-20', dataFim: '2026-10-20' },
+        user: { id: terapeutaAId, is_super_admin: false },
+        headers: { authorization: 'Bearer token-teste' },
+      } as unknown as RequestComQueryRange;
+
+      let statusCode = 200;
+      let jsonBody: RespostaEnvelopeSessao = {};
+      const res = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(payload: RespostaEnvelopeSessao) {
+          jsonBody = payload;
+          return this;
+        },
+      } as unknown as Response;
+
+      await new Promise<void>((resolve) => {
+        validarIntervaloHistorico(req, res, () => resolve());
+      });
+
+      await SessaoController.listar(req, res);
+
+      expect(statusCode).toBe(200);
+      expect(jsonBody.data?.sessoes).toHaveLength(1);
+      expect(gteMock).toHaveBeenCalledWith('data_hora_inicio', '2026-10-20T00:00:00.000Z');
+      expect(lteMock).toHaveBeenCalledWith('data_hora_inicio', '2026-10-20T23:59:59.999Z');
+    });
+
+    it('deve completar YYYY-MM-DD normalmente quando SessaoModel.listar receber datas sem horário', async () => {
+      const gteMock = vi.fn().mockReturnThis();
+      const lteMock = vi.fn().mockReturnThis();
+
+      vi.spyOn(supabase, 'from').mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          gte: gteMock,
+          lte: lteMock,
+          order: vi.fn().mockReturnThis(),
+          range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+        }),
+      } as unknown as ReturnType<typeof supabase.from>);
+
+      await SessaoModel.listar({ dataInicio: '2026-10-01', dataFim: '2026-10-31' });
+
+      expect(gteMock).toHaveBeenCalledWith('data_hora_inicio', '2026-10-01T00:00:00.000Z');
+      expect(lteMock).toHaveBeenCalledWith('data_hora_inicio', '2026-10-31T23:59:59.999Z');
     });
   });
 });

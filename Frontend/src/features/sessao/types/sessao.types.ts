@@ -137,10 +137,11 @@ export interface StatusSessaoDTO {
 
 export interface MetricasConsolidadas {
   duracao_segundos: number;
-  taxa_conclusao: number; // 0 a 100%
+  taxa_conclusao: number | null; // 0 a 100%
   intervencoes_dda: number;
   pontuacao_geral?: number | null;
   estabilidade_foco?: number | null; // 0 a 100%
+  taxa_precisao_percentual?: number | null;
   tempo_medio_resposta_ms?: number | null;
   total_acertos?: number | null;
   total_erros?: number | null;
@@ -153,7 +154,7 @@ export interface MetricaAgregadaResultado {
 }
 
 export interface ResumoResultadoIA {
-  taxa_conclusao: number;
+  taxa_conclusao: number | null;
   intervencoes_dda: number;
 }
 
@@ -295,18 +296,20 @@ export interface MetricasTelemetria {
   acertos: number;
   erros: number;
   tempoMedioRespostaMs: number;
-  nivelEngajamento: number; // 0 a 100%
-  nivelAtencao: number; // 0 a 100%
-  nivelEstresseAtual: number; // 1 a 5
+  nivelEngajamento: number | null; // 0 a 100% ou null se não informado
+  nivelAtencao: number | null; // 0 a 100% ou null se não informado
+  nivelEstresseAtual: number | null; // 1 a 5 ou null se não informado
   totalEventos: number;
 }
 
 export interface PontoHistoricoTelemetria {
   tempoFormatado: string;
   segundo: number;
-  atencao: number;
-  engajamento: number;
-  estresse: number;
+  atencao: number | null;
+  engajamento: number | null;
+  estresse: number | null;
+  idMetrica?: string;
+  valor?: number | string | boolean;
 }
 
 export interface DiagnosticoTablet {

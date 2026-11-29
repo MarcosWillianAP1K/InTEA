@@ -141,15 +141,18 @@ Frontend/src/
 
 1. **Páginas Mestre (`features/*/pages/`) e Componentes (`features/*/components/`):**
    - As páginas orquestram a leitura de parâmetros de rota (`useParams`), acionamento de Custom Hooks, consumo das Stores do Zustand e chamadas aos Services, repassando dados via *props* para os componentes e modais de cada feature.
+   - Na tela de resultado (`ResultadoSessaoPage.tsx`), falhas da API exibem estado de erro com botão **"Tentar novamente"** sem inventar dados. O campo `estabilidade_foco` é exibido sob o rótulo **"Regularidade de Interação"** (constância do número de eventos por janela de tempo, não foco nem acerto).
 2. **Services (`features/*/services/`):**
    - Objetos com métodos assíncronos em `camelCase` que utilizam `http` (`core/api/http-client.ts`) e `ENDPOINTS` (`core/api/endpoints.ts`).
+   - As chamadas diretas de `sessao.service.ts` usam `fetchAutenticado`, com a mesma renovação automática de token (`401` → renova uma vez → repete a requisição).
    - Normalizam na fronteira do cliente eventuais diferenças de formato da API (`snake_case` $\rightarrow$ `camelCase`) sem exigir chaves duplicadas no Backend.
 3. **Stores Globais com Zustand (`features/*/store/`):**
-   - `useAuthStore`: sessão autenticada do terapeuta e tokens JWT persistidos em `localStorage`.
-   - `useSessionStore`: máquina de estados da sessão clínica (`ocioso` $\rightarrow$ `configurando` $\rightarrow$ `aguardando_dispositivo` $\rightarrow$ `em_andamento` $\rightarrow$ `pausada` $\rightarrow$ `finalizada`), parâmetros DDA e telemetria.
+   - `useAuthStore`: sessão autenticada do terapeuta e tokens JWT persistidos em `localStorage`; o `logout()` limpa socket, stores e `sessionStorage`.
+   - `useSessionStore`: máquina de estados da sessão clínica (`ocioso` $\rightarrow$ `configurando` $\rightarrow$ `aguardando_dispositivo` $\rightarrow$ `em_andamento` $\rightarrow$ `pausada` $\rightarrow$ `finalizada`), parâmetros DDA (`nivelDdaAtual` inicia no nível `3`, escala `1..5`, enviado em `parametros: { nivelDda: 1..5 }`) e telemetria.
    - `usePacienteStore`: estado reativo dos pacientes da clínica sincronizado com `pacienteService`.
    - `useSettingStore`: preferências de tema e idioma persistidas em `localStorage`.
-4. **Custom Hooks (`features/*/hooks/`):**
+4. **WebSocket (`core/web.socket.ts`) e Custom Hooks (`features/*/hooks/`):**
+   - `SessionSocketManager`: envia o JWT atualizado a cada reconexão (`handshake.auth.token`), recebe o papel definido pelo servidor e trata `sessao_finalizada` inclusive quando disparado pelo backend via REST.
    - `useSessionPersistence`: salva e hidrata automaticamente a sessão ativa no `sessionStorage` contra recarregamentos involuntários (`F5`) e ativa proteção `beforeunload`.
    - `useLiveTelemetry`: processa o streaming de eventos de telemetria em tempo real sem causar re-renderizações desnecessárias na árvore inteira.
    - `useClinicalTimer`: cronômetro clínico sincronizado com pausas e retomadas da intervenção.

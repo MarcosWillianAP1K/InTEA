@@ -3,7 +3,7 @@
 // Regra: TypeScript estrito sem o uso de `any`
 // ============================================================================
 
-import { SessaoModel, STATUS_SESSAO } from '../../api/sessao/models/sessao.model.js';
+import { SessaoModel, STATUS_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
 import { AuditoriaService } from '../../api/auditoria/services/auditoria.service.js';
 
 export type StatusReconexao =
@@ -147,10 +147,24 @@ export class SessaoReconnectionManager {
         interrompida_em: new Date().toISOString()
       };
 
+      let sessao: Sessao | null = null;
+      try {
+        sessao = await SessaoModel.buscarPorToken(token);
+      } catch (err) {
+        console.error('[SessaoReconnectionManager] Erro ao consultar sessão na queda de conexão:', err);
+      }
+
+      // Sessão já encerrada pelo terapeuta: o jogo saindo depois disso não é queda.
+      const ativa =
+        sessao?.status_sessao === STATUS_SESSAO.EM_ANDAMENTO ||
+        sessao?.status_sessao === STATUS_SESSAO.PAUSADA;
+      if (sessao && !ativa) {
+        return;
+      }
+
       onTimeout(eventoInterrupcao);
 
       try {
-        const sessao = await SessaoModel.buscarPorToken(token);
         if (sessao) {
           await SessaoModel.atualizarStatus(sessao.id, STATUS_SESSAO.INTERROMPIDA_POR_QUEDA);
           await AuditoriaService.registrarSilencioso({

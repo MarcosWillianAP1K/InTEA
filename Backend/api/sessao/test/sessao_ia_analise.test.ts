@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { z } from 'zod';
 import { SessaoIaAnaliseService } from '../services/sessao-ia-analise.service.js';
+import { AuditoriaService } from '../../auditoria/services/auditoria.service.js';
 import { Sessao, MODO_SESSAO, STATUS_SESSAO, SessaoModel } from '../models/sessao.model.js';
 import {
   TelemetriaConsolidada,
@@ -156,8 +157,9 @@ describe('Card 2.2 — SessaoIaAnaliseService (Síntese Analítica do Agente de 
 
     const textos = resultado?.analises_ia.join(' ') || '';
 
-    // Deve mencionar regulação
-    expect(textos).toContain('regulação comportamental');
+    // Deve trazer a precisão medida e nenhum julgamento clínico sem base
+    expect(textos).toContain('Precisão de 80%');
+    expect(textos).not.toMatch(/excelente|favorável|preservação estrita|limiares terapêuticos/);
     // Deve mencionar DDA
     expect(textos).toContain('Ajuste Dinâmico de Dificuldade');
     // Deve mencionar gatilhos a evitar do contexto
@@ -166,6 +168,34 @@ describe('Card 2.2 — SessaoIaAnaliseService (Síntese Analítica do Agente de 
     expect(textos).toContain('foco_atencional');
     // Deve mencionar tempo de resposta
     expect(textos).toContain('2.4 segundos');
+  });
+
+  it('deve contar as intervenções registradas na auditoria (ajustes do terapeuta)', async () => {
+    vi.spyOn(AuditoriaService, 'listarPorSessao').mockResolvedValue([
+      { acao: 'intervencao_dda' },
+      { acao: 'sessao_pausada' },
+      { acao: 'intervencao_dda' },
+    ] as Awaited<ReturnType<typeof AuditoriaService.listarPorSessao>>);
+    const semDdaNaTelemetria: TelemetriaConsolidada = { ...telemetriaConsolidadaMock, contagem_por_tipo: { acerto: 40, erro: 10 } };
+
+    const registradas = await SessaoIaAnaliseService.contarIntervencoesRegistradas(sessaoClinicaFinalizada.id);
+    const resultado = SessaoIaAnaliseService.sintetizarRelatorio(sessaoClinicaFinalizada, semDdaNaTelemetria, registradas);
+
+    expect(registradas).toBe(2);
+    expect(resultado?.resumo.intervencoes_dda).toBe(2);
+  });
+
+  it('não deve inventar intervenções DDA a partir do número de erros quando nada foi registrado', () => {
+    const semRegistroDda: TelemetriaConsolidada = {
+      ...telemetriaConsolidadaMock,
+      contagem_por_tipo: { acerto: 10, erro: 40 },
+      precisao: { total_toques: 50, total_acertos: 10, total_erros: 40, taxa_precisao_percentual: 20 },
+    };
+
+    const resultado = SessaoIaAnaliseService.sintetizarRelatorio(sessaoClinicaFinalizada, semRegistroDda);
+
+    expect(resultado?.resumo.intervencoes_dda).toBe(0);
+    expect(resultado?.analises_ia.join(' ')).toContain('Nenhum ajuste de dificuldade registrado');
   });
 
   it('deve mapear metricas_agregadas no formato canônico do Contrato 4', () => {
@@ -198,6 +228,7 @@ describe('Card 2.2 — SessaoIaAnaliseService (Síntese Analítica do Agente de 
   it('processarPorSessaoId: deve buscar no banco, compilar telemetria e sintetizar relatório', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaFinalizada);
     vi.spyOn(TelemetriaAgregacaoService, 'compilarPorSessaoId').mockResolvedValue(telemetriaConsolidadaMock);
+    vi.spyOn(AuditoriaService, 'listarPorSessao').mockResolvedValue([]);
 
     const resultado = await SessaoIaAnaliseService.processarPorSessaoId(sessaoClinicaFinalizada.id);
 

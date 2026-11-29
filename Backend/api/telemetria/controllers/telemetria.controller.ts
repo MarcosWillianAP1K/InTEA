@@ -4,6 +4,7 @@
 
 import { Request, Response } from 'express';
 import { TelemetriaService } from '../services/telemetria.service.js';
+import { MAX_TIPO_EVENTO_LENGTH } from '../models/telemetria.model.js';
 import { TelemetriaAgregacaoService } from '../services/telemetria-agregacao.service.js';
 import { SessaoModel } from '../../sessao/models/sessao.model.js';
 import { AuthenticatedRequest } from '../../../core/middlewares/auth.middleware.js';
@@ -25,15 +26,23 @@ export class TelemetriaController {
       const { sessao_id, token_sessao, tipo_evento, dados, data_hora } = req.body || {};
 
       const identificador = sessao_id || token_sessao;
-      if (!identificador || !tipo_evento || !dados || !dados.id_metrica) {
+      if (!identificador || !tipo_evento || typeof tipo_evento !== 'string' || !dados || !dados.id_metrica) {
         res.status(400).json({
           error: 'Campos obrigatórios ausentes: sessao_id/token_sessao, tipo_evento, dados e dados.id_metrica são obrigatórios',
         });
         return;
       }
 
+      const tipoEventoLimpo = tipo_evento.trim();
+      if (!tipoEventoLimpo || tipoEventoLimpo.length > MAX_TIPO_EVENTO_LENGTH) {
+        res.status(400).json({
+          error: `Campo 'tipo_evento' inválido: deve conter entre 1 e ${MAX_TIPO_EVENTO_LENGTH} caracteres.`,
+        });
+        return;
+      }
+
       const resultado = await TelemetriaService.persistirEvento(identificador, {
-        tipo_evento,
+        tipo_evento: tipoEventoLimpo,
         dados,
         data_hora: data_hora || new Date().toISOString(),
       });
@@ -121,8 +130,14 @@ export class TelemetriaController {
           res.status(400).json({ error: `Elemento no índice ${i} do lote não é um objeto válido` });
           return;
         }
-        if (!evt.tipo_evento || typeof evt.tipo_evento !== 'string') {
+        if (!evt.tipo_evento || typeof evt.tipo_evento !== 'string' || !evt.tipo_evento.trim()) {
           res.status(400).json({ error: `Campo 'tipo_evento' ausente ou inválido no índice ${i} do lote` });
+          return;
+        }
+        if (evt.tipo_evento.trim().length > MAX_TIPO_EVENTO_LENGTH) {
+          res.status(400).json({
+            error: `Campo 'tipo_evento' no índice ${i} do lote excede o limite de ${MAX_TIPO_EVENTO_LENGTH} caracteres`,
+          });
           return;
         }
         if (!evt.dados || typeof evt.dados !== 'object' || !evt.dados.id_metrica) {

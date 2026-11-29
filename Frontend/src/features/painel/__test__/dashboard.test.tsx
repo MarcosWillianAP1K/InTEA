@@ -182,4 +182,66 @@ describe("PainelPage — Finalização de Sessão antes de navegar para /resulta
     });
     expect(screen.queryByTestId("resultado-destino")).toBeNull();
   });
+
+  it("deve desabilitar botão de anotação clínica no PainelPage quando a sessão ativa for Modo Livre", async () => {
+    vi.spyOn(dashboardService, "obterMetricas").mockResolvedValue({
+      pacientesAtivos: 1,
+      sessoesNoMes: 1,
+      tempoMedioEngajamentoMinutos: 10,
+      taxaRegulacaoDDA: 0,
+      tempoTotalTerapiaMinutos: 10,
+      variacaoSessoesPercentual: 0,
+      variacaoPacientesPercentual: 0,
+    });
+    vi.spyOn(dashboardService, "listarSessoesRecentes").mockResolvedValue([
+      {
+        id: "s-livre-ativo",
+        pacienteId: "modo-livre",
+        pacienteNome: "Modo Livre",
+        modoSessao: "modo_livre",
+        jogoId: "j-1",
+        jogoNome: "Aventura das Cores",
+        dataHora: "2026-11-18T14:00:00.000Z",
+        duracaoSegundos: 120,
+        status: "em_andamento",
+        nivelEstresseMedio: 0,
+        engajamentoScore: 0,
+        ddaIntervencoes: 0,
+      },
+    ]);
+    vi.spyOn(dashboardService, "listarAlertas").mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={["/painel"]}>
+        <Routes>
+          <Route path="/painel" element={<PainelPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const btnAnotar = (await screen.findByTestId(
+      "botao-abrir-anotacoes-card",
+    )) as HTMLButtonElement;
+    expect(btnAnotar.disabled).toBe(true);
+    expect(screen.getByText("Modo Livre (Sem Prontuário)")).toBeDefined();
+  });
+
+  it("deve exibir estado de erro com 'Tentar novamente' quando o carregamento do painel falhar", async () => {
+    vi.spyOn(dashboardService, "obterMetricas").mockRejectedValueOnce(
+      new Error("API indisponível"),
+    );
+    vi.spyOn(dashboardService, "listarSessoesRecentes").mockResolvedValue([]);
+    vi.spyOn(dashboardService, "listarAlertas").mockResolvedValue([]);
+
+    render(
+      <MemoryRouter initialEntries={["/painel"]}>
+        <Routes>
+          <Route path="/painel" element={<PainelPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("painel-error-state")).toBeDefined();
+    expect(screen.getByRole("button", { name: /Tentar novamente/i })).toBeDefined();
+  });
 });

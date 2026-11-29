@@ -191,7 +191,7 @@ export function PainelInsightsIA({
               Síntese Analítica do Agente de IA
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground mt-0.5">
-              Pareceres contextuais e tendências gerados conforme o Contrato 4 do Ecossistema InTEA
+              Pareceres contextuais e tendências gerados pelo motor adaptativo do InTEA
             </CardDescription>
           </div>
 

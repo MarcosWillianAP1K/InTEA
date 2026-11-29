@@ -16,22 +16,19 @@ export interface ConteudoPacientesProps {
 }
 export type PatientsContentProps = ConteudoPacientesProps;
 
-/**
- * Main patients listing view displaying patients linked to the authenticated therapist.
- *
- * @param props - Selection callbacks, initial view mode, and optional CSS class names.
- * @returns Rendered linked-patients management view.
- */
-export function ConteudoPacientes({
+interface ConteudoPacientesInternoProps extends ConteudoPacientesProps {
+  navigate: ReturnType<typeof useNavigate> | null;
+}
+
+function ConteudoPacientesInterno({
+  navigate,
   onSelectPatient,
   selectedPatientId,
   initialVisualMode = "grid",
   className = "",
-}: ConteudoPacientesProps) {
+}: ConteudoPacientesInternoProps) {
   const { fetchPatients } = usePacienteStore();
   const user = useAuthStore((s) => s.user);
-  const inRouter = useInRouterContext();
-  const navigate = inRouter ? useNavigate() : null;
 
   const isSuperAdmin = Boolean(
     user?.is_super_admin === true ||
@@ -39,7 +36,11 @@ export function ConteudoPacientes({
   );
 
   useEffect(() => {
-    void fetchPatients();
+    const controller = new AbortController();
+    void fetchPatients({ signal: controller.signal });
+    return () => {
+      controller.abort();
+    };
   }, [fetchPatients]);
 
   // MODO: LISTA / SELEÇÃO DE PACIENTES VINCULADOS
@@ -71,6 +72,26 @@ export function ConteudoPacientes({
         initialVisualMode={initialVisualMode}
       />
     </div>
+  );
+}
+
+function ConteudoPacientesComRouter(props: ConteudoPacientesProps) {
+  const navigate = useNavigate();
+  return <ConteudoPacientesInterno {...props} navigate={navigate} />;
+}
+
+/**
+ * Main patients listing view displaying patients linked to the authenticated therapist.
+ *
+ * @param props - Selection callbacks, initial view mode, and optional CSS class names.
+ * @returns Rendered linked-patients management view.
+ */
+export function ConteudoPacientes(props: ConteudoPacientesProps) {
+  const inRouter = useInRouterContext();
+  return inRouter ? (
+    <ConteudoPacientesComRouter {...props} />
+  ) : (
+    <ConteudoPacientesInterno {...props} navigate={null} />
   );
 }
 

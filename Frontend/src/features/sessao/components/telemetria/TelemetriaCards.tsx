@@ -157,12 +157,19 @@ export const TelemetriaCards = React.memo(function TelemetriaCards({ metricas, i
                 data-testid="card-engajamento-valor"
                 className="text-2xl font-bold tracking-tight text-foreground"
               >
-                {metricas.nivelEngajamento}%
+                {metricas.nivelEngajamento !== null
+                  ? `${metricas.nivelEngajamento}%`
+                  : "—"}
               </span>
             </div>
             <div className="flex items-center gap-1 text-2xs text-muted-foreground">
               <Eye className="h-3 w-3 text-violet-500" />
-              <span>Atenção: {metricas.nivelAtencao}%</span>
+              <span>
+                Atenção:{" "}
+                {metricas.nivelAtencao !== null
+                  ? `${metricas.nivelAtencao}%`
+                  : "—"}
+              </span>
             </div>
           </div>
         </CardContent>

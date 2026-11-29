@@ -20,6 +20,7 @@ export interface RequestComQueryRange extends Request {
 
 // Regex rigoroso para validação de datas no padrão ISO 8601 (YYYY-MM-DD ou com horário/fuso)
 const ISO_8601_REGEX = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const DATA_PURA_YYYY_MM_DD_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Validates whether an input string strictly conforms to the ISO 8601 calendar date format (YYYY-MM-DD).
@@ -77,6 +78,7 @@ export function validarIntervaloHistorico(
 
   let dataInicioParsed: Date | undefined;
   let dataFimParsed: Date | undefined;
+  let dataFimSemHorario = false;
 
   // 1. Validação de dataInicio (se fornecida)
   if (query.dataInicio !== undefined && query.dataInicio !== null && query.dataInicio !== '') {
@@ -100,6 +102,8 @@ export function validarIntervaloHistorico(
       return;
     }
     dataFimParsed = parsed;
+    dataFimSemHorario =
+      typeof query.dataFim === 'string' && DATA_PURA_YYYY_MM_DD_REGEX.test(query.dataFim.trim());
   }
 
   // 3. Verificação de intervalo temporal invertido (dataInicio > dataFim)
@@ -118,6 +122,10 @@ export function validarIntervaloHistorico(
       });
       return;
     }
+  }
+
+  if (dataFimParsed && dataFimSemHorario) {
+    dataFimParsed.setUTCHours(23, 59, 59, 999);
   }
 
   // 5. Clamping e Saneamento de Paginação

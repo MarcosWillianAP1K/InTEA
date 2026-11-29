@@ -191,8 +191,28 @@ VALUES (
             }
         ]
     }'::jsonb
+),
+-- Jogo 6: Toque no Alvo (prova de conceito do TCC; mesmo manifesto do ScriptJogoTeste-InTEA e do jogo Unity)
+(
+    '66666666-6666-4666-8666-666666666666',
+    'Toque no Alvo',
+    'Alvos aparecem na tela e a criança toca neles. Mede tempo de resposta, acertos e ociosidade para o ajuste dinâmico de dificuldade.',
+    '0.1.0',
+    'ativo',
+    '{
+        "id_jogo": "toque-alvo-01",
+        "nome": "Toque no Alvo",
+        "versao": "0.1.0",
+        "objetivo_clinico": "foco_atencional",
+        "metricas_suportadas": [
+            { "id_metrica": "tempo_resposta", "tipo_metrica": "numerica", "unidade": "segundos" },
+            { "id_metrica": "acerto", "tipo_metrica": "categorica", "valores": ["sim", "nao"] },
+            { "id_metrica": "toques_fora_alvo", "tipo_metrica": "numerica", "unidade": "contagem_por_janela" },
+            { "id_metrica": "tempo_ocioso", "tipo_metrica": "numerica", "unidade": "segundos" }
+        ]
+    }'::jsonb
 )
-ON CONFLICT (id) DO UPDATE 
+ON CONFLICT (id) DO UPDATE
 SET 
     nome = EXCLUDED.nome,
     descricao = EXCLUDED.descricao,

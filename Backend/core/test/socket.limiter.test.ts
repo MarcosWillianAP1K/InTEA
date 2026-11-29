@@ -1,10 +1,34 @@
-import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest';
 import http from 'node:http';
 import express, { Express } from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { io as ioc, Socket as ClientSocket } from 'socket.io-client';
 import { SocketRateLimiter, ResultadoRateLimit } from '../websocket/socket.limiter.js';
-import { SessaoGateway, TelemetriaEventoNormalizado } from '../websocket/sessao.gateway.js';
+import { SessaoGateway } from '../websocket/sessao.gateway.js';
+import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
+import { supabase } from '../supabase/supabase.client.js';
+
+type SupabaseUserResponse = Awaited<ReturnType<typeof supabase.auth.getUser>>;
+
+const TERAPEUTA_CONDUTOR_ID = '11111111-1111-1111-1111-111111111111';
+
+function criarSessaoAtivaMock(token = '849-291'): Sessao {
+  return {
+    id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+    terapeuta_id: TERAPEUTA_CONDUTOR_ID,
+    paciente_id: '22222222-2222-2222-2222-222222222222',
+    jogo_id: '33333333-3333-3333-3333-333333333333',
+    session_token: token,
+    modo_sessao: MODO_SESSAO.SESSAO_CLINICA,
+    contexto_dda_json: {},
+    status_sessao: STATUS_SESSAO.EM_ANDAMENTO,
+    data_hora_inicio: new Date().toISOString(),
+    expira_em: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    data_hora_fim: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
 
 describe('Card 2.4 - Rate Limiting e Prevenção de Flood no WebSocket', () => {
   describe('Unidade: SocketRateLimiter', () => {
@@ -114,6 +138,20 @@ describe('Card 2.4 - Rate Limiting e Prevenção de Flood no WebSocket', () => {
     });
 
     beforeEach(() => {
+      vi.restoreAllMocks();
+      vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
+        const clean = token.trim().toUpperCase();
+        if (clean === '849-291' || clean === '849291') {
+          return criarSessaoAtivaMock('849-291');
+        }
+        return null;
+      });
+      vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
+        if (jwt === 'jwt-condutor') {
+          return { data: { user: { id: TERAPEUTA_CONDUTOR_ID } }, error: null } as unknown as SupabaseUserResponse;
+        }
+        return { data: { user: null }, error: { message: 'invalid' } } as unknown as SupabaseUserResponse;
+      });
       const gateway = SessaoGateway.obterInstancia();
       gateway.resetarPresencas();
       // Configura limite de teste: máximo de 4 eventos de telemetria por janela de 150ms
@@ -123,11 +161,12 @@ describe('Card 2.4 - Rate Limiting e Prevenção de Flood no WebSocket', () => {
       });
     });
 
-    function createClientSocket(): Promise<ClientSocket> {
+    function createClientSocket(token?: string): Promise<ClientSocket> {
       return new Promise((resolve, reject) => {
         const socket = ioc(serverUrl, {
           transports: ['websocket'],
-          forceNew: true
+          forceNew: true,
+          ...(token ? { auth: { token } } : {}),
         });
         socket.on('connect', () => resolve(socket));
         socket.on('connect_error', (err) => reject(err));
@@ -135,7 +174,7 @@ describe('Card 2.4 - Rate Limiting e Prevenção de Flood no WebSocket', () => {
     }
 
     it('deve descartar pacotes excedentes de rajada e emitir erro_rate_limit ao transmissor', async () => {
-      const terapeutaSocket = await createClientSocket();
+      const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();
 
       await new Promise<void>((resolve) => {

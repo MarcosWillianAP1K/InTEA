@@ -1,12 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ListaPacientes } from "../components/ListaPacientes";
+import { usePacienteStore, PATIENTS_DICTIONARY } from "../store/paciente.store";
+import { pacienteService } from "../services/paciente.service";
 import { useAuthStore } from "@/features/autenticacao";
 
 describe("Componente ListaPacientes (Alternador Tabela vs Grid de Cards)", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     useAuthStore.setState({ user: null, isAuthenticated: false });
+    usePacienteStore.setState({
+      patients: PATIENTS_DICTIONARY,
+      loading: false,
+      error: null,
+    });
   });
   it("deve renderizar inicialmente em modo Grid com CardAdicionarPaciente e CardPacienteGrid", () => {
     render(<ListaPacientes initialVisualMode="grid" />);
@@ -149,5 +157,27 @@ describe("Componente ListaPacientes (Alternador Tabela vs Grid de Cards)", () =>
     const btnCadastrar = screen.getByRole("button", { name: /Cadastrar Paciente/i });
     fireEvent.click(btnCadastrar);
     expect(screen.getByTestId("rota-cadastrar-paciente")).toBeDefined();
+  });
+
+  it("deve exibir estado de erro com botão 'Tentar novamente' quando fetchPatients falhar", async () => {
+    vi.spyOn(pacienteService, "listar").mockRejectedValueOnce(
+      new Error("Falha ao buscar pacientes"),
+    );
+
+    usePacienteStore.setState({ patients: {}, loading: false, error: null });
+    await usePacienteStore.getState().fetchPatients();
+
+    render(<ListaPacientes initialVisualMode="grid" />);
+
+    expect(screen.getByTestId("lista-pacientes-error")).toBeDefined();
+    expect(screen.getByText("Falha ao buscar pacientes")).toBeDefined();
+
+    const spyListarOk = vi.spyOn(pacienteService, "listar").mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/i }));
+
+    await waitFor(() => {
+      expect(spyListarOk).toHaveBeenCalled();
+      expect(screen.queryByTestId("lista-pacientes-error")).toBeNull();
+    });
   });
 });

@@ -143,4 +143,28 @@ describe("HistoricoSessoesPage (W1-B)", () => {
     });
     expect(screen.queryByRole("button", { name: /Ver Relatório/i })).toBeNull();
   });
+
+  it("deve exibir estado de erro com botão 'Tentar novamente' quando a listagem falhar", async () => {
+    const spyListar = vi
+      .spyOn(sessaoService, "listar")
+      .mockRejectedValueOnce(new Error("Serviço offline"))
+      .mockResolvedValueOnce({
+        data: [criarSessaoMock({ id: "s-ok", paciente: { id: "p-1", nome: "Paciente Ok" } })],
+        meta: { total: 1, page: 1, limit: 10, totalPages: 1 },
+      });
+
+    render(
+      <MemoryRouter>
+        <HistoricoSessoesPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId("historico-sessoes-error")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/i }));
+
+    await waitFor(() => {
+      expect(spyListar).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Paciente Ok")).toBeDefined();
+    });
+  });
 });

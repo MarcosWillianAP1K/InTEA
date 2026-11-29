@@ -685,13 +685,13 @@ BEGIN
     COALESCE(NEW.raw_user_meta_data->>'registro_profissional', NEW.raw_user_meta_data->>'crefito'),
     COALESCE((NEW.raw_user_meta_data->>'tempo_experiencia_anos')::INTEGER, 0),
     NEW.raw_user_meta_data->>'especialidade',
-    (NEW.raw_user_meta_data->>'clinica_id')::UUID,
+    NULLIF(NEW.raw_app_meta_data->>'clinica_id', '')::UUID,
     COALESCE((NEW.raw_app_meta_data->>'is_super_admin')::BOOLEAN, FALSE),
     TRUE
   );
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
@@ -817,7 +817,10 @@ RETURNS VOID AS $$
 BEGIN
     REFRESH MATERIALIZED VIEW CONCURRENTLY public.vw_resumo_longitudinal_paciente;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION public.refresh_vw_resumo_longitudinal_paciente() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.refresh_vw_resumo_longitudinal_paciente() TO service_role;
 
 -- ==============================================================================
 -- 22. SEMENTES DE DADOS (Seeds Iniciais)
@@ -1192,13 +1195,23 @@ CREATE POLICY "terapeuta_paciente_insert_equipe_mesma_clinica" ON public.terapeu
             EXISTS (
                 SELECT 1
                 FROM public.paciente p
-                JOIN public.terapeuta t_alvo ON t_alvo.id = terapeuta_id
-                WHERE p.id = paciente_id
+                JOIN public.terapeuta t_alvo ON t_alvo.id = terapeuta_paciente.terapeuta_id
+                WHERE p.id = terapeuta_paciente.paciente_id
                   AND p.clinica_id = public.rls_clinica_usuario()
                   AND t_alvo.clinica_id = p.clinica_id
                   AND t_alvo.status_ativo = TRUE
             )
-            AND (terapeuta_id = auth.uid() OR public.rls_tem_vinculo_paciente(paciente_id))
+            AND (
+                public.rls_tem_vinculo_paciente(terapeuta_paciente.paciente_id)
+                OR (
+                    terapeuta_paciente.terapeuta_id = auth.uid()
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM public.terapeuta_paciente tp0
+                        WHERE tp0.paciente_id = terapeuta_paciente.paciente_id
+                    )
+                )
+            )
         )
     );
 
@@ -1279,8 +1292,8 @@ CREATE POLICY "sessao_insert_terapeuta_autorizado" ON public.sessao
 
 CREATE POLICY "sessao_update_equipe_ou_autor" ON public.sessao
     FOR UPDATE TO authenticated
-    USING (public.rls_tem_acesso_sessao(id))
-    WITH CHECK (public.rls_tem_acesso_sessao(id));
+    USING (public.rls_is_super_admin() OR terapeuta_id = auth.uid())
+    WITH CHECK (public.rls_is_super_admin() OR terapeuta_id = auth.uid());
 
 CREATE POLICY "anotacao_clinica_select_equipe" ON public.anotacao_clinica
     FOR SELECT TO authenticated
@@ -1399,7 +1412,12 @@ CREATE POLICY "Exclusao de laudos no Storage" ON storage.objects
             public.rls_is_super_admin()
             OR (
                 (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                AND public.rls_tem_vinculo_paciente(((storage.foldername(name))[1])::uuid)
+                AND EXISTS (
+                    SELECT 1
+                    FROM public.laudo_clinico lc
+                    WHERE lc.terapeuta_id = auth.uid()
+                      AND lc.paciente_id = ((storage.foldername(name))[1])::uuid
+                )
             )
         )
     );

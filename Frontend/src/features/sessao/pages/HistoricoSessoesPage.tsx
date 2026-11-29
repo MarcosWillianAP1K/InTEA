@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -13,11 +13,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Activity,
+  AlertCircle,
 } from "lucide-react";
 import { sessaoService } from "../services/sessao.service";
 import type { Sessao, FiltroSessaoDTO } from "../types/sessao.types";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Badge } from "@/shared/components/ui/badge";
@@ -55,6 +57,7 @@ export function HistoricoSessoesPage() {
 
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [statusFiltro, setStatusFiltro] = useState<string>("todas");
   const [dataFiltro, setDataFiltro] = useState<string>("");
@@ -68,33 +71,57 @@ export function HistoricoSessoesPage() {
     totalPages: 0,
   });
 
-  const carregarSessoes = async () => {
-    try {
-      setLoading(true);
-      const filtros: FiltroSessaoDTO = {
-        all: isSuperAdmin && verTodasAdmin ? true : undefined,
-        status: statusFiltro !== "todas" ? statusFiltro : undefined,
-        data: dataFiltro || undefined,
-        page,
-        limit,
-      };
+  const carregarSessoes = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        setLoading(true);
+        setErro(null);
+        const filtros: FiltroSessaoDTO = {
+          all: isSuperAdmin && verTodasAdmin ? true : undefined,
+          status: statusFiltro !== "todas" ? statusFiltro : undefined,
+          data: dataFiltro || undefined,
+          page,
+          limit,
+        };
 
-      const resposta = await sessaoService.listar(filtros);
-      const lista = resposta.data || [];
-      setSessoes(
-        statusFiltro === "todas"
-          ? lista.filter((s) => s.status_sessao !== "aguardando_pareamento")
-          : lista,
-      );
-      if (resposta.meta) {
-        setMeta(resposta.meta);
+        const resposta = await sessaoService.listar(
+          filtros,
+          signal ? { signal } : undefined,
+        );
+        if (signal?.aborted) return;
+        const lista = resposta.data || [];
+        setSessoes(
+          statusFiltro === "todas"
+            ? lista.filter((s) => s.status_sessao !== "aguardando_pareamento")
+            : lista,
+        );
+        if (resposta.meta) {
+          setMeta(resposta.meta);
+        }
+      } catch (err: unknown) {
+        if (
+          signal?.aborted ||
+          (err &&
+            typeof err === "object" &&
+            "isCancelledError" in err &&
+            (err as { isCancelledError?: boolean }).isCancelledError)
+        ) {
+          return;
+        }
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "Erro ao carregar histórico de sessões.";
+        setErro(msg);
+        toast.error("Erro ao carregar histórico de sessões.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-    } catch {
-      toast.error("Erro ao carregar histórico de sessões.");
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [isSuperAdmin, verTodasAdmin, statusFiltro, dataFiltro, page, limit],
+  );
 
   // Resetar para página 1 ao alterar filtros
   useEffect(() => {
@@ -102,8 +129,12 @@ export function HistoricoSessoesPage() {
   }, [busca, statusFiltro, dataFiltro, verTodasAdmin]);
 
   useEffect(() => {
-    void carregarSessoes();
-  }, [page, limit, statusFiltro, dataFiltro, verTodasAdmin]);
+    const controller = new AbortController();
+    void carregarSessoes(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [carregarSessoes]);
 
   // Filtragem local complementar por nome do paciente ou jogo
   const sessoesFiltradas = useMemo(() => {
@@ -273,9 +304,40 @@ export function HistoricoSessoesPage() {
           </TableHeader>
           <TableBody>
             {loading ? (
-              <TableRow>
-                <TableCell colSpan={5} className="py-12 text-center text-xs text-muted-foreground">
-                  Carregando histórico de atendimentos clínicos...
+              Array.from({ length: 4 }).map((_, idx) => (
+                <TableRow key={`skeleton-sessao-${idx}`}>
+                  <TableCell className="py-4">
+                    <div className="flex items-center gap-3">
+                      <Skeleton className="h-8 w-8 rounded-full" />
+                      <div className="space-y-1.5">
+                        <Skeleton className="h-3.5 w-32 rounded" />
+                        <Skeleton className="h-3 w-20 rounded" />
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell><Skeleton className="h-4 w-28 rounded" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-24 rounded" /></TableCell>
+                  <TableCell><Skeleton className="h-6 w-20 rounded-full" /></TableCell>
+                  <TableCell className="text-right pr-6"><Skeleton className="h-8 w-24 rounded-lg ml-auto" /></TableCell>
+                </TableRow>
+              ))
+            ) : erro ? (
+              <TableRow data-testid="historico-sessoes-error">
+                <TableCell colSpan={5} className="py-10 text-center">
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <div className="h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
+                      <AlertCircle className="h-5 w-5" />
+                    </div>
+                    <p className="text-sm font-semibold text-foreground">{erro}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void carregarSessoes()}
+                      className="min-h-11 px-4 text-xs font-semibold rounded-xl cursor-pointer"
+                    >
+                      Tentar novamente
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ) : sessoesFiltradas.length === 0 ? (

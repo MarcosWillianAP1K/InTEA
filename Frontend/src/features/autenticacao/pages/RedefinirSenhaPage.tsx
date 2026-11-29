@@ -38,10 +38,17 @@ export function RedefinirSenhaPage() {
 
   // Extrai o token efêmero da URL (seja via fragmento hash do Supabase #access_token=... ou query params ?token=...)
   useEffect(() => {
+    const limparUrl = () => {
+      if (typeof window !== "undefined" && typeof window.history?.replaceState === "function") {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    };
+
     // 1. Tenta extrair da query string (?token=... ou ?code=...)
     const queryToken = searchParams.get("token") || searchParams.get("code");
     if (queryToken) {
       setToken(queryToken);
+      limparUrl();
       return;
     }
 
@@ -51,6 +58,7 @@ export function RedefinirSenhaPage() {
       const hashToken = hashParams.get("access_token") || hashParams.get("token");
       if (hashToken) {
         setToken(hashToken);
+        limparUrl();
         return;
       }
     }

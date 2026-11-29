@@ -88,6 +88,25 @@ export interface TelemetriaConsolidada {
 // FUNÇÕES AUXILIARES MATEMÁTICAS E ESTATÍSTICAS (Puras e Robustas)
 // ==============================================================================
 
+const VALORES_NEGATIVOS: readonly unknown[] = [false, 0, 'nao', 'não', 'false', 'erro'];
+
+/**
+ * Classifica um evento como acerto, erro ou nenhum dos dois (ex.: tempo_resposta).
+ * `id_metrica: 'acerto'` vale como acerto, a não ser que o valor seja negativo
+ * (false, 0, 'nao', 'false'); assim cobre o booleano antigo e a categórica 'sim'/'nao'.
+ */
+export function classificarAcerto(evt: Pick<TelemetriaEvento, 'tipo_evento' | 'dados'>): 'acerto' | 'erro' | null {
+  const tipo = evt.tipo_evento?.toLowerCase() || '';
+  const idMetrica = evt.dados?.id_metrica || '';
+  const valor = evt.dados?.valor;
+
+  if (idMetrica === 'acerto') return VALORES_NEGATIVOS.includes(valor) ? 'erro' : 'acerto';
+  if (idMetrica === 'erro' || tipo === 'erro') return 'erro';
+  if (tipo === 'acerto' || valor === 'acerto' || valor === true) return 'acerto';
+  if (tipo === 'erro' || valor === 'erro' || valor === false) return 'erro';
+  return null;
+}
+
 /**
  * Calculates simple arithmetic mean with safe precision rounding.
  */
@@ -264,13 +283,15 @@ export class TelemetriaAgregacaoService {
       const valorBruto = evt.dados?.valor;
 
       // Classificação de acertos / erros / toques
-      if (tipoEvento === 'acerto' || idMetrica === 'acerto' || valorBruto === 'acerto' || valorBruto === true) {
+      const classificacao = classificarAcerto(evt);
+      if (classificacao === 'acerto') {
         totalAcertos++;
         totalInteracoesToque++;
-      } else if (tipoEvento === 'erro' || idMetrica === 'erro' || valorBruto === 'erro' || valorBruto === false) {
+      } else if (classificacao === 'erro') {
         totalErros++;
         totalInteracoesToque++;
-      } else if (tipoEvento === 'interacao_paciente' || tipoEvento === 'toque') {
+      } else if (tipoEvento === 'toque' || (tipoEvento === 'interacao_paciente' && !idMetrica)) {
+        // Evento que só carrega uma medida (ex.: tempo_resposta da mesma tentativa) não é outro toque.
         totalInteracoesToque++;
       }
 
@@ -513,12 +534,12 @@ export class TelemetriaAgregacaoService {
       const temposJanela: number[] = [];
 
       for (const e of eventosNaJanela) {
-        const tipo = e.tipo_evento?.toLowerCase() || '';
         const idMetrica = e.dados?.id_metrica || '';
         const valor = e.dados?.valor;
 
-        if (tipo === 'acerto' || idMetrica === 'acerto' || valor === 'acerto') acertosJanela++;
-        if (tipo === 'erro' || idMetrica === 'erro' || valor === 'erro') errosJanela++;
+        const classificacao = classificarAcerto(e);
+        if (classificacao === 'acerto') acertosJanela++;
+        if (classificacao === 'erro') errosJanela++;
         if (typeof valor === 'number' && (idMetrica === 'tempo_resposta' || idMetrica === 'tempo_reacao')) {
           temposJanela.push(valor);
         }

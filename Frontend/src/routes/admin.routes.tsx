@@ -4,7 +4,7 @@
 // Impede o acesso indevido de terapeutas comuns sem privilégio de SuperAdmin.
 // ============================================================================
 
-import { type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { AuditoriaAdminPage } from "@/features/admin/pages/AuditoriaAdminPage";
@@ -27,8 +27,43 @@ export function SuperAdminGuard({
 }: SuperAdminGuardProps) {
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const sessaoValidadaServidor = useAuthStore((s) => s.sessaoValidadaServidor);
+  const carregarUsuario = useAuthStore((s) => s.carregarUsuario);
+  const [validando, setValidando] = useState(
+    () => isAuthenticated && !sessaoValidadaServidor,
+  );
+
+  useEffect(() => {
+    let ativo = true;
+    if (isAuthenticated && !sessaoValidadaServidor) {
+      setValidando(true);
+      void carregarUsuario().finally(() => {
+        if (ativo) setValidando(false);
+      });
+    } else {
+      setValidando(false);
+    }
+    return () => {
+      ativo = false;
+    };
+  }, [isAuthenticated, sessaoValidadaServidor, carregarUsuario]);
 
   if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (validando) {
+    return (
+      <div
+        data-testid="validando-permissao-admin"
+        className="min-h-screen flex items-center justify-center bg-background text-xs text-muted-foreground"
+      >
+        Verificando permissões administrativas...
+      </div>
+    );
+  }
+
+  if (!sessaoValidadaServidor) {
     return <Navigate to="/login" replace />;
   }
 

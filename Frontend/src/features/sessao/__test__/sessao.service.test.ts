@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { sessaoService } from "../services/sessao.service";
+import { sessaoService, normalizarResultadoSessao } from "../services/sessao.service";
 import {
   MOCK_SESSAO_ATIVA,
   MOCK_SESSAO_FINALIZADA,
@@ -283,6 +283,68 @@ describe("Domínio Sessão — sessaoService (Clean Architecture)", () => {
       expect(resultado.meta.page).toBe(1);
       expect(resultado.meta.limit).toBe(2);
       expect(resultado.meta.total).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  describe("normalizarResultadoSessao", () => {
+    it("não deve fabricar métricas, duração ou análises quando campos estiverem ausentes", () => {
+      const resultado = normalizarResultadoSessao({
+        sessao: {
+          id: "sessao-minima-1",
+          session_token: "111-222",
+          status_sessao: "finalizada",
+        },
+      });
+
+      expect(resultado.duracao_segundos).toBe(0);
+      expect(resultado.dados_ia).toBeNull();
+      expect(resultado.metricas_consolidadas).toEqual({
+        duracao_segundos: 0,
+        taxa_conclusao: null,
+        intervencoes_dda: 0,
+        pontuacao_geral: null,
+        estabilidade_foco: null,
+        taxa_precisao_percentual: null,
+        tempo_medio_resposta_ms: null,
+        total_acertos: null,
+        total_erros: null,
+      });
+    });
+
+    it("deve preservar metricas_consolidadas e insights_ia reais devolvidos pelo backend", () => {
+      const resultado = normalizarResultadoSessao({
+        sessao: {
+          id: "sessao-real-1",
+          session_token: "333-444",
+          status_sessao: "finalizada",
+          duracao_segundos: 420,
+        },
+        metricas_consolidadas: {
+          duracao_segundos: 420,
+          taxa_conclusao: 30,
+          intervencoes_dda: 1,
+          estabilidade_foco: 28,
+          total_acertos: 3,
+          total_erros: 7,
+          taxa_precisao_percentual: 30,
+          tempo_medio_resposta_ms: 1850,
+          pontuacao_geral: 300,
+        },
+        insights_ia: {
+          resumo: { taxa_conclusao: 30, intervencoes_dda: 1 },
+          analises_ia: ["Alta taxa de erro observada na etapa inicial."],
+          metricas_agregadas: [],
+        },
+      });
+
+      expect(resultado.metricas_consolidadas?.estabilidade_foco).toBe(28);
+      expect(resultado.metricas_consolidadas?.total_acertos).toBe(3);
+      expect(resultado.metricas_consolidadas?.total_erros).toBe(7);
+      expect(resultado.metricas_consolidadas?.taxa_conclusao).toBe(30);
+      expect(resultado.dados_ia?.analises_ia).toEqual([
+        "Alta taxa de erro observada na etapa inicial.",
+      ]);
+      expect(resultado.dados_ia?.metricas_agregadas).toEqual([]);
     });
   });
 });

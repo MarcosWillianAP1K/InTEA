@@ -188,7 +188,7 @@ export function FiltrosAnotacoesClinicas({
             value={valorOrigem}
             onChange={handleOrigemChange}
             disabled={desabilitado}
-            className="w-full pl-9 pr-8 min-h-[44px] rounded-xl border border-border bg-background text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full pl-9 pr-8 min-h-11 rounded-xl border border-border bg-background text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
             <option value="todas">Todas as Origens</option>
             <option value="geral">Prontuário Geral</option>
@@ -211,7 +211,7 @@ export function FiltrosAnotacoesClinicas({
               })
             }
             disabled={desabilitado}
-            className="min-h-[44px] min-w-[125px] rounded-xl bg-background border-border text-xs"
+            className="min-h-11 min-w-[125px] rounded-xl bg-background border-border text-xs"
           />
           <span>até</span>
           <Input
@@ -227,7 +227,7 @@ export function FiltrosAnotacoesClinicas({
               })
             }
             disabled={desabilitado}
-            className="min-h-[44px] min-w-[125px] rounded-xl bg-background border-border text-xs"
+            className="min-h-11 min-w-[125px] rounded-xl bg-background border-border text-xs"
           />
         </div>
 
@@ -240,7 +240,7 @@ export function FiltrosAnotacoesClinicas({
               value={filtros.terapeutaId || ""}
               onChange={handleAutorChange}
               disabled={desabilitado}
-              className="w-full pl-9 pr-8 min-h-[44px] rounded-xl border border-border bg-background text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full pl-9 pr-8 min-h-11 rounded-xl border border-border bg-background text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
               <option value="">Todos os Especialistas</option>
               {autoresDisponiveis.map((autor) => (
