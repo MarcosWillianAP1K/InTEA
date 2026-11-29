@@ -6,6 +6,11 @@
 > **Diretrizes e Quality Gate:** [AGENTS.md](../AGENTS.md)  
 > **Arquitetura Base:** [architecture.md](architecture.md)
 
+> [!IMPORTANT]
+> ## 🚧 FASES A SEREM FEITAS
+> Roteiro do que falta para ligar o **jogo**, o **InTEA** e o **agente de IA** (TCC): **[docs/FASES_A_SEREM_FEITAS/](FASES_A_SEREM_FEITAS/README.md)**.
+> Um arquivo por fase ([Fase 1](FASES_A_SEREM_FEITAS/Fase-1.md) · [Fase 2](FASES_A_SEREM_FEITAS/Fase-2.md) · [Fase 3](FASES_A_SEREM_FEITAS/Fase-3.md) · [Fase 4](FASES_A_SEREM_FEITAS/Fase-4.md) · [Fase 5](FASES_A_SEREM_FEITAS/Fase-5.md) · [Fase 6](FASES_A_SEREM_FEITAS/Fase-6.md)), com o que já está feito, o que falta e como saber que terminou.
+
 ---
 
 ## 1. Visão Geral e Navegação do Hub Central
