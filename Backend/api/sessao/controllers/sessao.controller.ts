@@ -3,7 +3,7 @@
 // ==============================================================================
 
 import { Request, Response } from 'express';
-import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, StatusSessao, Sessao } from '../models/sessao.model.js';
+import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, StatusSessao, Sessao, jogoConfereComSessao } from '../models/sessao.model.js';
 import { CriarSessaoDTO, ParearSessaoDTO, PareamentoRespostaDTO, FiltrosSessaoDTO } from '../dtos/sessao.dto.js';
 import { SessaoTokenService } from '../services/sessao-token.service.js';
 import { SessaoIaAnaliseService } from '../services/sessao-ia-analise.service.js';
@@ -21,6 +21,8 @@ import { extrairContextoHttp } from '../../../core/utils/http-context.js';
 import { AuthenticatedRequest } from '../../../core/middlewares/auth.middleware.js';
 import { hasSuperAdminClaim } from '../../../core/auth/privilegios.js';
 import { REGEX_PIN_PAREAMENTO } from '../../../core/middlewares/sessao.middleware.js';
+import { gerarDeviceToken, hashDeviceToken } from '../../../core/auth/device-token.js';
+import { classificarGatilhos } from '../models/gatilho-sensorial.js';
 
 export class SessaoController {
   // Callback opcional injetado pelo gateway WebSocket (Card 2.2) para notificação em tempo real
@@ -651,7 +653,7 @@ export class SessaoController {
       }
 
       // 4. Verificação de consistência de jogo (se launcher informar jogo_id)
-      if (jogo_id && jogo_id !== sessao.jogo_id) {
+      if (jogo_id && !jogoConfereComSessao(sessao, jogo_id)) {
         res.status(409).json({
           error: 'O jogo informado não corresponde ao jogo selecionado pelo terapeuta para esta sessão.',
         });
@@ -690,11 +692,16 @@ export class SessaoController {
         return;
       }
 
-      // 6. Efetivação do pareamento
-      const sessaoAtualizada = await SessaoModel.parearDispositivo(sessao.id, dispositivo_info);
+      // 6. Efetivação do pareamento: o PIN é consumido e o jogo passa a usar o device_token
+      const deviceToken = gerarDeviceToken();
+      const sessaoAtualizada = await SessaoModel.parearDispositivo(sessao.id, hashDeviceToken(deviceToken), dispositivo_info);
 
       if (!sessaoAtualizada) {
-        res.status(500).json({ error: 'Erro ao registrar pareamento no banco de dados' });
+        // Outro /parear ganhou a corrida entre a leitura e a gravação
+        res.status(409).json({
+          error: 'Sessão já pareada ou em andamento',
+          detalhes: 'Esta sessão já foi iniciada por outro dispositivo.',
+        });
         return;
       }
 
@@ -703,6 +710,14 @@ export class SessaoController {
 
       const rawContexto = sessaoAtualizada.contexto_dda_json as Record<string, unknown> | undefined;
       const contextoPaciente = (rawContexto?.contexto_paciente || rawContexto) as ContextoPacienteContrato2 | undefined;
+      // Sessões antigas gravaram rótulos ("Som Alto"); o jogo só recebe códigos do catálogo.
+      const gatilhosGravados: unknown[] = [
+        ...(Array.isArray(contextoPaciente?.gatilhos_sensoriais_evitar)
+          ? contextoPaciente.gatilhos_sensoriais_evitar
+          : (Array.isArray(rawContexto?.gatilhos_a_evitar) ? rawContexto.gatilhos_a_evitar : [])),
+        ...(Array.isArray(contextoPaciente?.gatilhos_texto_livre) ? contextoPaciente.gatilhos_texto_livre : []),
+      ];
+      const gatilhos = classificarGatilhos(gatilhosGravados.filter((g): g is string => typeof g === 'string'));
       const pacoteContrato2 = sessaoAtualizada.modo_sessao === MODO_SESSAO.SESSAO_CLINICA && contextoPaciente?.nivel_estresse_inicial
         ? SessaoContextoDdaService.montarPacoteContrato2(
             sessaoAtualizada.session_token,
@@ -710,9 +725,8 @@ export class SessaoController {
             sessaoAtualizada.paciente_id,
             {
               nivel_estresse_inicial: contextoPaciente.nivel_estresse_inicial,
-              gatilhos_sensoriais_evitar: Array.isArray(contextoPaciente.gatilhos_sensoriais_evitar)
-                ? contextoPaciente.gatilhos_sensoriais_evitar
-                : (Array.isArray(rawContexto?.gatilhos_a_evitar) ? rawContexto.gatilhos_a_evitar as string[] : []),
+              gatilhos_sensoriais_evitar: gatilhos.codigos,
+              ...(gatilhos.textoLivre.length > 0 ? { gatilhos_texto_livre: gatilhos.textoLivre } : {}),
               objetivo_clinico: typeof contextoPaciente.objetivo_clinico === 'string'
                 ? contextoPaciente.objetivo_clinico
                 : (typeof rawContexto?.objetivo_clinico === 'string' ? rawContexto.objetivo_clinico : 'foco_atencional'),
@@ -760,6 +774,11 @@ export class SessaoController {
         userAgent: (req.headers?.['user-agent'] as string) || null,
       });
 
+      // O jogo não recebe IDs de paciente nem de terapeuta
+      const contextoParaJogo = pacoteContrato2
+        ? { token_sessao: pacoteContrato2.token_sessao, contexto_paciente: pacoteContrato2.contexto_paciente }
+        : null;
+
       res.status(200).json({
         data: {
           sessao: {
@@ -768,16 +787,15 @@ export class SessaoController {
             status_sessao: sessaoAtualizada.status_sessao,
             modo_sessao: sessaoAtualizada.modo_sessao,
             jogo_id: sessaoAtualizada.jogo_id,
-            paciente_id: sessaoAtualizada.paciente_id,
-            terapeuta_id: sessaoAtualizada.terapeuta_id,
             data_hora_inicio: sessaoAtualizada.data_hora_inicio,
             dispositivo_info: sessaoAtualizada.dispositivo_info || null,
             contexto_dda: sessaoAtualizada.contexto_dda_json || {},
           },
-          ...(pacoteContrato2 ? { contexto_pre_sessao: pacoteContrato2 } : {}),
+          ...(contextoParaJogo ? { contexto_pre_sessao: contextoParaJogo } : {}),
           conexao: {
             url: wsUrl,
             canal: `session_${sessaoAtualizada.session_token}`,
+            device_token: deviceToken,
             pareado_em: sessaoAtualizada.data_hora_inicio,
           },
         },

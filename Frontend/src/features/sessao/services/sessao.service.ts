@@ -500,7 +500,7 @@ export const sessaoService = {
               nivel_estresse_autorrelatado:
                 (sc.nivel_estresse_sugerido as "baixo" | "medio" | "alto") || "baixo",
               gatilhos_a_evitar:
-                sc.gatilhos_sensoriais_cadastrados || ["Som Alto", "Luz Intensa"],
+                sc.gatilhos_sensoriais_cadastrados || ["som_alto", "luz_piscante"],
               objetivo_terapeutico: sc.objetivo_clinico_sugerido || "foco_atencional",
             };
           }
@@ -512,7 +512,7 @@ export const sessaoService = {
         origem: "anamnese" as const,
         estresse_inicial: 1,
         nivel_estresse_autorrelatado: "baixo" as const,
-        gatilhos_a_evitar: ["Som Alto", "Luz Intensa"],
+        gatilhos_a_evitar: ["som_alto", "luz_piscante"],
         objetivo_terapeutico: "foco_atencional",
       }),
     );

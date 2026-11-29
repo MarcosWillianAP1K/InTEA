@@ -197,6 +197,7 @@ CREATE TABLE IF NOT EXISTS public.jogo (
     versao VARCHAR(50) NOT NULL,
     status_jogo VARCHAR(30) DEFAULT 'ativo' NOT NULL, -- 'ativo', 'desativado', 'manutencao', 'em_breve'
     manifesto_json JSONB NOT NULL DEFAULT '{}'::jsonb, -- Contrato 1: Manifesto de métricas
+    codigo VARCHAR(100) GENERATED ALWAYS AS (NULLIF(TRIM(manifesto_json->>'id_jogo'), '')) STORED, -- id_jogo do manifesto
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
     CONSTRAINT chk_status_jogo CHECK (status_jogo IN ('ativo', 'desativado', 'manutencao', 'em_breve'))
@@ -215,6 +216,7 @@ CREATE TABLE IF NOT EXISTS public.sessao (
     contexto_dda_json JSONB DEFAULT '{}'::jsonb, -- Contrato 2: Parâmetros pré-sessão para a IA (RN03)
     dispositivo_info JSONB DEFAULT '{}'::jsonb, -- Metadados de hardware do dispositivo pareado (RF10)
     status_sessao VARCHAR(30) DEFAULT 'aguardando_pareamento' NOT NULL, -- Máquina de estados da sessão
+    dda_travado BOOLEAN NOT NULL DEFAULT false, -- Terapeuta travou o ajuste automático de dificuldade
     data_hora_inicio TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
     expira_em TIMESTAMPTZ DEFAULT (TIMEZONE('utc', NOW()) + INTERVAL '15 minutes') NOT NULL, -- TTL de 15 minutos (Card 530/556)
     data_hora_fim TIMESTAMPTZ,
@@ -241,6 +243,48 @@ CREATE TABLE IF NOT EXISTS public.sessao (
         )
     )
 );
+
+-- Credencial do dispositivo pareado: hash SHA-256 do device_token entregue no /parear.
+-- Fora de public.sessao para não sair nos SELECT * da API. RLS ligada e sem policies: só o backend lê.
+CREATE TABLE IF NOT EXISTS public.sessao_credencial_dispositivo (
+    sessao_id UUID PRIMARY KEY REFERENCES public.sessao(id) ON DELETE RESTRICT,
+    token_hash CHAR(64) NOT NULL,
+    criado_em TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL
+);
+
+-- Pareamento atômico: só passa se a sessão ainda aguarda pareamento (PIN de uso único)
+CREATE OR REPLACE FUNCTION public.parear_sessao_dispositivo(
+    p_sessao_id UUID,
+    p_token_hash TEXT,
+    p_dispositivo_info JSONB
+)
+RETURNS SETOF public.sessao
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    v_sessao public.sessao;
+BEGIN
+    UPDATE public.sessao
+       SET status_sessao = 'em_andamento',
+           dispositivo_info = COALESCE(p_dispositivo_info, '{}'::jsonb)
+     WHERE id = p_sessao_id
+       AND status_sessao = 'aguardando_pareamento'
+    RETURNING * INTO v_sessao;
+
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO public.sessao_credencial_dispositivo (sessao_id, token_hash)
+    VALUES (p_sessao_id, p_token_hash);
+
+    RETURN NEXT v_sessao;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.parear_sessao_dispositivo(UUID, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.parear_sessao_dispositivo(UUID, TEXT, JSONB) TO service_role;
 
 -- ==============================================================================
 -- 13. TABELA: anotacao_clinica (Prontuário com Soft Delete - RN05)
@@ -318,7 +362,9 @@ CREATE TABLE IF NOT EXISTS public.telemetria_evento (
     sessao_id UUID NOT NULL REFERENCES public.sessao(id) ON DELETE RESTRICT,
     tipo_evento VARCHAR(50) NOT NULL, -- Ex: 'interacao_paciente', 'metrica_jogo', 'sistema_tablet'
     dados JSONB DEFAULT '{}'::jsonb NOT NULL, -- Contrato 3 (telemetria.json): { "id_metrica": "...", "valor": ... }
-    data_hora TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL
+    data_hora TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
+    id_evento VARCHAR(64), -- Chave de idempotência enviada pelo jogo (reenvio não duplica)
+    CONSTRAINT uq_telemetria_sessao_id_evento UNIQUE (sessao_id, id_evento)
 );
 
 -- ==============================================================================
@@ -624,6 +670,7 @@ CREATE INDEX IF NOT EXISTS idx_anotacao_paciente ON public.anotacao_clinica(paci
 CREATE INDEX IF NOT EXISTS idx_anotacao_sessao ON public.anotacao_clinica(sessao_id);
 CREATE INDEX IF NOT EXISTS idx_telemetria_sessao_data_hora ON public.telemetria_evento(sessao_id, data_hora DESC);
 CREATE INDEX IF NOT EXISTS idx_telemetria_tipo_evento ON public.telemetria_evento(tipo_evento);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_jogo_codigo ON public.jogo(codigo);
 CREATE INDEX IF NOT EXISTS idx_telemetria_id_metrica ON public.telemetria_evento ((dados->>'id_metrica'));
 CREATE INDEX IF NOT EXISTS idx_telemetria_dados_gin ON public.telemetria_evento USING gin (dados);
 
@@ -1078,6 +1125,7 @@ ALTER TABLE IF EXISTS public.sessao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.anotacao_clinica ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.relatorio_sessao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.telemetria_evento ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.sessao_credencial_dispositivo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.auditoria_sessao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.sessao_ativa ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.auditoria_vinculo_acesso ENABLE ROW LEVEL SECURITY;

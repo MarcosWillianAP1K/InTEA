@@ -166,6 +166,7 @@ describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', ()
 
     beforeEach(() => {
       vi.restoreAllMocks();
+      vi.spyOn(SessaoModel, 'validarDeviceToken').mockImplementation(async (_sessaoId: string, t: string) => t === 'device-token-teste');
       vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
         const clean = token.trim().toUpperCase();
         if (clean === '849-291' || clean === '849291') {
@@ -192,7 +193,7 @@ describe('Card 2.3 - Protocolo de Reconexão e Janela de Tolerância de 60s', ()
         const socket = ioc(serverUrl, {
           transports: ['websocket'],
           forceNew: true,
-          ...(token ? { auth: { token } } : {}),
+          auth: token ? { token } : { device_token: 'device-token-teste' },
         });
         socket.on('connect', () => resolve(socket));
         socket.on('connect_error', (err) => reject(err));
