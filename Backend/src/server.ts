@@ -1,6 +1,6 @@
+import "dotenv/config";
 import http from "node:http";
 import express, { Request, Response, NextFunction } from "express";
-import dotenv from "dotenv";
 import { Server as SocketIOServer } from "socket.io";
 import swaggerUi from "swagger-ui-express";
 import swaggerJsdoc from "swagger-jsdoc";
@@ -15,8 +15,6 @@ import {
   validarOrigemCORS,
   obterOrigensAutorizadas,
 } from "../core/middlewares/security-headers.middleware.js";
-
-dotenv.config();
 
 // Inicializa ouvintes assíncronos de eventos de domínio (Auditoria e rastreabilidade forense)
 inicializarAuditoriaListeners();
@@ -97,7 +95,7 @@ app.use(securityHeadersMiddleware);
 
 // Middleware CORS estrito com validação de origens confiáveis
 app.use(corsMiddleware);
-app.use(express.json());
+app.use(express.json({ limit: "512kb" }));
 
 // Middleware de observabilidade HTTP — registra todas as requisições recebidas no terminal
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -136,8 +134,14 @@ app.use("/api", apiRouter);
 app.use(corsErrorHandler);
 
 httpServer.listen(port, () => {
+  const origensAutorizadas = obterOrigensAutorizadas();
   console.log(`[Backend] Servidor rodando na porta ${port}`);
   console.log(`[Backend] Swagger: http://localhost:${port}/api/docs`);
   console.log(`[Backend] WebSocket namespace: /sessao`);
-  console.log(`[Backend] Origens CORS autorizadas:`, obterOrigensAutorizadas());
+  console.log(`[Backend] Origens CORS autorizadas:`, origensAutorizadas);
+  if (process.env.NODE_ENV === "production" && origensAutorizadas.length === 0) {
+    console.warn(
+      "[Backend] AVISO: Nenhuma origem CORS autorizada configurada em produção (defina FRONTEND_URL ou CORS_ORIGIN)."
+    );
+  }
 });

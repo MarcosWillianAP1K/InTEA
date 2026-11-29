@@ -7,6 +7,7 @@ import {
   auditoriaAdminService,
   MOCK_EVENTOS_AUDITORIA,
   normalizarEventoAuditoria,
+  escapeCSV,
 } from "../services/auditoriaAdmin.service";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 
@@ -298,6 +299,18 @@ describe("Frontend: Auditoria Administrativa (RF07 / RF08)", () => {
       });
 
       expect(spyListar).toHaveBeenCalled();
+    });
+  });
+
+  describe("Sanitização CSV contra Formula Injection", () => {
+    it("deve prefixar com apóstrofo valores iniciados por =, +, -, @, tab ou CR", () => {
+      expect(escapeCSV("=SUM(A1:A2)")).toBe(`"'=SUM(A1:A2)"`);
+      expect(escapeCSV("+cmd|'/C calc'!A0")).toBe(`"'+cmd|'/C calc'!A0"`);
+      expect(escapeCSV("-2+3")).toBe(`"'-2+3"`);
+      expect(escapeCSV("@SUM(1+1)")).toBe(`"'@SUM(1+1)"`);
+      expect(escapeCSV("\tmalicioso")).toBe(`"'\tmalicioso"`);
+      expect(escapeCSV("\rmalicioso")).toBe(`"'\rmalicioso"`);
+      expect(escapeCSV("Texto normal clínico")).toBe(`"Texto normal clínico"`);
     });
   });
 });

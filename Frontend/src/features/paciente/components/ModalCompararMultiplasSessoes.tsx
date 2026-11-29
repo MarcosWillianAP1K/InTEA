@@ -52,6 +52,7 @@ interface MetricaLinhaMultiSessao {
   nome: string;
   descricao: string;
   unidade: string;
+  escopo: "universal" | "jogo";
   polaridade: PolaridadeClinica;
   extrairValor: (sessao: Sessao) => number | null | undefined;
   formatarValor: (valor: number | null | undefined) => string;
@@ -179,6 +180,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Taxa de Conclusão",
         descricao: "Percentual completado das metas e fases propostas",
         unidade: "%",
+        escopo: "universal",
         polaridade: "maior_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.taxa_conclusao ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v}%` : "—"),
@@ -188,6 +190,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Regularidade de Interação",
         descricao: "Atenção sustentada sem dispersão visual ou motora",
         unidade: "%",
+        escopo: "universal",
         polaridade: "maior_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.estabilidade_foco ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v}%` : "—"),
@@ -197,6 +200,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Tempo Médio de Reação",
         descricao: "Latência média entre o estímulo apresentado e a resposta",
         unidade: "ms",
+        escopo: "jogo",
         polaridade: "menor_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.tempo_medio_resposta_ms ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v} ms` : "—"),
@@ -206,6 +210,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Pontuação Geral",
         descricao: "Escore lúdico consolidado alcançado",
         unidade: "pts",
+        escopo: "jogo",
         polaridade: "maior_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.pontuacao_geral ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v} pts` : "—"),
@@ -215,6 +220,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Total de Acertos",
         descricao: "Respostas corretas sem auxílio direto",
         unidade: "acertos",
+        escopo: "jogo",
         polaridade: "maior_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.total_acertos ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v}` : "—"),
@@ -224,6 +230,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Total de Erros / Frustração",
         descricao: "Falhas de seleção e toques repetidos em alvos incorretos",
         unidade: "erros",
+        escopo: "jogo",
         polaridade: "menor_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.total_erros ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v}` : "—"),
@@ -233,6 +240,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Intervenções do Motor DDA",
         descricao: "Reajustes automáticos de dificuldade pelo motor de IA",
         unidade: "ações",
+        escopo: "universal",
         polaridade: "menor_melhor",
         extrairValor: (s) => (s as SessaoComMetricas).metricas_consolidadas?.intervencoes_dda ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v}` : "—"),
@@ -242,6 +250,7 @@ export function ModalCompararMultiplasSessoes({
         nome: "Nível de Estresse Inicial",
         descricao: "Escala clínica pré-sessão de ansiedade/agitação (1 a 5)",
         unidade: "/5",
+        escopo: "universal",
         polaridade: "menor_melhor",
         extrairValor: (s) => s.contexto_dda_json?.estresse_inicial ?? null,
         formatarValor: (v) => (v !== null && v !== undefined ? `${v}/5` : "—"),
@@ -251,12 +260,21 @@ export function ModalCompararMultiplasSessoes({
         nome: "Duração Efetiva",
         descricao: "Tempo total de engajamento ativo no game",
         unidade: "tempo",
+        escopo: "universal",
         polaridade: "maior_melhor",
         extrairValor: (s) => obterDuracao(s),
         formatarValor: (v) => (v !== null && v !== undefined ? formatarDuracao(v) : "—"),
       },
     ];
   }, []);
+
+  const metricasVisiveis = useMemo(
+    () =>
+      mesmoJogo
+        ? metricasConfig
+        : metricasConfig.filter((metrica) => metrica.escopo === "universal"),
+    [metricasConfig, mesmoJogo],
+  );
 
   // Sessão de referência selecionada para cálculo de Delta
   const sessaoBaseReferencia = sessoesOrdenadas[indiceBaseline] || sessoesOrdenadas[0];
@@ -376,7 +394,7 @@ export function ModalCompararMultiplasSessoes({
           </div>
         ) : (
           <div className="flex flex-col gap-6 pt-2">
-            {/* Alerta de Homogeneidade / Heterogeneidade (RN02) */}
+            {/* Alerta de Homogeneidade / Heterogeneidade */}
             {!mesmoJogo ? (
               <div
                 className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-3 shadow-xs"
@@ -389,9 +407,8 @@ export function ModalCompararMultiplasSessoes({
                   </strong>
                   <p className="leading-relaxed">
                     As sessões selecionadas abrangem jogos terapêuticos diferentes (
-                    {jogosDistintos.map((j) => j.nome).join(", ")}). Conforme a arquitetura
-                    clínica do InTEA (RN02), métricas universais de engajamento, foco, estresse e
-                    tempo são consolidadas de modo transversal.
+                    {jogosDistintos.map((j) => j.nome).join(", ")}). Apenas métricas universais de
+                    engajamento, foco, estresse e tempo são comparadas de modo transversal.
                   </p>
                 </div>
               </div>
@@ -544,7 +561,7 @@ export function ModalCompararMultiplasSessoes({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {metricasConfig.map((metrica) => {
+                    {metricasVisiveis.map((metrica) => {
                       // Coleta os valores de todas as sessões para esta métrica
                       const valoresPorSessao = sessoesOrdenadas.map((s) => metrica.extrairValor(s));
                       const valoresNumericos = valoresPorSessao.filter(
@@ -619,8 +636,7 @@ export function ModalCompararMultiplasSessoes({
             {/* Rodapé com Informações de Suporte e Botão Acessível (44x44px) */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border pt-4">
               <span className="text-[11px] text-muted-foreground">
-                * Análise analítica multi-sessões em conformidade com o Art. 6º da Lei 13.787/2018 e
-                invariante RN02.
+                * Análise longitudinal multi-sessões em conformidade com o Art. 6º da Lei 13.787/2018.
               </span>
 
               <div className="flex items-center gap-2 w-full sm:w-auto justify-end">

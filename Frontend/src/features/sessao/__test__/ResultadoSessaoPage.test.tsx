@@ -400,4 +400,35 @@ describe("Card 3.1 & 3.4 — Testes da Página Mestre de Resultados da Sessão (
       "Sem dados suficientes"
     );
   });
+
+  it("deve renderizar métrica categórica como GraficoBarrasCategorico sem coerção numérica silenciosa", () => {
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage
+          initialData={{
+            ...dadosSessaoMock,
+            dados_ia: {
+              token_sessao: "token-9988",
+              duracao_segundos: 1200,
+              resumo: {
+                taxa_conclusao: 90,
+                intervencoes_dda: 1,
+              },
+              analises_ia: ["Atenção estável."],
+              metricas_agregadas: [
+                {
+                  id_metrica: "nivel_atencao",
+                  valor_dominante: "medio",
+                  tendencia: "estavel",
+                },
+              ],
+            },
+          }}
+        />
+      </BrowserRouter>
+    );
+
+    expect(screen.getByTestId("grafico-barras-nivel_atencao")).toBeDefined();
+    expect(screen.queryByTestId("grafico-metrica-nivel_atencao")).toBeNull();
+  });
 });

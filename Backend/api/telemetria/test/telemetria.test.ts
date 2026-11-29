@@ -15,7 +15,7 @@ import { TelemetriaModel, TelemetriaEvento } from '../models/telemetria.model.js
 import { TelemetriaService } from '../services/telemetria.service.js';
 import { TelemetriaController } from '../controllers/telemetria.controller.js';
 import { SessaoModel, MODO_SESSAO, STATUS_SESSAO, Sessao } from '../../sessao/models/sessao.model.js';
-import { JogoModel } from '../../jogos/models/jogo.model.js';
+import { JogoModel, type Jogo } from '../../jogos/models/jogo.model.js';
 import { supabase } from '../../../core/supabase/supabase.client.js';
 
 // Helper para mock de Request e Response do Express
@@ -286,6 +286,19 @@ describe('TelemetriaService — Lógica de Negócio e RN01', () => {
   it('deve resolver UUID diretamente via validarUUID sem invocar buscarPorToken', async () => {
     const spyBuscarId = vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaValida);
     const spyBuscarToken = vi.spyOn(SessaoModel, 'buscarPorToken');
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+      id: sessaoClinicaValida.jogo_id!,
+      nome: 'Jogo Teste',
+      descricao: 'Desc',
+      versao: '1.0.0',
+      status_jogo: 'ativo',
+      manifesto_json: {
+        id_jogo: 'jogo-teste',
+        nome: 'Jogo Teste',
+        versao: '1.0.0',
+        metricas_suportadas: [{ id_metrica: 'm1', tipo_metrica: 'numerica' }],
+      },
+    });
     vi.spyOn(TelemetriaModel, 'registrarEvento').mockResolvedValue({
       id: 'evt-1',
       sessao_id: sessaoClinicaValida.id,
@@ -337,6 +350,19 @@ describe('TelemetriaService — Lógica de Negócio e RN01', () => {
 
   it('deve persistir telemetria no banco quando for Sessão Clínica com paciente vinculado', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaValida);
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+      id: sessaoClinicaValida.jogo_id!,
+      nome: 'Jogo Teste',
+      descricao: 'Desc',
+      versao: '1.0.0',
+      status_jogo: 'ativo',
+      manifesto_json: {
+        id_jogo: 'jogo-teste',
+        nome: 'Jogo Teste',
+        versao: '1.0.0',
+        metricas_suportadas: [{ id_metrica: 'fase_id', tipo_metrica: 'numerica' }],
+      },
+    });
     vi.spyOn(TelemetriaModel, 'registrarEvento').mockResolvedValue({
       id: 'tele-1',
       sessao_id: sessaoClinicaValida.id,
@@ -358,17 +384,32 @@ describe('TelemetriaService — Lógica de Negócio e RN01', () => {
   it('deve resolver sessão por token caso sessao_id não encontre registro', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(null);
     vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValue(sessaoClinicaValida);
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+      id: sessaoClinicaValida.jogo_id!,
+      nome: 'Toque no Alvo',
+      descricao: 'Desc',
+      versao: '1.0.0',
+      status_jogo: 'ativo',
+      manifesto_json: {
+        id_jogo: 'toque-alvo-01',
+        nome: 'Toque no Alvo',
+        versao: '1.0.0',
+        metricas_suportadas: [
+          { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'] },
+        ],
+      },
+    });
     vi.spyOn(TelemetriaModel, 'registrarEvento').mockResolvedValue({
       id: 'tele-2',
       sessao_id: sessaoClinicaValida.id,
       tipo_evento: 'toque_tela',
-      dados: { id_metrica: 'acerto', valor: true },
+      dados: { id_metrica: 'acerto', valor: 'sim' },
       data_hora: '2026-09-01T15:12:00Z',
     });
 
     const res = await TelemetriaService.persistirEvento('ABCD-1234', {
       tipo_evento: 'toque_tela',
-      dados: { id_metrica: 'acerto', valor: true },
+      dados: { id_metrica: 'acerto', valor: 'sim' },
     });
 
     expect(res.persistido).toBe(true);
@@ -394,6 +435,22 @@ describe('TelemetriaService — Lógica de Negócio e RN01', () => {
 
   it('Lote Clínico: deve chamar TelemetriaModel.registrarLote em Sessão Clínica', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaValida);
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+      id: sessaoClinicaValida.jogo_id!,
+      nome: 'Jogo Teste',
+      descricao: 'Desc',
+      versao: '1.0.0',
+      status_jogo: 'ativo',
+      manifesto_json: {
+        id_jogo: 'jogo-teste',
+        nome: 'Jogo Teste',
+        versao: '1.0.0',
+        metricas_suportadas: [
+          { id_metrica: 'm1', tipo_metrica: 'numerica' },
+          { id_metrica: 'm2', tipo_metrica: 'numerica' },
+        ],
+      },
+    });
     vi.spyOn(TelemetriaModel, 'registrarLote').mockResolvedValue([
       {
         id: '1',
@@ -480,7 +537,7 @@ describe('TelemetriaService — Lógica de Negócio e RN01', () => {
 
     expect(res.persistido).toBe(false);
     expect(res.violacaoRN02).toBe(true);
-    expect(res.motivo).toContain('não-numérico');
+    expect(res.motivo).toContain('não numérico');
   });
 
   it('RN02: deve rejeitar lote com violacaoRN02 se algum evento violar o manifesto', async () => {
@@ -509,6 +566,54 @@ describe('TelemetriaService — Lógica de Negócio e RN01', () => {
     expect(res.persistido).toBe(false);
     expect(res.violacaoRN02).toBe(true);
     expect(res.motivo).toContain('RN02');
+  });
+
+  it('RN02: validarEventoRN02 deve recusar quando manifesto for null', () => {
+    const validacao = TelemetriaService.validarEventoRN02(
+      { tipo_evento: 'clique', dados: { id_metrica: 'tempo_resposta', valor: 1.5 } },
+      null
+    );
+
+    expect(validacao.valido).toBe(false);
+    expect(validacao.motivo).toContain('RN02');
+  });
+
+  it('RN02: persistirEvento deve recusar com violacaoRN02 quando o jogo não tiver manifesto', async () => {
+    vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaValida);
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+      id: sessaoClinicaValida.jogo_id!,
+      nome: 'Jogo Sem Manifesto',
+      descricao: 'Desc',
+      versao: '1.0.0',
+      status_jogo: 'ativo',
+      manifesto_json: null,
+    } as unknown as Jogo);
+    const spyRegistrar = vi.spyOn(TelemetriaModel, 'registrarEvento');
+
+    const res = await TelemetriaService.persistirEvento(sessaoClinicaValida.id, {
+      tipo_evento: 'clique',
+      dados: { id_metrica: 'tempo_resposta', valor: 1.5 },
+    });
+
+    expect(res.persistido).toBe(false);
+    expect(res.violacaoRN02).toBe(true);
+    expect(res.motivo).toContain('RN02');
+    expect(spyRegistrar).not.toHaveBeenCalled();
+  });
+
+  it('RN02: persistirLote deve recusar com violacaoRN02 quando o jogo não existir ou estiver sem manifesto', async () => {
+    vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaValida);
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue(undefined);
+    const spyRegistrarLote = vi.spyOn(TelemetriaModel, 'registrarLote');
+
+    const res = await TelemetriaService.persistirLote(sessaoClinicaValida.id, [
+      { tipo_evento: 'e1', dados: { id_metrica: 'tempo_resposta', valor: 2.0 } },
+    ]);
+
+    expect(res.persistido).toBe(false);
+    expect(res.violacaoRN02).toBe(true);
+    expect(res.motivo).toContain('RN02');
+    expect(spyRegistrarLote).not.toHaveBeenCalled();
   });
 });
 
@@ -1008,5 +1113,102 @@ describe('TelemetriaController — Endpoints e Validações REST', () => {
     await TelemetriaController.registrarLote(mockReq, mockRes);
     expect(getStatus()).toBe(422);
     expect((getJson() as { error: string }).error).toContain('RN02');
+  });
+
+  it('POST /api/telemetria: deve retornar 422 quando o jogo não possuir manifesto (RN02 sem exceção)', async () => {
+    vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue({
+      id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+      terapeuta_id: '22222222-2222-4222-a222-222222222222',
+      paciente_id: '33333333-3333-4333-a333-333333333333',
+      jogo_id: '44444444-4444-4444-4444-444444444444',
+      session_token: 'ABCD-1234',
+      modo_sessao: MODO_SESSAO.SESSAO_CLINICA,
+      contexto_dda_json: {},
+      status_sessao: STATUS_SESSAO.EM_ANDAMENTO,
+      data_hora_inicio: '2026-09-01T15:00:00Z',
+      expira_em: '2026-09-01T16:00:00Z',
+      data_hora_fim: null,
+      created_at: '2026-09-01T15:00:00Z',
+      updated_at: '2026-09-01T15:00:00Z',
+    });
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+      id: '44444444-4444-4444-4444-444444444444',
+      nome: 'Jogo Sem Manifesto',
+      descricao: 'Desc',
+      versao: '1.0.0',
+      status_jogo: 'ativo',
+      manifesto_json: null,
+    } as unknown as Jogo);
+
+    const { mockReq, mockRes, getStatus, getJson } = criarMocks({
+      sessao_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+      tipo_evento: 'interacao',
+      dados: { id_metrica: 'tempo_resposta', valor: 1.8 },
+    });
+
+    await TelemetriaController.registrar(mockReq, mockRes);
+    expect(getStatus()).toBe(422);
+    expect((getJson() as { error: string }).error).toContain('RN02');
+  });
+
+  it('POST /api/telemetria/lote: deve retornar 422 quando o jogo não possuir manifesto (RN02 sem exceção)', async () => {
+    vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue({
+      id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+      terapeuta_id: '22222222-2222-4222-a222-222222222222',
+      paciente_id: '33333333-3333-4333-a333-333333333333',
+      jogo_id: '44444444-4444-4444-4444-444444444444',
+      session_token: 'ABCD-1234',
+      modo_sessao: MODO_SESSAO.SESSAO_CLINICA,
+      contexto_dda_json: {},
+      status_sessao: STATUS_SESSAO.EM_ANDAMENTO,
+      data_hora_inicio: '2026-09-01T15:00:00Z',
+      expira_em: '2026-09-01T16:00:00Z',
+      data_hora_fim: null,
+      created_at: '2026-09-01T15:00:00Z',
+      updated_at: '2026-09-01T15:00:00Z',
+    });
+    vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue(undefined);
+
+    const { mockReq, mockRes, getStatus, getJson } = criarMocks({
+      sessao_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+      eventos: [{ tipo_evento: 'interacao', dados: { id_metrica: 'tempo_resposta', valor: 1.8 } }],
+    });
+
+    await TelemetriaController.registrarLote(mockReq, mockRes);
+    expect(getStatus()).toBe(422);
+    expect((getJson() as { error: string }).error).toContain('RN02');
+  });
+
+  it('POST /api/telemetria: deve retornar 400 se tipo_evento exceder 50 caracteres', async () => {
+    const { mockReq, mockRes, getStatus, getJson } = criarMocks({
+      sessao_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+      tipo_evento: 'a'.repeat(51),
+      dados: { id_metrica: 'tempo_resposta', valor: 1.5 },
+    });
+
+    await TelemetriaController.registrar(mockReq, mockRes);
+    expect(getStatus()).toBe(400);
+    expect((getJson() as { error: string }).error).toContain('50');
+  });
+
+  it('POST /api/telemetria/lote: deve retornar 400 se algum evento tiver tipo_evento acima de 50 caracteres', async () => {
+    const { mockReq, mockRes, getStatus, getJson } = criarMocks({
+      sessao_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+      eventos: [{ tipo_evento: 'b'.repeat(51), dados: { id_metrica: 'tempo_resposta', valor: 1.5 } }],
+    });
+
+    await TelemetriaController.registrarLote(mockReq, mockRes);
+    expect(getStatus()).toBe(400);
+    expect((getJson() as { error: string }).error).toContain('50');
+  });
+
+  it('TelemetriaService.persistirEvento: deve rejeitar tipo_evento maior que 50 caracteres', async () => {
+    const res = await TelemetriaService.persistirEvento('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', {
+      tipo_evento: 'c'.repeat(51),
+      dados: { id_metrica: 'tempo_resposta', valor: 1.5 },
+    });
+
+    expect(res.persistido).toBe(false);
+    expect(res.motivo).toContain('50');
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Users,
@@ -8,7 +8,11 @@ import {
   Plus,
   ArrowRight,
   ChevronRight,
+  AlertCircle,
+  RotateCw,
 } from "lucide-react";
+import { Skeleton } from "@/shared/components/ui/skeleton";
+import { Button } from "@/shared/components/ui/button";
 import { dashboardService } from "@/features/painel/services/dashboard.service";
 import { USE_MOCK_DATA } from "@/core/api/http-client";
 import type {
@@ -41,6 +45,7 @@ export function PainelPage() {
   const [sessoesRecentes, setSessoesRecentes] = useState<SessaoRecenteResumo[]>([]);
   const [alertas, setAlertas] = useState<AlertaClinico[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [modalAnotacaoAtivaAberto, setModalAnotacaoAtivaAberto] = useState(false);
   const [concluindoSessaoId, setConcluindoSessaoId] = useState<string | null>(null);
 
@@ -50,11 +55,15 @@ export function PainelPage() {
   const sessaoEmAndamento = sessoesRecentes.find(
     (s) => s.status === "em_andamento" || s.status === "pausada"
   );
+  const modoLivreSessaoAtiva = Boolean(
+    sessaoEmAndamento &&
+      (sessaoEmAndamento.modoSessao === "modo_livre" || !sessaoEmAndamento.pacienteId),
+  );
 
   const listaPacientes: Patient[] = Object.values(patients);
   const sessaoMaisRecente = sessoesRecentes[0];
   const pacienteDestaque =
-    (sessaoMaisRecente
+    (sessaoMaisRecente && sessaoMaisRecente.pacienteId
       ? listaPacientes.find(
           (p) => p.id === sessaoMaisRecente.pacienteId || p.name === sessaoMaisRecente.pacienteNome,
         )
@@ -62,30 +71,53 @@ export function PainelPage() {
     listaPacientes.find((p) => p.name.includes("Pedro")) ||
     listaPacientes[0];
 
-  useEffect(() => {
-    void fetchPatients();
-    async function carregarDados() {
-      try {
-        setLoading(true);
-        const [m, s, a] = await Promise.all([
-          dashboardService.obterMetricas(),
-          dashboardService.listarSessoesRecentes(4),
-          dashboardService.listarAlertas(),
-        ]);
-        setMetricas(m);
-        setSessoesRecentes(s);
-        setAlertas(a);
-      } catch (err) {
-        console.error("Erro ao carregar dados do dashboard:", err);
-      } finally {
+  const carregarDados = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setLoading(true);
+      setErro(null);
+      const reqOpts = signal ? { signal } : undefined;
+      const [m, s, a] = await Promise.all([
+        dashboardService.obterMetricas(reqOpts),
+        dashboardService.listarSessoesRecentes(4, reqOpts),
+        dashboardService.listarAlertas(false, reqOpts),
+      ]);
+      if (signal?.aborted) return;
+      setMetricas(m);
+      setSessoesRecentes(s);
+      setAlertas(a);
+    } catch (err: unknown) {
+      if (
+        signal?.aborted ||
+        (err &&
+          typeof err === "object" &&
+          "isCancelledError" in err &&
+          (err as { isCancelledError?: boolean }).isCancelledError)
+      ) {
+        return;
+      }
+      console.error("Erro ao carregar dados do dashboard:", err);
+      const mensagem =
+        err instanceof Error && err.message
+          ? err.message
+          : "Não foi possível carregar os indicadores do painel clínico.";
+      setErro(mensagem);
+    } finally {
+      if (!signal?.aborted) {
         setLoading(false);
       }
     }
+  }, []);
 
-    void carregarDados();
-  }, [fetchPatients]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPatients({ signal: controller.signal });
+    void carregarDados(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [fetchPatients, carregarDados]);
 
-  function handleVerPerfil(pacienteId?: string) {
+  function handleVerPerfil(pacienteId?: string | null) {
     if (pacienteId) {
       setSelectedPatientId(pacienteId);
       navigate(`/pacientes/${pacienteId}`);
@@ -180,6 +212,33 @@ export function PainelPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-8 w-full max-w-7xl mx-auto pb-12">
+      {erro && !loading && (
+        <div
+          data-testid="painel-error-state"
+          role="alert"
+          className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Falha ao carregar o painel clínico
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">{erro}</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void carregarDados()}
+            className="min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            Tentar novamente
+          </Button>
+        </div>
+      )}
+
       {/* SESSÃO ATIVA EM TEMPO REAL COM ACESSO DIRETO AO COCKPIT E ANOTAÇÕES (RF12, RF16) */}
       {sessaoEmAndamento && (
         <section aria-label="Sessão Clínica em Andamento" className="shrink-0">
@@ -191,10 +250,13 @@ export function PainelPage() {
             dataHoraInicio={sessaoEmAndamento.dataHora}
             status={sessaoEmAndamento.status}
             duracaoSegundos={sessaoEmAndamento.duracaoSegundos}
+            isModoLivre={modoLivreSessaoAtiva}
             onAcessarCockpit={() =>
               navigate(`/sessao/${encodeURIComponent(sessaoEmAndamento.id)}/monitoramento`)
             }
-            onAbrirAnotacoes={() => setModalAnotacaoAtivaAberto(true)}
+            onAbrirAnotacoes={
+              modoLivreSessaoAtiva ? undefined : () => setModalAnotacaoAtivaAberto(true)
+            }
           />
         </section>
       )}
@@ -268,9 +330,13 @@ export function PainelPage() {
               <Calendar className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-primary">
-            {loading ? "..." : (metricas?.sessoesNoMes ?? (USE_MOCK_DATA ? 24 : 0))}
-          </span>
+          <div className="text-3xl font-extrabold text-primary">
+            {loading ? (
+              <Skeleton className="h-9 w-16 rounded-md" />
+            ) : (
+              metricas?.sessoesNoMes ?? (USE_MOCK_DATA ? 24 : 0)
+            )}
+          </div>
           <span className="text-xs text-muted-foreground">
             {metricas?.variacaoSessoesPercentual ? `${metricas.variacaoSessoesPercentual > 0 ? "+" : ""}${metricas.variacaoSessoesPercentual}% em relação ao mês anterior` : (USE_MOCK_DATA ? "+12% em relação à semana anterior" : "Métricas da API em tempo real")}
           </span>
@@ -283,9 +349,13 @@ export function PainelPage() {
               <Users className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : (metricas?.pacientesAtivos ?? listaPacientes.length)}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? (
+              <Skeleton className="h-9 w-16 rounded-md" />
+            ) : (
+              metricas?.pacientesAtivos ?? listaPacientes.length
+            )}
+          </div>
           <span className="text-xs text-muted-foreground">
             Todos com planos terapêuticos ativos
           </span>
@@ -298,9 +368,13 @@ export function PainelPage() {
               <Gamepad2 className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : (metricas?.jogosMaisUtilizados?.length ?? (USE_MOCK_DATA ? 3 : 0))}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? (
+              <Skeleton className="h-9 w-16 rounded-md" />
+            ) : (
+              metricas?.jogosMaisUtilizados?.length ?? (USE_MOCK_DATA ? 3 : 0)
+            )}
+          </div>
           <span className="text-xs text-muted-foreground">
             Catálogo DDA e telemetria WebSocket
           </span>
@@ -313,9 +387,13 @@ export function PainelPage() {
               <Activity className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : alertas.length}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? (
+              <Skeleton className="h-9 w-16 rounded-md" />
+            ) : (
+              alertas.length
+            )}
+          </div>
           <span className="text-xs text-muted-foreground">
             {alertas.length > 0 ? "Avisos DDA aguardando revisão" : "Nenhum sinal crítico recente"}
           </span>
@@ -442,14 +520,14 @@ export function PainelPage() {
       </section>
 
       {/* Modal de Anotação Clínica da Sessão Ativa */}
-      {sessaoEmAndamento && (
+      {sessaoEmAndamento && !modoLivreSessaoAtiva && (
         <ModalAnotacaoSessaoAtiva
           aberto={modalAnotacaoAtivaAberto}
           onFechar={() => setModalAnotacaoAtivaAberto(false)}
           sessaoId={sessaoEmAndamento.id}
           pacienteId={sessaoEmAndamento.pacienteId}
           pacienteNome={sessaoEmAndamento.pacienteNome}
-          isModoLivre={!sessaoEmAndamento.pacienteId}
+          isModoLivre={false}
         />
       )}
     </div>

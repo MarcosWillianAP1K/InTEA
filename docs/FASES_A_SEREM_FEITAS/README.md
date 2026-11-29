@@ -8,7 +8,7 @@
 
 | Fase | Assunto | Situação | Arquivo |
 |---|---|---|---|
-| 1 | Segurança e correções do InTEA | 🟡 Parcial: o núcleo (WebSocket, sessão, resultado) está pronto; faltam itens menores | [Fase-1.md](Fase-1.md) |
+| 1 | Segurança e correções do InTEA | 🟢 Concluída (remoção de `/hard` adiada para pré-produção) | [Fase-1.md](Fase-1.md) |
 | 2 | Protocolo do jogo (credencial do tablet, envio em lote) | 🟡 Só o simulador está pronto | [Fase-2.md](Fase-2.md) |
 | 3 | Jogo Unity "Toque no Alvo" | 🔴 Não começou (o catálogo e o manifesto já existem) | [Fase-3.md](Fase-3.md) |
 | 4 | Agente de IA com o Gemini real | 🟡 Esqueleto pronto e testado com provedor falso | [Fase-4.md](Fase-4.md) |

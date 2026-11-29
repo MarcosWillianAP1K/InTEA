@@ -250,23 +250,48 @@ export class PacienteController {
    *   "message": "Pacientes listados com sucesso."
    * }
    */
-  static async listar(req: Request, res: Response): Promise<void> {
+  private static async executarListagem(
+    origem: Record<string, unknown>,
+    usuarioLogado: AuthenticatedRequest['user'],
+    res: Response,
+    contextoLog: string,
+  ): Promise<void> {
     try {
-      const verTodosPacientes = req.query.all === 'true' || req.query.todos === 'true';
-      const usuarioLogado = (req as AuthenticatedRequest).user;
+      const verTodosPacientes =
+        origem.all === true ||
+        origem.all === 'true' ||
+        origem.todos === true ||
+        origem.todos === 'true';
 
       const filtros: FiltrosPacienteDTO = {
-        incluirInativos: req.query.incluirInativos === 'true',
-        nome: typeof req.query.nome === 'string' ? req.query.nome : undefined,
-        cpf: typeof req.query.cpf === 'string' ? req.query.cpf : undefined,
-        idadeMin: req.query.idadeMin !== undefined ? Number(req.query.idadeMin) : undefined,
-        idadeMax: req.query.idadeMax !== undefined ? Number(req.query.idadeMax) : undefined,
-        page: req.query.page !== undefined ? Number(req.query.page) : undefined,
-        limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
+        incluirInativos:
+          origem.incluirInativos === true || origem.incluirInativos === 'true',
+        nome: typeof origem.nome === 'string' ? origem.nome : undefined,
+        cpf: typeof origem.cpf === 'string' ? origem.cpf : undefined,
+        idadeMin:
+          origem.idadeMin !== undefined && origem.idadeMin !== ''
+            ? Number(origem.idadeMin)
+            : undefined,
+        idadeMax:
+          origem.idadeMax !== undefined && origem.idadeMax !== ''
+            ? Number(origem.idadeMax)
+            : undefined,
+        page:
+          origem.page !== undefined && origem.page !== ''
+            ? Number(origem.page)
+            : undefined,
+        limit:
+          origem.limit !== undefined && origem.limit !== ''
+            ? Number(origem.limit)
+            : undefined,
         terapeutaId: undefined,
       };
 
-      const resultado = await PacienteService.listar(filtros, usuarioLogado, verTodosPacientes);
+      const resultado = await PacienteService.listar(
+        filtros,
+        usuarioLogado,
+        verTodosPacientes,
+      );
 
       const pacientesSanitizados = (resultado.data || [])
         .map((p) => sanitizarPaciente(p))
@@ -292,12 +317,30 @@ export class PacienteController {
         });
         return;
       }
-      console.error('[PacienteController.listar]', error);
+      console.error(`[${contextoLog}]`, error);
       res.status(500).json({
         error: 'Erro interno ao listar pacientes.',
         detalhes: obterMensagemErro(error),
       });
     }
+  }
+
+  static async listar(req: Request, res: Response): Promise<void> {
+    await PacienteController.executarListagem(
+      (req.query || {}) as Record<string, unknown>,
+      (req as AuthenticatedRequest).user,
+      res,
+      'PacienteController.listar',
+    );
+  }
+
+  static async buscar(req: Request, res: Response): Promise<void> {
+    await PacienteController.executarListagem(
+      ((req.body || {}) as Record<string, unknown>),
+      (req as AuthenticatedRequest).user,
+      res,
+      'PacienteController.buscar',
+    );
   }
 
   /**

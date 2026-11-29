@@ -25,6 +25,9 @@ import type {
   MetricasEngajamentoGeral,
   ResumoJogoPaciente,
   HistoricoJogoDetalhado,
+  MetricaManifestoJogo,
+  SessaoHistoricoItem,
+  SerieMetricaJogo,
 } from "../types/historico.types";
 import {
   listarPacientesMock,
@@ -52,7 +55,6 @@ function serializarFiltros(
 
   const params: Record<string, string> = {};
   if (filtros.nome) params.nome = filtros.nome;
-  if (filtros.cpf) params.cpf = filtros.cpf;
   if (filtros.idadeMin !== undefined) params.idadeMin = String(filtros.idadeMin);
   if (filtros.idadeMax !== undefined) params.idadeMax = String(filtros.idadeMax);
   if (filtros.incluirInativos !== undefined) {
@@ -63,6 +65,20 @@ function serializarFiltros(
   if (filtros.limit !== undefined) params.limit = String(filtros.limit);
 
   return Object.keys(params).length > 0 ? params : undefined;
+}
+
+function montarBodyBuscaCpf(filtros: FiltroPacienteDTO): Record<string, unknown> {
+  const body: Record<string, unknown> = { cpf: filtros.cpf?.trim() };
+  if (filtros.nome) body.nome = filtros.nome;
+  if (filtros.idadeMin !== undefined) body.idadeMin = filtros.idadeMin;
+  if (filtros.idadeMax !== undefined) body.idadeMax = filtros.idadeMax;
+  if (filtros.incluirInativos !== undefined) {
+    body.incluirInativos = filtros.incluirInativos;
+  }
+  if (filtros.all !== undefined) body.all = filtros.all;
+  if (filtros.page !== undefined) body.page = filtros.page;
+  if (filtros.limit !== undefined) body.limit = filtros.limit;
+  return body;
 }
 
 function normalizarDataInicioIso(data?: string): string | undefined {
@@ -266,13 +282,31 @@ export const pacienteService = {
   /**
    * Lists registered patients applying search, age, and pagination filters.
    */
-  listar: async (filtros?: FiltroPacienteDTO): Promise<Paciente[]> => {
+  listar: async (
+    filtros?: FiltroPacienteDTO,
+    options?: { signal?: AbortSignal },
+  ): Promise<Paciente[]> => {
     return await withFallback(
       async () => {
-        const params = serializarFiltros(filtros);
-        const resposta = await http.get<
-          PacientesListaRespostaApi | Paciente[]
-        >(ENDPOINTS.PACIENTE.BASE, { params });
+        let resposta: PacientesListaRespostaApi | Paciente[];
+
+        if (filtros?.cpf && filtros.cpf.trim()) {
+          const body = montarBodyBuscaCpf(filtros);
+          resposta = await http.post<PacientesListaRespostaApi | Paciente[]>(
+            ENDPOINTS.PACIENTE.BUSCAR,
+            body,
+            ...(options?.signal ? [{ signal: options.signal }] : []),
+          );
+        } else {
+          const params = serializarFiltros(filtros);
+          resposta = await http.get<PacientesListaRespostaApi | Paciente[]>(
+            ENDPOINTS.PACIENTE.BASE,
+            {
+              params,
+              ...(options?.signal ? { signal: options.signal } : {}),
+            },
+          );
+        }
 
         if (Array.isArray(resposta)) {
           return resposta;
@@ -294,13 +328,17 @@ export const pacienteService = {
   /**
    * Retrieves full record and patient profile by UUID.
    */
-  buscarPorId: async (id: string): Promise<Paciente | null> => {
+  buscarPorId: async (
+    id: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<Paciente | null> => {
     if (!id || !id.trim()) return null;
 
     return await withFallback(
       async () => {
         const resposta = await http.get<PacienteRespostaApi | Paciente>(
           ENDPOINTS.PACIENTE.BY_ID(id),
+          ...(options?.signal ? [{ signal: options.signal }] : []),
         );
         return extrairPaciente(resposta);
       },
@@ -418,6 +456,7 @@ export const pacienteService = {
    */
   listarTerapeutasVinculados: async (
     pacienteId: string,
+    options?: { signal?: AbortSignal },
   ): Promise<EspecialistaVinculado[]> => {
     if (!pacienteId || !pacienteId.trim()) return [];
 
@@ -433,7 +472,10 @@ export const pacienteService = {
                   | { terapeutas: Array<TerapeutaPaciente | EspecialistaVinculado> };
               }
             | Array<TerapeutaPaciente | EspecialistaVinculado>
-          >(ENDPOINTS.PACIENTE.TERAPEUTAS(pacienteId));
+          >(
+            ENDPOINTS.PACIENTE.TERAPEUTAS(pacienteId),
+            ...(options?.signal ? [{ signal: options.signal }] : []),
+          );
 
           let listaBruta: Array<TerapeutaPaciente | EspecialistaVinculado> = [];
           if (Array.isArray(resposta)) {
@@ -534,19 +576,53 @@ export const pacienteService = {
         if (params && params.jogoId) {
           delete params.jogoId;
         }
-        const resposta = await http.get<HistoricoRespostaApi | RespostaHistoricoPaciente>(
-          ENDPOINTS.PACIENTE.HISTORICO(pacienteId),
-          { params },
-        );
+        const resposta = await http.get<
+          | HistoricoRespostaApi
+          | RespostaHistoricoPaciente
+          | {
+              data?: {
+                engajamento?: MetricasEngajamentoGeral;
+                jogos?: ResumoJogoPaciente[];
+                meta?: unknown;
+              };
+              engajamento?: MetricasEngajamentoGeral;
+              jogos?: ResumoJogoPaciente[];
+            }
+        >(ENDPOINTS.PACIENTE.HISTORICO(pacienteId), { params });
 
         if (resposta && "data" in resposta && resposta.data) {
-          const d = resposta.data;
+          const d = resposta.data as
+            | RespostaHistoricoPaciente
+            | {
+                engajamento?: MetricasEngajamentoGeral;
+                jogos?: ResumoJogoPaciente[];
+              };
           if ("engajamento_geral" in d) {
             return d as RespostaHistoricoPaciente;
           }
+          if ("engajamento" in d && d.engajamento) {
+            return {
+              paciente_id: pacienteId,
+              engajamento_geral: d.engajamento,
+              historico_por_jogo: {
+                tipo: "catalogo",
+                jogos: d.jogos || [],
+              },
+            };
+          }
         }
-        if (resposta && "engajamento_geral" in (resposta as RespostaHistoricoPaciente)) {
+        if (resposta && "engajamento_geral" in resposta) {
           return resposta as RespostaHistoricoPaciente;
+        }
+        if (resposta && "engajamento" in resposta && resposta.engajamento) {
+          return {
+            paciente_id: pacienteId,
+            engajamento_geral: resposta.engajamento,
+            historico_por_jogo: {
+              tipo: "catalogo",
+              jogos: resposta.jogos || [],
+            },
+          };
         }
 
         throw new Error("Payload de historico longitudinal retornado em formato incompativel.");
@@ -566,6 +642,7 @@ export const pacienteService = {
   buscarHistoricoGeral: async (
     pacienteId: string,
     filtros?: FiltrosHistorico,
+    options?: { signal?: AbortSignal },
   ): Promise<{
     engajamento: MetricasEngajamentoGeral;
     jogos: ResumoJogoPaciente[];
@@ -583,7 +660,10 @@ export const pacienteService = {
           meta?: unknown;
         }>(
           ENDPOINTS.PACIENTE.HISTORICO(pacienteId),
-          { params },
+          {
+            params,
+            ...(options?.signal ? { signal: options.signal } : {}),
+          },
         );
 
         if (resposta && "data" in resposta && resposta.data) {
@@ -615,6 +695,7 @@ export const pacienteService = {
     pacienteId: string,
     jogoId: string,
     filtros?: FiltrosHistorico,
+    options?: { signal?: AbortSignal },
   ): Promise<HistoricoJogoDetalhado> => {
     return await withFallback(
       async () => {
@@ -624,17 +705,35 @@ export const pacienteService = {
         }
         const resposta = await http.get<HistoricoJogoRespostaApi | HistoricoJogoDetalhado>(
           ENDPOINTS.PACIENTE.HISTORICO_JOGO(pacienteId, jogoId),
-          { params },
+          {
+            params,
+            ...(options?.signal ? { signal: options.signal } : {}),
+          },
         );
 
-        if (resposta && "data" in resposta && resposta.data) {
-          const d = resposta.data as unknown as Record<string, unknown>;
+        if (resposta && "data" in resposta && resposta.data && typeof resposta.data === "object") {
+          const d = resposta.data;
           if ("series_temporais" in d && "sessoes" in d) {
+            const jogoRaw = d.jogo as
+              | (HistoricoJogoDetalhado["jogo"] & {
+                  metricas_suportadas?: MetricaManifestoJogo[];
+                })
+              | undefined;
+            const metricasDeclaradas: MetricaManifestoJogo[] =
+              "metricas_declaradas" in d && Array.isArray(d.metricas_declaradas)
+                ? d.metricas_declaradas
+                : [];
             return {
               tipo: "detalhado",
-              jogo: d.jogo as HistoricoJogoDetalhado["jogo"],
-              sessoes: (d.sessoes || []) as HistoricoJogoDetalhado["sessoes"],
-              series_temporais: (d.series_temporais || []) as HistoricoJogoDetalhado["series_temporais"],
+              jogo: {
+                id: jogoRaw?.id ?? jogoId,
+                nome: jogoRaw?.nome ?? "Jogo Terapêutico",
+                versao: jogoRaw?.versao ?? "1.0.0",
+                metricas_suportadas:
+                  jogoRaw?.metricas_suportadas ?? metricasDeclaradas,
+              },
+              sessoes: (d.sessoes || []) as SessaoHistoricoItem[],
+              series_temporais: (d.series_temporais || []) as SerieMetricaJogo[],
             };
           }
         }

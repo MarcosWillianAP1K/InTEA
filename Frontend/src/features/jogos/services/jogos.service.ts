@@ -55,39 +55,31 @@ function serializarFiltros(
 /**
  * Normalizes PostgreSQL fields into canonical game object format.
  */
-function normalizarJogoSeNecessario(jogo: Jogo): Jogo {
+interface RawJogoPayload extends Partial<Jogo> {
+  id: string;
+  publico_alvo?: string;
+  status_ativo?: boolean;
+  metricas_suportadas?: Array<{
+    id_metrica: string;
+    tipo_metrica?: string;
+    tipo?: string;
+    nome?: string;
+    descricao?: string;
+    unidade?: string;
+    valores?: string[];
+  }>;
+  manifesto_json?: Jogo["manifesto_json"];
+}
+
+function normalizarJogoSeNecessario(jogo: RawJogoPayload): Jogo {
   if (!jogo) return jogo;
 
   // Se já possui os campos canônicos preenchidos (formato mock/frontend), preserva o objeto original intacto
   if (jogo.titulo && jogo.descricaoClinica && jogo.manifesto) {
-    return jogo;
+    return jogo as Jogo;
   }
 
-  const raw = jogo as unknown as {
-    id: string;
-    nome?: string;
-    titulo?: string;
-    descricao?: string;
-    descricaoClinica?: string;
-    publico_alvo?: string;
-    objetivo_clinico?: string | null;
-    objetivoTerapeutico?: string;
-    manifesto_json?: {
-      id_jogo?: string;
-      nome?: string;
-      versao?: string;
-      objetivo_clinico?: string;
-      metricas_suportadas?: Array<{ id_metrica: string; tipo_metrica: string; unidade?: string; valores?: string[] }>;
-    };
-    manifesto?: ManifestoJogo;
-    metricas_suportadas?: Array<{ id_metrica: string; tipo_metrica: string; descricao?: string; nome?: string }>;
-    versao?: string;
-    status_jogo?: string;
-    status_ativo?: boolean;
-    bannerUrl?: string;
-    created_at?: string;
-    updated_at?: string;
-  };
+  const raw = jogo;
 
   const titulo = raw.titulo || raw.nome || "Jogo Terapêutico";
   const versao = raw.versao || "1.0.0";
@@ -141,13 +133,19 @@ export const jogosService = {
   /**
    * Lists all available therapeutic games applying search and objective filters.
    */
-  listar: async (filtros?: JogoFiltroDTO | FiltrosJogos): Promise<Jogo[]> => {
+  listar: async (
+    filtros?: JogoFiltroDTO | FiltrosJogos,
+    options?: { signal?: AbortSignal },
+  ): Promise<Jogo[]> => {
     return await withFallback(
       async () => {
         const params = serializarFiltros(filtros);
         const resposta = await http.get<
           JogosListaRespostaApi | Jogo[]
-        >(ENDPOINTS.JOGOS.BASE, { params });
+        >(ENDPOINTS.JOGOS.BASE, {
+          params,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        });
 
         let lista: Jogo[] = [];
         if (Array.isArray(resposta)) {
@@ -199,8 +197,11 @@ export const jogosService = {
           ENDPOINTS.JOGOS.BY_ID(id),
         );
         if ("data" in resposta && resposta.data) {
-          const rawData = resposta.data as unknown as { jogo?: Jogo } & Jogo;
-          const jogo = rawData.jogo || rawData;
+          const payloadData = resposta.data;
+          const jogo =
+            "jogo" in payloadData && payloadData.jogo
+              ? payloadData.jogo
+              : (payloadData as Jogo);
           return normalizarJogoSeNecessario(jogo);
         }
         return resposta ? normalizarJogoSeNecessario(resposta as Jogo) : null;
@@ -218,14 +219,31 @@ export const jogosService = {
     return await withFallback(
       async () => {
         const resposta = await http.get<
-          ManifestoRespostaApi | ManifestoJogo
-        >(ENDPOINTS.JOGOS.MANIFESTO(id));
+          JogoRespostaApi | ManifestoRespostaApi | ManifestoJogo | Jogo
+        >(ENDPOINTS.JOGOS.BY_ID(id));
 
-        if ("data" in resposta && resposta.data) {
-          const rawData = resposta.data as unknown as { manifesto?: ManifestoJogo } & ManifestoJogo;
-          return rawData.manifesto || rawData;
+        if (resposta && "data" in resposta && resposta.data) {
+          const d = resposta.data;
+          if ("jogo" in d && d.jogo) {
+            return normalizarJogoSeNecessario(d.jogo).manifesto ?? null;
+          }
+          if ("manifesto" in d && d.manifesto) {
+            return normalizarJogoSeNecessario(d as Jogo).manifesto ?? d.manifesto;
+          }
+          if ("manifesto_json" in d && d.manifesto_json) {
+            return normalizarJogoSeNecessario(d as Jogo).manifesto ?? null;
+          }
+          if ("metricasSuportadas" in d || "metricas_suportadas" in d) {
+            return d as ManifestoJogo;
+          }
+          return normalizarJogoSeNecessario(d as Jogo).manifesto ?? null;
         }
-        return (resposta as ManifestoJogo) ?? null;
+        if (resposta && ("metricasSuportadas" in resposta || "metricas_suportadas" in resposta)) {
+          return resposta as ManifestoJogo;
+        }
+        return resposta
+          ? normalizarJogoSeNecessario(resposta as Jogo).manifesto ?? null
+          : null;
       },
       () => obterManifestoJogoMock(id),
     );

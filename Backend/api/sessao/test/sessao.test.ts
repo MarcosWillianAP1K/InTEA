@@ -37,6 +37,14 @@ describe('Feature Sessão - Estrutura e Serviços Base', () => {
     expect(sessaoRoutes).toBeDefined();
   });
 
+  it('deve registrar a rota GET /contexto-sugerido/:pacienteId exatamente uma vez', () => {
+    const rotasContexto = sessaoRoutes.stack.filter(
+      (layer: { route?: { path?: string; methods?: Record<string, boolean> } }) =>
+        layer.route?.path === '/contexto-sugerido/:pacienteId' && layer.route?.methods?.get
+    );
+    expect(rotasContexto).toHaveLength(1);
+  });
+
   it('deve gerar código de pareamento no formato alfanumérico XXXX-XXXX', () => {
     const token = SessaoTokenService.gerarCodigoPareamento();
     expect(token).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
@@ -701,6 +709,37 @@ describe('SessaoController.buscarPorToken', () => {
     SessaoModel.buscarPorToken = originalBuscar;
 
     expect(getStatus()).toBe(404);
+  });
+});
+
+// =============================================================================
+// consultarStatus — GET /api/sessao/:token/status (sem vazar UUID da sessão)
+// =============================================================================
+describe('SessaoController.consultarStatus', () => {
+  it('não deve expor o UUID interno (id) da sessão na resposta de status sem autenticação', async () => {
+    const { SessaoController } = await import('../controllers/sessao.controller.js');
+    const originalBuscar = SessaoModel.buscarPorToken;
+
+    // @ts-expect-error — mock temporário para teste unitário
+    SessaoModel.buscarPorToken = async (token: string) => ({
+      id: '11111111-1111-4111-a111-111111111111',
+      session_token: token,
+      status_sessao: 'aguardando_pareamento',
+      modo_sessao: 'sessao_clinica',
+      data_hora_inicio: '2026-10-15T17:45:00.000Z',
+      expira_em: new Date(Date.now() + 600_000).toISOString(),
+      dispositivo_info: null,
+    });
+
+    const { mockReq, mockRes, getStatus, getJson } = criarMocks({}, { token: '4M5S-8U7B' });
+    await SessaoController.consultarStatus(mockReq, mockRes);
+
+    SessaoModel.buscarPorToken = originalBuscar;
+
+    expect(getStatus()).toBe(200);
+    const json = getJson() as { data: { sessao: Record<string, unknown> } };
+    expect(json.data.sessao.session_token).toBe('4M5S-8U7B');
+    expect(json.data.sessao).not.toHaveProperty('id');
   });
 });
 

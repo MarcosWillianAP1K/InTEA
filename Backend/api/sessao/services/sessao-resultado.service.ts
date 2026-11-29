@@ -18,6 +18,41 @@ import {
 import { ManifestoJogo } from '../../jogos/models/jogo.model.js';
 import { validarUUID } from '../../../core/utils/validators.js';
 
+function normalizarNivelEstresseNumerico(valor: unknown): number {
+  if (typeof valor === 'number' && Number.isFinite(valor)) {
+    return valor;
+  }
+  if (typeof valor === 'string') {
+    const normalizado = valor.trim().toLowerCase();
+    if (normalizado === 'baixo') return 1;
+    if (normalizado === 'medio' || normalizado === 'médio') return 3;
+    if (normalizado === 'alto') return 5;
+    if (normalizado !== '') {
+      const convertido = Number(normalizado);
+      if (Number.isFinite(convertido)) {
+        return convertido;
+      }
+    }
+  }
+  return 1;
+}
+
+function extrairGatilhosDda(
+  contextoDda: Record<string, unknown> | null | undefined,
+  gatilhosClinicos: unknown
+): string[] {
+  if (Array.isArray(contextoDda?.gatilhos_sensoriais_evitar)) {
+    return contextoDda.gatilhos_sensoriais_evitar as string[];
+  }
+  if (Array.isArray(contextoDda?.gatilhos_a_evitar)) {
+    return contextoDda.gatilhos_a_evitar as string[];
+  }
+  if (Array.isArray(gatilhosClinicos)) {
+    return gatilhosClinicos as string[];
+  }
+  return [];
+}
+
 // ==============================================================================
 // TIPAGENS ESTRITAS (Zero 'any')
 // ==============================================================================
@@ -600,12 +635,11 @@ export class SessaoResultadoService {
       // Extração de Diagnóstico e Gatilhos (e 3FN)
       const diagnosticoBase =
         dadosClinicosRes?.diagnostico_base || 'Não informado';
-      const gatilhosDda: string[] = Array.isArray(sessao.contexto_dda_json?.gatilhos_a_evitar)
-        ? (sessao.contexto_dda_json.gatilhos_a_evitar as string[])
-        : Array.isArray(dadosClinicosRes?.gatilhos_sensoriais)
-          ? (dadosClinicosRes.gatilhos_sensoriais as string[])
-          : [];
-      const nivelEstresse = Number(
+      const gatilhosDda = extrairGatilhosDda(
+        sessao.contexto_dda_json,
+        dadosClinicosRes?.gatilhos_sensoriais
+      );
+      const nivelEstresse = normalizarNivelEstresseNumerico(
         sessao.contexto_dda_json?.nivel_estresse_inicial ?? sessao.contexto_dda_json?.estresse_inicial ?? 1
       );
 

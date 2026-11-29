@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   User,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { USE_MOCK_DATA, type HttpError } from "@/core/api/http-client";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { authService } from "@/features/autenticacao/services/auth.service";
 import { terapeutaService } from "@/features/terapeuta/services/terapeuta.service";
@@ -109,6 +110,7 @@ export function SettingsPage() {
 
   // Estados dos Cards com dados reais da clínica / terapeuta
   const [carregandoMetricas, setCarregandoMetricas] = useState(true);
+  const [erroMetricas, setErroMetricas] = useState<string | null>(null);
   const [totalPacientes, setTotalPacientes] = useState<number>(0);
   const [totalSessoesMes, setTotalSessoesMes] = useState<number>(0);
   const [totalJogosAtivos, setTotalJogosAtivos] = useState<number>(0);
@@ -148,11 +150,11 @@ export function SettingsPage() {
       return;
     }
 
-    let ativo = true;
+    const controller = new AbortController();
     void terapeutaService
-      .buscarPorId(user.id)
+      .buscarPorId(user.id, { signal: controller.signal })
       .then((perfilAtualizado) => {
-        if (!ativo || !perfilAtualizado) return;
+        if (controller.signal.aborted || !perfilAtualizado) return;
         setUser({
           ...user,
           nome: perfilAtualizado.nome ?? user.nome,
@@ -165,70 +167,92 @@ export function SettingsPage() {
         });
       })
       .catch(() => {
-        // Mantém estado atual se o servidor ainda estiver aquecendo
+        // Mantém estado atual se o servidor ainda estiver aquecendo ou cancelado
       });
 
     return () => {
-      ativo = false;
+      controller.abort();
     };
   }, [user?.id]);
 
   // Carrega métricas reais do banco de dados (Pacientes, Sessões, Jogos)
-  useEffect(() => {
-    let ativo = true;
+  const carregarMetricasReais = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setCarregandoMetricas(true);
+      setErroMetricas(null);
+      const reqOpts = signal ? { signal } : undefined;
+      const [pacientesRes, sessoesRes, jogosRes] = await Promise.allSettled([
+        pacienteService.listar(undefined, reqOpts),
+        sessaoService.listar(undefined, reqOpts),
+        jogosService.listar(undefined, reqOpts),
+      ]);
 
-    async function carregarMetricasReais() {
-      try {
-        setCarregandoMetricas(true);
-        const [pacientesRes, sessoesRes, jogosRes] = await Promise.allSettled([
-          pacienteService.listar(),
-          sessaoService.listar(),
-          jogosService.listar(),
-        ]);
+      if (signal?.aborted) return;
 
-        if (!ativo) return;
+      const todasRejeitadas =
+        pacientesRes.status === "rejected" &&
+        sessoesRes.status === "rejected" &&
+        jogosRes.status === "rejected";
 
-        // 1. Pacientes sob seus cuidados
-        if (pacientesRes.status === "fulfilled") {
-          setTotalPacientes(pacientesRes.value?.length || 0);
-        }
+      if (todasRejeitadas) {
+        setErroMetricas("Não foi possível carregar os indicadores do terapeuta.");
+        return;
+      }
 
-        // 2. Sessões realizadas este mês
-        if (sessoesRes.status === "fulfilled") {
-          const sessoes = sessoesRes.value?.data || [];
-          const agora = new Date();
-          const mesAtual = agora.getMonth();
-          const anoAtual = agora.getFullYear();
+      // 1. Pacientes sob seus cuidados
+      if (pacientesRes.status === "fulfilled") {
+        setTotalPacientes(pacientesRes.value?.length || 0);
+      }
 
-          const realizadasMes = sessoes.filter((s) => {
-            const dataStr = s.data_hora_inicio || s.created_at;
-            if (!dataStr) return false;
-            const d = new Date(dataStr);
-            return d.getFullYear() === anoAtual && d.getMonth() === mesAtual;
-          }).length;
+      // 2. Sessões realizadas este mês
+      if (sessoesRes.status === "fulfilled") {
+        const sessoes = sessoesRes.value?.data || [];
+        const agora = new Date();
+        const mesAtual = agora.getMonth();
+        const anoAtual = agora.getFullYear();
 
-          setTotalSessoesMes(realizadasMes);
-        }
+        const realizadasMes = sessoes.filter((s) => {
+          const dataStr = s.data_hora_inicio || s.created_at;
+          if (!dataStr) return false;
+          const d = new Date(dataStr);
+          return d.getFullYear() === anoAtual && d.getMonth() === mesAtual;
+        }).length;
 
-        // 3. Jogos terapêuticos ativos no sistema
-        if (jogosRes.status === "fulfilled") {
-          const jogos = jogosRes.value || [];
-          const ativos = jogos.filter((j) => j.status_jogo !== "desativado").length;
-          setTotalJogosAtivos(ativos);
-        }
-      } catch {
-        // Fallback gracioso mantendo zeros
-      } finally {
-        if (ativo) setCarregandoMetricas(false);
+        setTotalSessoesMes(realizadasMes);
+      }
+
+      // 3. Jogos terapêuticos ativos no sistema
+      if (jogosRes.status === "fulfilled") {
+        const jogos = jogosRes.value || [];
+        const ativos = jogos.filter((j) => j.status_jogo !== "desativado").length;
+        setTotalJogosAtivos(ativos);
+      }
+    } catch (err: unknown) {
+      if (
+        signal?.aborted ||
+        (err &&
+          typeof err === "object" &&
+          "isCancelledError" in err &&
+          (err as { isCancelledError?: boolean }).isCancelledError)
+      ) {
+        return;
+      }
+      setErroMetricas("Não foi possível carregar os indicadores do terapeuta.");
+    } finally {
+      if (!signal?.aborted) {
+        setCarregandoMetricas(false);
       }
     }
+  }, []);
 
-    carregarMetricasReais();
+  useEffect(() => {
+    const controller = new AbortController();
+    void carregarMetricasReais(controller.signal);
 
     return () => {
-      ativo = false;
+      controller.abort();
     };
-  }, []);
+  }, [carregarMetricasReais]);
 
   const persistirDadosPessoais = async () => {
     if (salvando) return;
@@ -405,19 +429,37 @@ export function SettingsPage() {
       </div>
 
       {/* 2. Stat Cards Row (3 Cards Consumindo Banco de Dados Real) */}
+      {erroMetricas && !carregandoMetricas && (
+        <div
+          data-testid="settings-metricas-error"
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 flex items-center justify-between gap-4"
+        >
+          <span className="text-xs font-medium text-destructive">{erroMetricas}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void carregarMetricasReais()}
+            className="min-h-11 px-3 text-xs font-semibold cursor-pointer"
+          >
+            Tentar novamente
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-2xl border border-border bg-card shadow-xs flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10 text-[#00288E] dark:text-blue-400">
             <Users className="h-6 w-6" />
           </div>
           <div>
-            <span className="text-2xl font-bold text-foreground">
+            <div className="text-2xl font-bold text-foreground">
               {carregandoMetricas ? (
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground inline-block" />
+                <Skeleton className="h-7 w-12 rounded-md" />
               ) : (
                 totalPacientes
               )}
-            </span>
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               Pacientes sob seus cuidados
             </p>
@@ -429,13 +471,13 @@ export function SettingsPage() {
             <Calendar className="h-6 w-6" />
           </div>
           <div>
-            <span className="text-2xl font-bold text-foreground">
+            <div className="text-2xl font-bold text-foreground">
               {carregandoMetricas ? (
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground inline-block" />
+                <Skeleton className="h-7 w-12 rounded-md" />
               ) : (
                 totalSessoesMes
               )}
-            </span>
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               Sessões realizadas este mês
             </p>
@@ -447,13 +489,13 @@ export function SettingsPage() {
             <Gamepad2 className="h-6 w-6" />
           </div>
           <div>
-            <span className="text-2xl font-bold text-foreground">
+            <div className="text-2xl font-bold text-foreground">
               {carregandoMetricas ? (
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground inline-block" />
+                <Skeleton className="h-7 w-12 rounded-md" />
               ) : (
                 totalJogosAtivos
               )}
-            </span>
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               Jogos terapêuticos ativos
             </p>

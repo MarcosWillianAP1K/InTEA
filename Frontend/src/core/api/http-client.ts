@@ -4,6 +4,7 @@ import {
   type HttpError,
 } from "@/shared/utils/request";
 import { ENDPOINTS } from "./endpoints";
+import { tokenStorage } from "@/core/auth/token-storage";
 
 export const API_BASE_URL: string =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ||
@@ -31,7 +32,7 @@ async function executarRenovacaoToken(): Promise<void> {
     throw new Error("Ambiente sem acesso ao storage de autenticação.");
   }
 
-  const refreshToken = localStorage.getItem("refresh_token");
+  const refreshToken = tokenStorage.getRefreshToken();
   if (!refreshToken) {
     throw new Error("Refresh token ausente no storage.");
   }
@@ -65,20 +66,18 @@ async function executarRenovacaoToken(): Promise<void> {
     throw new Error("Novo access_token não retornado pelo servidor.");
   }
 
-  localStorage.setItem("access_token", newAccessToken);
-  if (newRefreshToken) {
-    localStorage.setItem("refresh_token", newRefreshToken);
-  }
+  const tokensAtualizados = {
+    access_token: newAccessToken,
+    refresh_token: newRefreshToken ?? refreshToken ?? null,
+    token_type: payload.data?.token?.token_type || "Bearer",
+    expires_in: payload.data?.token?.expires_in || 3600,
+  };
+  tokenStorage.setTokens(tokensAtualizados);
 
   // Sincroniza a store em memória (caso esteja carregada no navegador)
   try {
     const { useAuthStore } = await import("@/features/autenticacao/store/authStore");
-    useAuthStore.getState().setTokens({
-      access_token: newAccessToken,
-      refresh_token: newRefreshToken ?? null,
-      token_type: "Bearer",
-      expires_in: payload.data?.token?.expires_in || 3600,
-    });
+    useAuthStore.getState().setTokens(tokensAtualizados);
   } catch {
     // Ignora em ambientes headless ou testes sem store inicializada
   }
@@ -100,12 +99,8 @@ export function renovarAccessToken(): Promise<void> {
 }
 
 export function tratarFalhaAutenticacao(): void {
+  tokenStorage.clear();
   if (typeof window !== "undefined") {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
-    localStorage.removeItem("token");
-    localStorage.removeItem("intea:auth-store");
-
     try {
       const chavesRemover: string[] = [];
       for (let i = 0; i < sessionStorage.length; i++) {
@@ -151,14 +146,7 @@ export const http: HttpClient = createHttpClient({
   baseURL: API_BASE_URL,
   requestTimeoutMs: REQUEST_TIMEOUT_MS,
   auth: {
-    getAccessToken: () => {
-      if (typeof window === "undefined") return undefined;
-      return (
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("token") ||
-        undefined
-      );
-    },
+    getAccessToken: () => tokenStorage.getAccessToken(),
     refreshAccessToken: renovarAccessToken,
     onAuthFailure: tratarFalhaAutenticacao,
   },
@@ -180,6 +168,14 @@ export const USE_MOCK_DATA: boolean =
  * @param onError - Optional callback for error logging or notification.
  * @returns Resolved response promise.
  */
+function temMockEspiao(fn: unknown): boolean {
+  return (
+    (typeof fn === "function" || (typeof fn === "object" && fn !== null)) &&
+    "mock" in fn &&
+    Boolean((fn as { mock?: unknown }).mock)
+  );
+}
+
 export async function withFallback<T>(
   requestFn: () => Promise<T>,
   fallback: T | (() => T | Promise<T>),
@@ -198,17 +194,25 @@ export async function withFallback<T>(
   // a menos que o teste tenha criado um spy no cliente HTTP ou na própria função de requisição
   if (isTestMode) {
     const isSpied =
-      Boolean((requestFn as unknown as { mock?: unknown })?.mock) ||
-      Boolean((http.get as unknown as { mock?: unknown })?.mock) ||
-      Boolean((http.post as unknown as { mock?: unknown })?.mock) ||
-      Boolean((http.put as unknown as { mock?: unknown })?.mock) ||
-      Boolean((http.patch as unknown as { mock?: unknown })?.mock) ||
-      Boolean((http.delete as unknown as { mock?: unknown })?.mock);
+      temMockEspiao(requestFn) ||
+      temMockEspiao(http.get) ||
+      temMockEspiao(http.post) ||
+      temMockEspiao(http.put) ||
+      temMockEspiao(http.patch) ||
+      temMockEspiao(http.delete);
 
     if (isSpied) {
       try {
         return await requestFn();
       } catch (error) {
+        if (
+          error &&
+          typeof error === "object" &&
+          "isCancelledError" in error &&
+          (error as { isCancelledError?: boolean }).isCancelledError
+        ) {
+          throw error;
+        }
         if (onError) onError(error);
         if (!onError) {
           console.warn(

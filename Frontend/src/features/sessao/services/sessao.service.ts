@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { http, withFallback, ENDPOINTS } from "@/core/api";
+import { tokenStorage } from "@/core/auth/token-storage";
 import {
   USE_MOCK_DATA,
   renovarAccessToken,
@@ -58,13 +59,7 @@ function obterAuthHeaders(): Record<string, string> {
     "Content-Type": "application/json",
   };
 
-  const token =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem("access_token") ||
-        window.localStorage.getItem("token") ||
-        window.sessionStorage.getItem("access_token") ||
-        window.sessionStorage.getItem("token")
-      : null;
+  const token = tokenStorage.getAccessToken();
 
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
@@ -92,6 +87,34 @@ async function fetchAutenticado(
     return resposta;
   }
   return fetch(url, { ...init, headers: obterAuthHeaders() });
+}
+
+function ehSessaoObjeto(valor: unknown): valor is Sessao {
+  return (
+    typeof valor === "object" &&
+    valor !== null &&
+    "id" in valor &&
+    typeof valor.id === "string"
+  );
+}
+
+function extrairSessaoResposta(
+  resposta:
+    | { data?: { sessao?: Sessao } | Sessao }
+    | Sessao
+    | null
+    | undefined,
+): Sessao | null {
+  const bruto: unknown = resposta;
+  if (!bruto || typeof bruto !== "object") return null;
+  if ("data" in bruto && bruto.data && typeof bruto.data === "object") {
+    const dataObj = bruto.data;
+    if ("sessao" in dataObj && ehSessaoObjeto(dataObj.sessao)) {
+      return dataObj.sessao;
+    }
+    return ehSessaoObjeto(dataObj) ? dataObj : null;
+  }
+  return ehSessaoObjeto(bruto) ? bruto : null;
 }
 
 /**
@@ -373,19 +396,16 @@ export const sessaoService = {
           dados = resposta as Sessao;
         }
 
-        const dadosRaw = dados as unknown as {
-          id?: string;
-          session_id?: string;
-          session_token?: string;
-          expira_em?: string;
-        };
-        const idNormalizado = dadosRaw.id || dadosRaw.session_id;
+        const idNormalizado =
+          dados.id ||
+          (typeof dados.session_id === "string" ? dados.session_id : undefined);
         const tokenNormalizado =
-          dadosRaw.session_token ||
+          dados.session_token ||
           tokenPareamento?.token ||
           tokenPareamento?.codigo;
         const expiraEmNormalizado =
-          dadosRaw.expira_em || tokenPareamento?.expira_em;
+          (typeof dados.expira_em === "string" ? dados.expira_em : undefined) ||
+          tokenPareamento?.expira_em;
 
         dados = {
           ...dados,
@@ -411,11 +431,7 @@ export const sessaoService = {
         const resposta = await http.get<{ data: { sessao?: Sessao } | Sessao } | Sessao>(
           ENDPOINTS.SESSAO.BY_ID(id),
         );
-        if ("data" in resposta && resposta.data) {
-          const dataObj = resposta.data as unknown as { sessao?: Sessao } & Sessao;
-          return dataObj.sessao || dataObj;
-        }
-        return (resposta as Sessao) ?? null;
+        return extrairSessaoResposta(resposta);
       },
       () => buscarSessaoMockPorId(id),
     );
@@ -432,11 +448,7 @@ export const sessaoService = {
         const resposta = await http.get<{ data: { sessao?: Sessao } | Sessao } | Sessao>(
           ENDPOINTS.SESSAO.BY_TOKEN(token),
         );
-        if ("data" in resposta && resposta.data) {
-          const dataObj = resposta.data as unknown as { sessao?: Sessao } & Sessao;
-          return dataObj.sessao || dataObj;
-        }
-        return (resposta as Sessao) ?? null;
+        return extrairSessaoResposta(resposta);
       },
       () => buscarSessaoMockPorToken(token),
     );
@@ -462,12 +474,15 @@ export const sessaoService = {
           contexto_sugerido?: ContextoSugeridoDTO;
         }
 
-        const resposta = await http.get<{
-          data: RawSugestaoEnvelope | ContextoSugeridoDTO;
-        }>(ENDPOINTS.SESSAO.CONTEXTO_SUGERIDO(pacienteId));
+        const resposta = await http.get<
+          | {
+              data: RawSugestaoEnvelope | ContextoSugeridoDTO;
+            }
+          | ContextoSugeridoDTO
+        >(ENDPOINTS.SESSAO.CONTEXTO_SUGERIDO(pacienteId));
 
         if ("data" in resposta && resposta.data) {
-          const raw = resposta.data as RawSugestaoEnvelope;
+          const raw = resposta.data as RawSugestaoEnvelope & Partial<ContextoSugeridoDTO>;
           if (raw.contexto_sugerido) {
             return raw.contexto_sugerido;
           }
@@ -489,9 +504,9 @@ export const sessaoService = {
               objetivo_terapeutico: sc.objetivo_clinico_sugerido || "foco_atencional",
             };
           }
-          return resposta.data as unknown as ContextoSugeridoDTO;
+          return raw as ContextoSugeridoDTO;
         }
-        return (resposta as unknown as ContextoSugeridoDTO) ?? null;
+        return "origem" in resposta ? (resposta as ContextoSugeridoDTO) : null;
       },
       () => ({
         origem: "anamnese" as const,
@@ -573,11 +588,7 @@ export const sessaoService = {
           ENDPOINTS.SESSAO.STATUS(id),
           { status },
         );
-        if ("data" in resposta && resposta.data) {
-          const dataObj = resposta.data as unknown as { sessao?: Sessao } & Sessao;
-          return dataObj.sessao || dataObj;
-        }
-        return (resposta as Sessao) ?? null;
+        return extrairSessaoResposta(resposta);
       },
       () => atualizarStatusSessaoMock(id, status),
     );
@@ -903,7 +914,10 @@ export const sessaoService = {
   /**
    * Lists sessions supporting status, date, patient, game, and pagination filters.
    */
-  listar: async (filtros?: FiltroSessaoDTO): Promise<RespostaListagemSessao<Sessao>> => {
+  listar: async (
+    filtros?: FiltroSessaoDTO,
+    options?: { signal?: AbortSignal },
+  ): Promise<RespostaListagemSessao<Sessao>> => {
     return await withFallback(
       async () => {
         const params: Record<string, string> = {};
@@ -931,7 +945,10 @@ export const sessaoService = {
 
         const resposta = await http.get<RawListarResponse>(
           ENDPOINTS.SESSAO.BASE,
-          { params },
+          {
+            params,
+            ...(options?.signal ? { signal: options.signal } : {}),
+          },
         );
 
         const rawData = resposta.data;

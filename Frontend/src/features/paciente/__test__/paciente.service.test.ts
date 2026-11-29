@@ -49,6 +49,62 @@ describe("Dominio Paciente — pacienteService", () => {
       expect(resultado).toEqual([MOCK_PACIENTE_PEDRO]);
     });
 
+    it("deve usar POST /paciente/buscar ao filtrar por CPF para evitar vazamento na query string", async () => {
+      const postSpy = vi
+        .spyOn(http, "post")
+        .mockResolvedValue({ data: { pacientes: [MOCK_PACIENTE_PEDRO] } });
+      const getSpy = vi.spyOn(http, "get");
+
+      const resultado = await pacienteService.listar({
+        cpf: "12345678901",
+        nome: "Pedro",
+      });
+
+      expect(getSpy).not.toHaveBeenCalled();
+      expect(postSpy).toHaveBeenCalledWith(ENDPOINTS.PACIENTE.BUSCAR, {
+        cpf: "12345678901",
+        nome: "Pedro",
+      });
+      expect(resultado).toEqual([MOCK_PACIENTE_PEDRO]);
+    });
+
+    it("deve normalizar payload { data: { engajamento, jogos, meta } } em buscarHistorico", async () => {
+      const engajamentoPayload = {
+        total_sessoes: 5,
+        total_iniciadas: 6,
+        sessoes_finalizadas: 5,
+        sessoes_interrompidas: 1,
+        taxa_conclusao_porcentagem: 83.3,
+        tempo_total_segundos: 3000,
+        tempo_medio_segundos: 600,
+      };
+      const jogosPayload = [
+        {
+          jogo_id: "j-1",
+          nome: "Aventura das Cores",
+          versao: "1.0.0",
+          total_sessoes: 5,
+          ultima_sessao: "2026-11-28T10:00:00.000Z",
+        },
+      ];
+
+      vi.spyOn(http, "get").mockResolvedValueOnce({
+        data: {
+          engajamento: engajamentoPayload,
+          jogos: jogosPayload,
+          meta: { paciente_id: MOCK_PACIENTE_PEDRO.id },
+        },
+      });
+
+      const res = await pacienteService.buscarHistorico(MOCK_PACIENTE_PEDRO.id);
+      expect(res.paciente_id).toBe(MOCK_PACIENTE_PEDRO.id);
+      expect(res.engajamento_geral).toEqual(engajamentoPayload);
+      expect(res.historico_por_jogo).toEqual({
+        tipo: "catalogo",
+        jogos: jogosPayload,
+      });
+    });
+
     it("deve chamar ENDPOINTS.PACIENTE.BY_ID e retornar paciente encontrado", async () => {
       const getSpy = vi
         .spyOn(http, "get")

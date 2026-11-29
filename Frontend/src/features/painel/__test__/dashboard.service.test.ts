@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { dashboardService } from "../services/dashboard.service";
+import {
+  dashboardService,
+  mapearSessaoRecenteResumo,
+} from "../services/dashboard.service";
 import {
   MOCK_DASHBOARD_METRICAS,
   MOCK_SESSOES_RECENTES,
@@ -167,6 +170,24 @@ describe("Domínio Dashboard — dashboardService", () => {
     it("marcarAlertaLidoMock deve retornar false para alerta inexistente", async () => {
       const resultado = await marcarAlertaLidoMock("id-inexistente");
       expect(resultado).toBe(false);
+    });
+  });
+
+  describe("Mapeamento de Sessões Modo Livre (RN01)", () => {
+    it("deve mapear sessão em modo_livre com pacienteId === null (nunca string 'modo-livre')", () => {
+      const resumo = mapearSessaoRecenteResumo({
+        id: "sessao-livre-1",
+        session_token: "ABC-123",
+        paciente_id: null,
+        jogo_id: "jogo-1",
+        modo_sessao: "modo_livre",
+        status_sessao: "em_andamento",
+        data_hora_inicio: "2026-11-28T10:00:00.000Z",
+      });
+
+      expect(resumo.pacienteId).toBeNull();
+      expect(resumo.modoSessao).toBe("modo_livre");
+      expect(resumo.pacienteNome).toBe("Modo Livre");
     });
   });
 });

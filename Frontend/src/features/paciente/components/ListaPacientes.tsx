@@ -12,11 +12,13 @@ import {
   LayoutGrid,
   TableProperties,
   Users,
+  AlertCircle,
 } from "lucide-react";
 import { CardPacienteGrid } from "./CardPacienteGrid";
 import { SparklineTendencia } from "./SparklineTendencia";
 import { CardAdicionarPaciente } from "./CardAdicionarPaciente";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 import { useAuthStore } from "@/features/autenticacao";
 
 import { Input } from "@/shared/components/ui/input";
@@ -161,6 +163,9 @@ export function ListaPacientes({
     setSortOrder,
     getFilteredPatients,
     getCategories,
+    loading,
+    error,
+    fetchPatients,
   } = usePacienteStore();
 
   const activeSelectedId =
@@ -280,8 +285,48 @@ export function ListaPacientes({
         </div>
       </div>
 
-      {/* EXIBIÇÃO: GRID DE CARDS vs TABELA */}
-      {visualMode === "grid" ? (
+      {/* EXIBIÇÃO: LOADING / ERRO / GRID DE CARDS vs TABELA */}
+      {loading && filteredPatients.length === 0 ? (
+        <div
+          data-testid="lista-pacientes-skeleton"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
+        >
+          {[1, 2, 3, 4].map((idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-xs"
+            >
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-12 w-12 rounded-full" />
+                <div className="space-y-2 flex-1">
+                  <Skeleton className="h-4 w-3/4 rounded" />
+                  <Skeleton className="h-3 w-1/2 rounded" />
+                </div>
+              </div>
+              <Skeleton className="h-8 w-full rounded-lg" />
+            </div>
+          ))}
+        </div>
+      ) : error && !loading ? (
+        <div
+          data-testid="lista-pacientes-error"
+          role="alert"
+          className="flex flex-col items-center justify-center p-10 text-center rounded-2xl border border-destructive/30 bg-destructive/5 gap-3 my-2"
+        >
+          <div className="h-12 w-12 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <p className="text-sm font-semibold text-foreground">{error}</p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void fetchPatients()}
+            className="min-h-11 px-5 rounded-xl text-xs font-semibold cursor-pointer"
+          >
+            Tentar novamente
+          </Button>
+        </div>
+      ) : visualMode === "grid" ? (
         filteredPatients.length === 0 && !podeCadastrar ? (
           <div
             data-testid="grid-pacientes-vazio"
