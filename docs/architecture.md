@@ -60,6 +60,13 @@ flowchart LR
     BE -- "Supabase Service Role Client" --> SB
 ```
 
+### Ecossistema Fora Deste Repositório
+
+Dois serviços auxiliares vivem em repositórios separados (ainda sem Git remoto):
+
+- **`ScriptJogoTeste-InTEA`:** simulador do jogo em Node/TypeScript usado para validar pareamento, envio de telemetria, comandos clínicos e encerramento de sessão sem a Unity (implementa o manifesto `toque-alvo-01` do jogo de teste **Toque no Alvo**, com tabela `NIVEIS_DDA` mapeando níveis `1..5`).
+- **`Agente-InTEA`:** agente de IA em Python/FastAPI com rotas `/v1/dda/avaliar` e `/v1/relatorio`, autenticado via `AGENTE_SERVICE_KEY`. Ainda não está integrado ao backend (integração prevista para a Fase 5); até lá, o relatório da sessão é sintetizado no próprio backend a partir da telemetria real (`SessaoIaAnaliseService.sintetizarRelatorio`).
+
 ### Regras Fundamentais
 
 - **Sem monólito:** cada camada possui responsabilidade única e pode ser implantada de forma independente.
@@ -87,7 +94,7 @@ Database/
 │   ├── 003_*.sql         # ← Migração 003: Jogos, sessões, telemetria e relatórios
 │   └── NNN_descricao.sql # ← Migrações subsequentes (3 dígitos obrigatórios)
 └── seeds/                # ← Scripts DML de inserção/população de dados iniciais
-    ├── 01_seed_jogos.sql # ← Catálogo inicial de jogos terapêuticos e manifestos
+    ├── 01_seed_jogos.sql # ← Catálogo inicial de jogos terapêuticos e manifestos (inclui "Toque no Alvo", UUID 66666666-6666-4666-8666-666666666666, espelhado em Backend/scripts/seed-jogos.ts)
     └── NN_seed_*.sql     # ← Novas sementes de dados
 ```
 
@@ -167,8 +174,8 @@ Backend/
     ├── supabase/
     │   └── supabase.client.ts           # Instância singleton do Supabase (SERVICE_ROLE_KEY + ANON_KEY)
     └── websocket/
-        ├── sessao.gateway.ts            # Gateway Socket.IO (/sessao e /): salas, telemetria, comandos DDA e presença
-        ├── sessao.reconnection.ts       # Controle de resiliência e janela de reconexão de 60 segundos
+        ├── sessao.gateway.ts            # Gateway Socket.IO (/sessao e /): auth JWT no handshake, papéis definidos no servidor, telemetria, comandos DDA, auditoria intervencao_dda e sessao_finalizada
+        ├── sessao.reconnection.ts       # Janela de reconexão de 60s (só interrompe sessões ainda em_andamento ou pausada; cancelada ao finalizar/cancelar via REST)
         └── socket.limiter.ts            # Rate limiting contra flooding de pacotes WebSocket
 ```
 
@@ -192,7 +199,7 @@ flowchart TD
 | **Controller (`controllers/`)** | Extrai `req.params`, `req.query`, `req.body` e `req.user.id` (nunca confia em `terapeuta_id` vindo do body — **RF21**); devolve status HTTP semântico. | Não executa queries diretas no banco nem cálculos pesados. |
 | **Service (`services/`)** | Executa regras de domínio (**RN01 a RN05**), validações cruzadas de clínica (**RN04**), agregações estatísticas e síntese analítica. | Não manipula objetos HTTP (`req`/`res`). |
 | **Model (`models/`)** | Executa consultas ao Supabase, garante `status_ativo = true` nas listagens e aplica Soft Delete (**RN05**). | Não conhece regras de transporte HTTP. |
-| **WebSocket Gateway (`core/websocket/`)** | Gerencia salas por `session_token`, retransmite telemetria em baixa latência, encaminha comandos clínicos (`pausar`, `retomar`, `ajustar_dda`, `encerrar`) e controla reconexão (60s). | Não bloqueia o event loop com relatórios síncronos a cada pacote. |
+| **WebSocket Gateway (`core/websocket/`)** | Valida JWT no handshake (`/sessao` e `/`), decide o papel do cliente no servidor (`dispositivo`, `terapeuta`, `observador_equipe`), gerencia salas por `session_token`, retransmite telemetria, encaminha comandos clínicos (`pausar_jogo`, `retomar_jogo`, `ajustar_dificuldade_dda` com auditoria `intervencao_dda`, `solicitar_encerramento`), propaga `sessao_finalizada` a partir do event bus REST e controla a janela de reconexão (60s apenas enquanto `em_andamento` ou `pausada`). | Não confia em `role` ou `terapeuta_id` enviados no payload nem bloqueia o event loop com relatórios síncronos a cada pacote. |
 
 ### 3.4 Padronização de Payloads REST: Sanitização, Categorização Semântica e Responsabilidade Única (Envelope Pattern)
 
@@ -435,7 +442,7 @@ flowchart LR
 1. **Dicionário de Rotas (`core/api/endpoints.ts`):** centraliza todos os caminhos REST (`ENDPOINTS.SESSAO.INICIAR`, `ENDPOINTS.PACIENTE.POR_ID(id)`), evitando strings soltas nas telas.
 2. **Cliente HTTP (`core/api/http-client.ts` + `shared/utils/request.ts`):**
    - **Injeção Automática de JWT:** antes de enviar qualquer requisição, lê `localStorage.getItem("access_token")` e injeta o header `Authorization: Bearer <token>`.
-   - **Fila Inteligente de Renovação (`401 Unauthorized`):** se o token expirar durante o uso, o interceptor chama `POST /api/auth/refresh` automaticamente com o `refresh_token`, salva o novo `access_token` e repete a requisição original de forma transparente. Se o refresh falhar, limpa a sessão (`onAuthFailure`) e redireciona para `/login`.
+   - **Fila Inteligente de Renovação (`401 Unauthorized`):** se o token expirar durante o uso, o interceptor chama `POST /api/auth/refresh` automaticamente com o `refresh_token`, salva o novo `access_token` e repete a requisição original de forma transparente. As chamadas diretas em `sessao.service.ts` seguem o mesmo fluxo via `fetchAutenticado` (`401` → renova uma vez → repete). Se o refresh falhar, limpa a sessão (`onAuthFailure`) e redireciona para `/login`.
    - **Normalização na Fronteira:** quando o contrato do Backend retorna campos em `snake_case` (como `session_id` em `POST /api/sessao/iniciar` ou `nome`/`descricao` em `GET /api/jogos`), o próprio Service do Frontend normaliza os dados para a interface TypeScript consumida pelas telas, mantendo o Backend enxuto e sem chaves duplicadas.
 3. **Alternância Mock vs. API Real (`shared/lib/mock-adapter.ts`):**
    - A função `withFallback(apiCall, mockFallback)` verifica a variável `VITE_USE_MOCK_DATA`:
@@ -454,8 +461,8 @@ O **Zustand** cria **Stores globais em memória RAM no navegador** (fora da árv
 
 | Store | Arquivo | O que armazena | Persistência |
 | :--- | :--- | :--- | :--- |
-| **`useAuthStore`** | `features/autenticacao/store/authStore.ts` | `user` (terapeuta logado), `tokens` (`access_token`, `refresh_token`), `isAuthenticated` e actions `login()`, `logout()`. | `localStorage` (`intea:auth-store`) |
-| **`useSessionStore`** | `features/sessao/store/sessionStore.ts` | Máquina de estados da sessão (`status`: `ocioso` $\rightarrow$ `configurando` $\rightarrow$ `aguardando_dispositivo` $\rightarrow$ `em_andamento` $\rightarrow$ `pausada` $\rightarrow$ `finalizada`), `config` DDA, `pareamento` (`sessionToken`, `pinCode`), `dispositivo`, `nivelDdaAtual` e `eventosTelemetria`. | Memória + hidratação via `useSessionPersistence` (`sessionStorage`) |
+| **`useAuthStore`** | `features/autenticacao/store/authStore.ts` | `user` (terapeuta logado), `tokens` (`access_token`, `refresh_token`), `isAuthenticated` e actions `login()`, `logout()` (que limpa socket, stores e `sessionStorage`). | `localStorage` (`intea:auth-store`) |
+| **`useSessionStore`** | `features/sessao/store/sessionStore.ts` | Máquina de estados da sessão (`status`: `ocioso` $\rightarrow$ `configurando` $\rightarrow$ `aguardando_dispositivo` $\rightarrow$ `em_andamento` $\rightarrow$ `pausada` $\rightarrow$ `finalizada`), `config` DDA, `pareamento` (`sessionToken`, `pinCode`), `dispositivo`, `nivelDdaAtual` (inicia no nível `3`, escala `1..5`) e `eventosTelemetria`. | Memória + hidratação via `useSessionPersistence` (`sessionStorage`) |
 | **`usePacienteStore`** | `features/paciente/store/paciente.store.ts` | Dicionário e lista de pacientes da clínica (`patients`), `isLoading`, `fetchPatients()` (integração com `pacienteService.listar()`), `savePatient()` e `toggleStatus()`. | Memória + sincronização REST |
 | **`useSettingStore`** | `features/configuracoes/store/settingsStore.ts` | Preferências visuais do terapeuta (`theme`, `language`, `autoDelete`). | `localStorage` (`app:preferences`) |
 
@@ -486,9 +493,10 @@ Um **Custom Hook** (`useNome`) é uma função reutilizável que encapsula lógi
 
 O arquivo `Frontend/src/core/web.socket.ts` implementa a classe Singleton **`SessionSocketManager`**:
 - Garante que exista **apenas uma conexão Socket.IO ativa** no navegador.
-- Conecta com autenticação JWT (`auth: { token }`) e entra na sala da sessão emitindo `entrar_sala` com `{ sessionToken }`.
-- Escuta os eventos vindos do `sessao.gateway.ts` do Backend (`dispositivo_conectado`, `dispositivo_desconectado`, `telemetria_amostra`, `sessao_atualizada`), normalizando o payload `snake_case` do servidor para a interface TypeScript `camelCase` do Frontend.
-- Emite comandos clínicos em tempo real (`sessao:comando` com `pausar`, `retomar`, `ajustar_dda`, `encerrar` e `finalizar_sessao`).
+- Conecta usando o JWT atualizado a cada reconexão (`handshake.auth.token`) e entra na sala emitindo `entrar_sessao` / `entrar_sala` com `{ session_token }`. O papel (`terapeuta`, `observador_equipe` ou `dispositivo`) é decidido pelo servidor, que devolve o ack `{ sucesso, session_token, role }` ou emite `erro_sessao { error, codigo }`.
+- Escuta os eventos vindos do `sessao.gateway.ts` do Backend (`dispositivo_conectado`, `dispositivo_desconectado`, `dispositivo_reconectado`, `sessao:telemetria`, `sessao:alerta_conexao`, `sessao_interrompida` e `sessao_finalizada { session_token, status_sessao, finalizado_em }`), normalizando os payloads `snake_case` do servidor para as interfaces TypeScript do Frontend.
+- Emite comandos clínicos em tempo real (`sessao:comando` com `pausar_jogo`, `retomar_jogo`, `ajustar_dificuldade_dda` levando `parametros: { nivelDda: 1..5 }`, e `solicitar_encerramento`) e `finalizar_sessao` (aceito apenas de `terapeuta` já na sala, usando o token da sala).
+- Na tela de resultado (`ResultadoSessaoPage.tsx`), erros da API exibem estado de erro com ação **"Tentar novamente"** sem preencher dados fictícios; o campo `estabilidade_foco` é apresentado como **"Regularidade de Interação"** (constância do número de eventos por janela de tempo, não foco nem acerto).
 
 ---
 

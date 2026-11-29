@@ -185,7 +185,7 @@ export function ModalCompararMultiplasSessoes({
       },
       {
         id: "estabilidade_foco",
-        nome: "Estabilidade de Foco",
+        nome: "Regularidade de Interação",
         descricao: "Atenção sustentada sem dispersão visual ou motora",
         unidade: "%",
         polaridade: "maior_melhor",

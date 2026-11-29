@@ -17,7 +17,7 @@ O InTEA é construído sobre um monorepo desacoplado com responsabilidade única
 | **Runtime Backend** | Node.js (LTS) + Express | ^4.x | Servidor de aplicação HTTP RESTful e despachante de rotas. |
 | **Linguagem Backend** | TypeScript | ^5.x / ^7.x | Tipagem estrita com compilação sem emissão de erros (`tsc --noEmit`). |
 | **Persistência / Auth** | Supabase (PostgreSQL 15+) | ^2.x SDK | Banco relacional, autenticação JWT, RLS e Storage de laudos médicos. |
-| **Comunicação Tempo Real** | Socket.IO | ^4.x | Gateway WebSocket para pareamento remoto e streaming de telemetria. |
+| **Comunicação Tempo Real** | Socket.IO | ^4.x | Gateway WebSocket (`/sessao` e `/`) com autenticação JWT no handshake, papéis decididos pelo servidor, pareamento remoto, telemetria e comandos DDA. |
 | **Testes Automatizados** | Vitest | ^5.x | Execução ultra-rápida de testes unitários e de integração (548+ testes). |
 | **Interface Frontend** | React | ^19.x | Biblioteca SPA moderna com renderização reativa e componentes declarativos. |
 | **Build Tool Frontend** | Vite | ^7.x | Bundler de ultra-alta velocidade e ambiente de desenvolvimento modular. |
@@ -71,11 +71,11 @@ A equipe segue rigorosamente a tabela de convenções estabelecida no projeto:
 
 | Elemento | Convenção Obrigatória | Exemplo Correto | Exemplo Inválido (Proibido) |
 | :--- | :---: | :--- | :--- |
-| **Métodos de Classes** | **`camelCase`** | `deletarHard()`, `buscarPorId()` | `deletar_hard()`, `buscar_por_id()` |
+| **Métodos de Classes** | **`camelCase`** | `inativarPaciente()`, `buscarPorId()` | `inativar_paciente()`, `buscar_por_id()` |
 | **Arquivos TypeScript** | **`kebab-case`** | `paciente.model.ts`, `auth.routes.ts` | `PacienteModel.ts`, `auth_routes.ts` |
 | **Interfaces e Types** | **`PascalCase`** | `CriarPacienteDTO`, `Sessao` | `criarPacienteDTO`, `sessao_interface` |
 | **Recursos de Rotas REST** | **Singular (`kebab-case`)** | `/api/paciente`, `/api/sessao` | `/api/pacientes`, `/api/sessoes` |
-| **Sub-ações REST** | **Ação Semântica no Final** | `DELETE /api/paciente/:id/hard` | `/api/paciente/hard/:id` |
+| **Sub-ações REST** | **Ação Semântica no Final** | `PATCH /api/paciente/:id/reativar` | `/api/paciente/reativar/:id` |
 | **Tabelas do Banco** | **`snake_case`** | `terapeuta_paciente`, `relatorio_sessao` | `TerapeutaPaciente`, `Relatorio` |
 | **Colunas do Banco** | **`snake_case`** | `clinica_id`, `data_nascimento` | `clinicaId`, `DataNascimento` |
 
@@ -144,11 +144,13 @@ Frontend/src/
     └── utils/                            # request.ts (motor base do HttpClient)
 ```
 
-### Regras de Domínio e Dados Mockados (`bdmock.ts` / `withFallback`):
+### Regras de Domínio, Sessão e Dados Mockados (`bdmock.ts` / `withFallback`):
 1. **Alternância Controlada (`VITE_USE_MOCK_DATA`):** Quando `VITE_USE_MOCK_DATA=false`, todos os services consomem diretamente a API REST do Backend. Quando `VITE_USE_MOCK_DATA=true` (ex.: suítes de testes unitários), `withFallback()` retorna as fixtures determinísticas de `types/bdmock.ts`.
-2. **Dados Mockados por Domínio:** Toda feature possui seu próprio `types/bdmock.ts` contendo fixtures realistas (IDs UUID válidos, datas ISO 8601, estruturas em conformidade com o backend).
-3. **Mocks Compartilhados:** A pasta `shared/types/bdmock.ts` centraliza entidades comuns a múltiplas telas (como clínicas de demonstração e terapeutas simulados).
-4. **Ausência de Arquivos Vazios:** Não são permitidos arquivos 0-byte ou declarações vazias.
+2. **Renovação de Token, Socket e Logout:** Além do `HttpClient`, as chamadas diretas em `sessao.service.ts` usam `fetchAutenticado` (`401` → renova token uma vez → repete). O socket do painel envia JWT atualizado a cada reconexão, e o logout limpa socket, stores e `sessionStorage`.
+3. **Tela de Resultado e Nomenclatura de Indicador:** A tela `ResultadoSessaoPage` não gera dados fictícios em falhas da API (exibe estado de erro com ação **"Tentar novamente"**). O campo de dados `estabilidade_foco` é exibido na interface como **"Regularidade de Interação"** (constância do número de eventos por janela de tempo, não foco nem acerto).
+4. **Dados Mockados por Domínio:** Toda feature possui seu próprio `types/bdmock.ts` contendo fixtures realistas (IDs UUID válidos, datas ISO 8601, estruturas em conformidade com o backend).
+5. **Mocks Compartilhados:** A pasta `shared/types/bdmock.ts` centraliza entidades comuns a múltiplas telas (como clínicas de demonstração e terapeutas simulados).
+6. **Ausência de Arquivos Vazios:** Não são permitidos arquivos 0-byte ou declarações vazias.
 
 
 ---

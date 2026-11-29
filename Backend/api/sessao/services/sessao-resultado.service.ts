@@ -575,7 +575,11 @@ export class SessaoResultadoService {
         };
       } else {
         // Sem relatório gravado: síntese a partir da telemetria real (nunca valores fixos)
-        const relatorioEfetivo = SessaoIaAnaliseService.sintetizarRelatorio(sessao, telemetriaConsolidada);
+        const relatorioEfetivo = SessaoIaAnaliseService.sintetizarRelatorio(
+          sessao,
+          telemetriaConsolidada,
+          await SessaoIaAnaliseService.contarIntervencoesRegistradas(sessao.id)
+        );
 
         if (relatorioEfetivo) {
           relatorioConsolidado = {

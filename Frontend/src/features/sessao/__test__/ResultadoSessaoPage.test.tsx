@@ -356,7 +356,7 @@ describe("Card 3.1 & 3.4 — Testes da Página Mestre de Resultados da Sessão (
     expect(screen.queryByText(/Alta \(84%\)/)).toBeNull();
   });
 
-  it("deve exibir o valor real de estabilidade_foco no card Estabilidade de Foco e fallback neutro quando ausente", () => {
+  it("deve exibir o valor real de estabilidade_foco no card Regularidade de Interação e fallback neutro quando ausente", () => {
     const { unmount } = render(
       <BrowserRouter>
         <ResultadoSessaoPage

@@ -2,9 +2,9 @@
 
 > **Projeto:** InTEA — Interface do Terapeuta para Orquestração do Ecossistema de Games Terapêuticos  
 > **Instituição:** Sistemas de Informação — Universidade Federal do Piauí (UFPI)  
-> **Documento Mestre:** [Projeto_de_InTEA.pdf](file:///c:/Users/MWSS/OneDrive/Desktop/InTEA/docs/Projeto_de_InTEA.pdf)  
-> **Roteiro Completo de Casos:** [roteiro-testes.md](file:///c:/Users/MWSS/OneDrive/Desktop/InTEA/docs/roteiro-testes.md)  
-> **Hub de Navegação:** [Índice Geral](file:///c:/Users/MWSS/OneDrive/Desktop/InTEA/docs/README.md)
+> **Documento Mestre:** [Projeto_de_InTEA.pdf](../../Projeto_de_InTEA.pdf)  
+> **Roteiro Completo de Casos:** [roteiro-testes.md](../../roteiro-testes.md)  
+> **Hub de Navegação:** [Índice Geral](../../README.md)
 
 ---
 
@@ -20,7 +20,7 @@ O **Roteiro de Testes Manuais** estabelece o protocolo de validação de ponta a
 
 ---
 
-## 2. Matriz Geral dos 61 Casos de Teste Formais
+## 2. Matriz Geral dos 65 Casos de Teste Formais
 
 | Código | Módulo / Domínio | Título do Caso de Teste | Requisitos Validados | Status |
 | :---: | :--- | :--- | :--- | :---: |
@@ -85,6 +85,10 @@ O **Roteiro de Testes Manuais** estabelece o protocolo de validação de ponta a
 | **CT-S32** | Contexto DDA | Configuração Personalizada de Contexto Pré-Sessão | RF17, RN03, Contrato 2 | `[ ]` |
 | **CT-S33** | Contexto DDA | Início de Sessão com Fallback Clínico Parametrizado | RF17, Figura 5 | `[ ]` |
 | **CT-S34** | Modo Livre | Rejeição de Contexto Clínico ou Anotação em Modo Livre | RN01 | `[ ]` |
+| **CT-S35** | Segurança / RLS | Isolamento RLS com Funções `SECURITY DEFINER` Anti-Recursão (Migration 021) | RN04 | `[ ]` |
+| **CT-S36** | Segurança / Auth | Blindagem de `handle_new_user` contra Escalonamento de Privilégio no Signup (Migration 022) | RNF02 | `[ ]` |
+| **CT-S37** | LGPD | Registro e Consulta Imutável de Consentimento Parental (Migration 023) | LGPD Art. 14, RN04, RN05 | `[ ]` |
+| **CT-S38** | Integração E2E | Sessão Ponta a Ponta com o Simulador (`ScriptJogoTeste-InTEA`) | RF10, RF12, RF13, RF14, RF17 | `[ ]` |
 
 ---
 
@@ -145,8 +149,13 @@ O **Roteiro de Testes Manuais** estabelece o protocolo de validação de ponta a
 * **Entrada:** `POST /api/sessao/iniciar` ou `POST /api/anotacao` vinculados a sessões com `modo_sessao: "modo_livre"`.
 * **Resultado Esperado:** HTTP `400 Bad Request` com recusa formal e proteção de privacidade dos prontuários.
 
+### CT-S38 — Sessão Ponta a Ponta com o Simulador (`ScriptJogoTeste-InTEA`)
+* **Objetivo:** Validar o fluxo completo de pareamento, telemetria, ajuste de dificuldade DDA (`nivelDda: 2` e `1`), pausa/retomada, encerramento via REST com broadcast `sessao_finalizada` e síntese real do relatório com auditoria `intervencao_dda`.
+* **Entrada:** Sessão clínica com o jogo **Toque no Alvo** (`66666666-6666-4666-8666-666666666666`), execução de `npm run simular -- --pin XXXX-XXXX --cenario frustracao`, ajustes DDA para níveis `2` e `1`, pausa/retomada e `PATCH /api/sessao/{id}/finalizar`.
+* **Resultado Esperado:** Tela de resultado e `GET /api/sessao/{id}/resultado` com **"Intervenções DDA: 2"**, indicador **"Regularidade de Interação"** (`estabilidade_foco`), 2 registros `acao: "intervencao_dda"` em `auditoria_sessao` e o simulador recebendo `sessao_finalizada` e exibindo **"Sessão finalizada pelo terapeuta"**.
+
 ---
 
 ## 4. Guia de Homologação Manual para o Usuário
 
-Para o passo a passo completo de execução com exemplos de payloads JSON para cada um dos 61 casos, consulte o documento integral em [`docs/roteiro-testes.md`](file:///c:/Users/MWSS/OneDrive/Desktop/InTEA/docs/roteiro-testes.md).
+Para o passo a passo completo de execução com exemplos de payloads JSON de todos os casos (incluindo CT-S35 a CT-S38), consulte o documento integral em [`docs/roteiro-testes.md`](../../roteiro-testes.md).

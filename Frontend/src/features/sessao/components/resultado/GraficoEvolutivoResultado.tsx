@@ -36,7 +36,7 @@ const MAPA_NOMES_METRICAS: Record<string, string> = {
   precisao: "Precisão de Acertos",
   taxa_acerto: "Taxa de Acerto",
   estabilidade_emocional: "Estabilidade Emocional",
-  estabilidade_foco: "Estabilidade de Foco",
+  estabilidade_foco: "Regularidade de Interação",
   nivel_frustracao: "Nível de Frustração",
   latencia_foco_ms: "Latência de Foco",
 };

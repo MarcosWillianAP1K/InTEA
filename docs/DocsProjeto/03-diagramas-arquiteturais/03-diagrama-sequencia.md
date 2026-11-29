@@ -87,19 +87,19 @@ sequenceDiagram
 | **4** | Frontend $\rightarrow$ Backend | `POST /sessao/iniciar` | Despacha DTO com identificadores e contexto clínico pré-sessão (**Contrato 3**). |
 | **5** | Backend $\rightarrow$ Agente IA | Envia Contexto Inicial | Entrega parâmetros de calibração ao Agente antes do início do jogo (**RN03**). |
 | **6** | Agente IA $\rightarrow$ Backend | Confirma Calibração | Agente confirma recepção e inicializa modelo comportamental da criança. |
-| **7** | Backend $\rightarrow$ Frontend | Retorna `session_token` | Backend gera PIN alfanumérico amigável (TTL de 15 minutos, **RF10**). |
+| **7** | Backend $\rightarrow$ Frontend | Retorna `session_token` | Backend gera PIN `XXXX-XXXX` via `crypto.randomInt` no alfabeto sem caracteres ambíguos `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (TTL de 15 minutos, **RF10**). |
 | **8** | Frontend $\rightarrow$ Terapeuta | Exibe `session_token` | Tela exibe código em destaque e QR Code opcional para o pareamento. |
 | **9** | Terapeuta $\rightarrow$ Game | Insere `session_token` | Código é digitado na tela do tablet externo do paciente sem login (**RF10**). |
-| **10** | Game $\rightarrow$ Backend | Conexão WebSocket | Game consome o token e abre socket na sala `/sessao/{token}`. |
+| **10** | Game $\rightarrow$ Backend | Conexão WebSocket | Game conecta como cliente anônimo no namespace `/sessao` (ou `/`) e envia `entrar_sessao`; servidor atribui o papel `dispositivo` (terapeutas e observadores exigem JWT no handshake). |
 | **11** | Game $\rightarrow$ Game | Start Loop Game | Jogo inicia a interface lúdica e o motor gráfico no dispositivo. |
-| **12** | Game $\rightarrow$ Agente IA | Streaming de Telemetria | Envio contínuo de eventos atômicos (toques, latência, erros) (**Contrato 2**). |
-| **13** | Agente IA $\rightarrow$ Game | Ajustes Dinâmicos (DDA) | IA modula velocidade, contraste e estímulos auditivos para manter engajamento. |
+| **12** | Game $\rightarrow$ Agente IA | Streaming de Telemetria | Envio contínuo de eventos atômicos (`sessao:telemetria`, aceito apenas de `dispositivo` já na sala) (**Contrato 2**). |
+| **13** | Agente IA $\rightarrow$ Game | Ajustes Dinâmicos (DDA) | Modulação de dificuldade no jogo. Enquanto o `Agente-InTEA` não é integrado (Fase 5), os ajustes manuais do terapeuta saem por `sessao:comando` (`parametros: { nivelDda: 1..5 }`, `emitido_por: "terapeuta"`) e gravam `acao: "intervencao_dda"` em `auditoria_sessao`. |
 | **14** | Terapeuta $\rightarrow$ Frontend | Finalizar Sessão | Terapeuta clica no comando de encerramento no cockpit web (**RF13**). |
-| **15** | Frontend $\rightarrow$ Backend | `PATCH /sessao/:id/finalizar` | Backend valida permissão via `sessaoMiddleware` e registra timestamp final. |
-| **16** | Backend $\rightarrow$ Game | Desconecta Sessão | Servidor notifica o tablet para encerrar a partida e fechar conexões. |
-| **17** | Game $\rightarrow$ Backend | Dados Restantes | Tablet transmite buffer final de métricas residuais acumuladas. |
-| **18** | Backend $\rightarrow$ Agente IA | Solicita Relatório | Backend aciona endpoint de fechamento do Agente de IA (**Contrato 4**). |
-| **19** | Agente IA $\rightarrow$ Backend | Retorna Dados Estruturados | IA devolve agregação estatística, médias e parecer analítico final. |
+| **15** | Frontend $\rightarrow$ Backend | `PATCH /sessao/:id/finalizar` | Backend valida permissão, registra timestamp final e publica no event bus (`sessao:finalizada`; o mesmo vale para cancelamento via `sessao:cancelada`). |
+| **16** | Backend $\rightarrow$ Game | `sessao_finalizada` | Gateway cancela a janela de queda de 60s e emite `sessao_finalizada { session_token, status_sessao, finalizado_em }` para toda a sala. |
+| **17** | Game $\rightarrow$ Backend | Encerramento no Dispositivo | Jogo/simulador recebe `sessao_finalizada`, encerra a partida e fecha conexões. |
+| **18** | Backend $\rightarrow$ Agente IA | Síntese do Relatório | Fluxo alvo da Fase 5 (`Agente-InTEA` via `/v1/relatorio`, **Contrato 4**). Provisoriamente, o próprio backend sintetiza o relatório da telemetria real em `SessaoIaAnaliseService.sintetizarRelatorio`. |
+| **19** | Agente IA $\rightarrow$ Backend | Retorna Dados Estruturados | Provisoriamente, a síntese local produz apenas fatos medidos em `analises_ia` e contabiliza `intervencoes_dda` pelo máximo entre auditoria (`intervencao_dda`) e eventos DDA da telemetria. |
 | **20** | Backend $\rightarrow$ Frontend | Retorna Resultados | Backend persiste em `relatorio_sessao` (**3FN**) e responde ao cliente HTTP. |
 | **21** | Frontend $\rightarrow$ Terapeuta | Exibe Tela de Resultados | Renderiza cartões de métricas consolidadas e gráficos (**RF14**, **Imagem 12**). |
 | **22** | Terapeuta $\rightarrow$ Frontend | Realiza Anotações | Terapeuta redige observações clínicas qualitativas de prontuário (**RF16**). |

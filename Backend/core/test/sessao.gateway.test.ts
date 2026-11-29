@@ -9,6 +9,7 @@ import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, type Sessao } from '../../api/
 import { PacienteModel } from '../../api/paciente/models/paciente.model.js';
 import { supabase } from '../supabase/supabase.client.js';
 import { eventBus } from '../events/event-bus.js';
+import { AuditoriaService } from '../../api/auditoria/services/auditoria.service.js';
 
 type SupabaseUserResponse = Awaited<ReturnType<typeof supabase.auth.getUser>>;
 
@@ -665,6 +666,8 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
         dispositivoSocket.on('sessao:comando', (cmd: ComandoClinicoEventoNormalizado) => resolve(cmd));
       });
 
+      const spyAuditoria = vi.spyOn(AuditoriaService, 'registrarSilencioso').mockResolvedValue(undefined);
+
       terapeutaSocket.emit('sessao:comando', {
         session_token: '849-291',
         tipo_comando: 'ajustar_dificuldade_dda',
@@ -678,6 +681,24 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
       expect(comandoEntregue.tipo_comando).toBe('ajustar_dificuldade_dda');
       expect(comandoEntregue.parametros?.novo_nivel).toBe(3);
       expect(comandoEntregue.parametros?.tempo_limite_segundos).toBe(45);
+
+      // O ajuste fica registrado na trilha da sessão como intervenção DDA
+      expect(spyAuditoria).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessao_id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
+          acao: 'intervencao_dda',
+          origem: 'terapeuta_web',
+          detalhes_json: expect.objectContaining({ parametros: { novo_nivel: 3, tempo_limite_segundos: 45 } }),
+        })
+      );
+
+      // Pausa não é intervenção DDA
+      spyAuditoria.mockClear();
+      const pausaRecebida = new Promise<void>((resolve) => dispositivoSocket.once('sessao:comando', () => resolve()));
+      terapeutaSocket.emit('sessao:comando', { session_token: '849-291', tipo_comando: 'pausar_jogo' });
+      await pausaRecebida;
+      expect(spyAuditoria).not.toHaveBeenCalled();
+      spyAuditoria.mockRestore();
 
       terapeutaSocket.disconnect();
       dispositivoSocket.disconnect();

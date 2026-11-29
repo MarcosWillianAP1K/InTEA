@@ -4,6 +4,7 @@ import {
   TelemetriaAgregacaoService,
   TelemetriaConsolidada,
 } from '../../telemetria/services/telemetria-agregacao.service.js';
+import { AuditoriaService } from '../../auditoria/services/auditoria.service.js';
 
 export class SessaoIaAnaliseService {
   /**
@@ -15,7 +16,8 @@ export class SessaoIaAnaliseService {
    */
   static sintetizarRelatorio(
     sessao: Sessao,
-    telemetria?: TelemetriaConsolidada | null
+    telemetria?: TelemetriaConsolidada | null,
+    intervencoesRegistradas = 0
   ): RelatorioIAContrato | null {
     // Guarda 1: Apenas sessões formalmente finalizadas podem gerar relatório de IA
     if (sessao.status_sessao !== STATUS_SESSAO.FINALIZADA) {
@@ -40,7 +42,7 @@ export class SessaoIaAnaliseService {
     }
 
     // 2. Apuração de intervenções de DDA a partir da telemetria e contexto
-    const intervencoesDDA = this.apurarIntervencoesDDA(sessao, telemetria);
+    const intervencoesDDA = Math.max(this.apurarIntervencoesDDA(sessao, telemetria), intervencoesRegistradas);
 
     // 3. Cálculo da taxa de conclusão (percentual de 0 a 100)
     const taxaConclusao = this.calcularTaxaConclusao(sessao, telemetria);
@@ -81,7 +83,22 @@ export class SessaoIaAnaliseService {
     }
 
     const telemetriaConsolidada = await TelemetriaAgregacaoService.compilarPorSessaoId(sessaoId);
-    return this.sintetizarRelatorio(sessao, telemetriaConsolidada);
+    const intervencoes = await this.contarIntervencoesRegistradas(sessaoId);
+    return this.sintetizarRelatorio(sessao, telemetriaConsolidada, intervencoes);
+  }
+
+  /**
+   * Conta os ajustes de dificuldade gravados na trilha de auditoria da sessão
+   * (cada `ajustar_dificuldade_dda` aceito pelo gateway vira um `intervencao_dda`).
+   */
+  static async contarIntervencoesRegistradas(sessaoId: string): Promise<number> {
+    try {
+      const eventos = await AuditoriaService.listarPorSessao(sessaoId);
+      return eventos.filter((e) => e.acao === 'intervencao_dda').length;
+    } catch (err) {
+      console.error('[SessaoIaAnaliseService] Falha ao contar intervenções DDA na auditoria:', err);
+      return 0;
+    }
   }
 
   /**
@@ -217,10 +234,10 @@ export class SessaoIaAnaliseService {
       analises.push(`Tempo médio de resposta: ${media} ${unidade || 'segundos'} (${total_amostras} amostras).`);
     }
 
-    // 3. Estabilidade de atenção (índice calculado, sem adjetivo clínico)
+    // 3. Regularidade de interação: constância do número de eventos por janela de tempo (não mede foco nem acerto)
     if (telemetria && avaliadas > 0) {
       analises.push(
-        `Índice de estabilidade de atenção: ${telemetria.estabilidade_atencao.indice_estabilidade}% (classificação '${telemetria.estabilidade_atencao.classificacao}').`
+        `Regularidade de interação: ${telemetria.estabilidade_atencao.indice_estabilidade}% (classificação '${telemetria.estabilidade_atencao.classificacao}').`
       );
     }
 

@@ -520,6 +520,8 @@ export class SessaoGateway {
     socket.data.sessionToken = tokenNormalizado;
     socket.data.role = role;
     socket.data.terapeutaId = usuarioId;
+    socket.data.sessaoId = sessaoBanco.id;
+    socket.data.pacienteId = sessaoBanco.paciente_id ?? null;
     socket.join(sala);
 
     // Confirmação de entrada na sala
@@ -1184,6 +1186,25 @@ export class SessaoGateway {
     } else {
       this.sessaoNamespace.to(sala).emit('sessao:comando', comando);
       this.sessaoNamespace.to(sala).emit('comando_jogo', comando);
+    }
+
+    // Todo ajuste de dificuldade fica na trilha da sessão; o relatório conta as intervenções a partir dela.
+    const sessaoId = socket.data.sessaoId as string | undefined;
+    if (comando.tipo_comando === 'ajustar_dificuldade_dda' && sessaoId) {
+      void AuditoriaService.registrarSilencioso({
+        entidade: 'sessao',
+        sessao_id: sessaoId,
+        paciente_id: (socket.data.pacienteId as string | null | undefined) ?? null,
+        recurso_id: sessaoId,
+        terapeuta_id: (socket.data.terapeutaId as string | undefined) ?? null,
+        origem: 'terapeuta_web',
+        acao: 'intervencao_dda',
+        detalhes_json: {
+          session_token: comando.session_token,
+          parametros: comando.parametros ?? {},
+          emitido_por: comando.emitido_por,
+        },
+      });
     }
 
     // Retorna ack de confirmação imediata à interface web do terapeuta

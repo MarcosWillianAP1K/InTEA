@@ -481,7 +481,11 @@ export class SessaoController {
       // 3. Síntese do Relatório com o Motor de IA segundo o Contrato 4 (docs/ModelosDeContratos/relatorio.json)
       // shortcut: análise determinística da telemetria real; o agente de IA (Fase 5.4) vai gerar este relatório de forma assíncrona.
       const telemetriaSessao = await TelemetriaAgregacaoService.compilarPorSessaoId(sessaoAtualizada.id);
-      const relatorioIA = SessaoIaAnaliseService.sintetizarRelatorio(sessaoAtualizada, telemetriaSessao);
+      const relatorioIA = SessaoIaAnaliseService.sintetizarRelatorio(
+        sessaoAtualizada,
+        telemetriaSessao,
+        await SessaoIaAnaliseService.contarIntervencoesRegistradas(sessaoAtualizada.id)
+      );
 
       // Constrói o texto consolidado incluindo eventuais anotações do terapeuta
       const relatorioConteudo = relatorioIA

@@ -59,7 +59,7 @@ const NOMES_METRICAS_MAP: Record<string, string> = {
   erros: "Total de Erros",
   estabilidade_emocional: "Estabilidade Emocional",
   estabilidade_atencao: "Estabilidade de Atenção",
-  estabilidade_foco: "Estabilidade de Foco",
+  estabilidade_foco: "Regularidade de Interação",
   estabilidade_toque: "Estabilidade de Toque",
   nivel_frustracao: "Nível de Frustração",
   tolerancia_frustracao: "Tolerância à Frustração",
@@ -951,7 +951,7 @@ export function ResultadoSessaoPage({
                 className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-3 shadow-2xs"
               >
                 <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-                  <span>Estabilidade de Foco</span>
+                  <span>Regularidade de Interação</span>
                   <Brain className="h-4 w-4 text-purple-500" />
                 </div>
                 <span className="text-2xl font-bold font-mono text-foreground">
@@ -961,7 +961,7 @@ export function ResultadoSessaoPage({
                 </span>
                 <span className="text-[11px] text-muted-foreground">
                   {estabilidadeFoco !== null
-                    ? "Regulação atencional observada na sessão"
+                    ? "Constância do ritmo de interação na sessão"
                     : "Sem dados suficientes"}
                 </span>
               </div>

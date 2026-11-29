@@ -29,7 +29,7 @@ const MAPA_NOMES_METRICAS: Record<string, string> = {
   acertos: "Total de Acertos",
   erros: "Total de Erros",
   estabilidade_emocional: "Estabilidade Emocional",
-  estabilidade_foco: "Estabilidade de Foco",
+  estabilidade_foco: "Regularidade de Interação",
   nivel_frustracao: "Nível de Frustração",
   tolerancia_frustracao: "Tolerância à Frustração",
   latencia_foco_ms: "Latência de Foco",

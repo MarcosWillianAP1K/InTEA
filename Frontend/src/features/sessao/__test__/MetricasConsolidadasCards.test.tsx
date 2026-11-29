@@ -85,7 +85,7 @@ describe("Card 4.1 — MetricasConsolidadasCards (Front-end 2 — Luma Maiara)",
       );
       expect(screen.getByText("Score Jogo")).toBeDefined();
 
-      // 5. Estabilidade de Foco
+      // 5. Regularidade de Interação
       expect(screen.getByTestId("card-estabilidade-foco-valor").textContent).toBe(
         "85%"
       );
