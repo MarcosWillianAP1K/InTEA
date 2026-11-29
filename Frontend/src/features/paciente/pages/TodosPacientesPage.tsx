@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Plus, ArrowLeft, Eye, Pencil } from "lucide-react";
+import { Search, Plus, ArrowLeft, Eye, Pencil, AlertCircle } from "lucide-react";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 import { ESTADO_CLINICO_NAO_INFORMADO } from "../constants/condicoesClinicas";
 import { pacienteService } from "../services/paciente.service";
 import type { Paciente } from "../types/paciente.types";
@@ -40,27 +41,53 @@ export function TodosPacientesPage() {
   const navigate = useNavigate();
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [filtroStatus, setFiltroStatus] = useState<string>("todos");
 
-  const carregarPacientes = async () => {
+  const carregarPacientes = useCallback(async (signal?: AbortSignal) => {
     try {
       setLoading(true);
-      const dados = await pacienteService.listar({
-        all: true,
-        incluirInativos: true,
-      });
+      setErro(null);
+      const dados = await pacienteService.listar(
+        {
+          all: true,
+          incluirInativos: true,
+        },
+        signal ? { signal } : undefined,
+      );
+      if (signal?.aborted) return;
       setPacientes(dados || []);
-    } catch {
+    } catch (err: unknown) {
+      if (
+        signal?.aborted ||
+        (err &&
+          typeof err === "object" &&
+          "isCancelledError" in err &&
+          (err as { isCancelledError?: boolean }).isCancelledError)
+      ) {
+        return;
+      }
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Erro ao carregar lista completa de pacientes.";
+      setErro(msg);
       toast.error("Erro ao carregar lista completa de pacientes.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void carregarPacientes();
-  }, []);
+    const controller = new AbortController();
+    void carregarPacientes(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [carregarPacientes]);
 
   function calcularIdade(dataNasc?: string | null): string {
     if (!dataNasc) return "N/I";
@@ -174,9 +201,40 @@ export function TodosPacientesPage() {
           </TableHeader>
           <TableBody>
             {loading ? (
-              <TableRow>
-                <TableCell colSpan={5} className="py-12 text-center text-xs text-muted-foreground">
-                  Carregando lista geral de pacientes...
+              Array.from({ length: 4 }).map((_, idx) => (
+                <TableRow key={`skeleton-pac-${idx}`}>
+                  <TableCell className="py-3.5">
+                    <div className="flex items-center gap-3">
+                      <Skeleton className="h-8 w-8 rounded-full" />
+                      <div className="space-y-1.5">
+                        <Skeleton className="h-3.5 w-36 rounded" />
+                        <Skeleton className="h-3 w-24 rounded" />
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell><Skeleton className="h-4 w-16 rounded" /></TableCell>
+                  <TableCell><Skeleton className="h-4 w-20 rounded" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-28 rounded" /></TableCell>
+                  <TableCell className="text-right pr-6"><Skeleton className="h-8 w-20 rounded ml-auto" /></TableCell>
+                </TableRow>
+              ))
+            ) : erro ? (
+              <TableRow data-testid="todos-pacientes-error">
+                <TableCell colSpan={5} className="py-10 text-center">
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <div className="h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
+                      <AlertCircle className="h-5 w-5" />
+                    </div>
+                    <p className="text-sm font-semibold text-foreground">{erro}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void carregarPacientes()}
+                      className="min-h-11 px-4 text-xs font-semibold rounded-xl cursor-pointer"
+                    >
+                      Tentar novamente
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ) : pacientesFiltrados.length === 0 ? (

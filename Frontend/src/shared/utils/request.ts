@@ -274,9 +274,11 @@ function stringifyErrorValue(value: unknown): string | undefined {
     const record = value as Record<string, unknown>;
     for (const key of [
       "message",
+      "mensagem",
       "detail",
       "error",
       "errors",
+      "erros",
       "title",
     ] as const) {
       const message = stringifyErrorValue(record[key]);
@@ -345,7 +347,7 @@ function extractFieldErrors(data: unknown): Record<string, string> | undefined {
  * @param body - the raw response body as a string, which is expected to be in JSON format.
  * @returns a formatted object containing the error message, code, details, and fields extracted from the response body. If parsing fails, it returns an object with only the message (if available).
  */
-function parseErrorBody(body: string): {
+export function parseErrorBody(body: string): {
   message?: string;
   code?: string;
   details?: unknown;
@@ -359,21 +361,29 @@ function parseErrorBody(body: string): {
       data && typeof data === "object"
         ? (data as Record<string, unknown>)
         : undefined;
+    const errorNested =
+      record?.error && typeof record.error === "object"
+        ? (record.error as Record<string, unknown>)
+        : undefined;
+
+    const codeRaw =
+      record?.code ??
+      record?.codigo ??
+      record?.regraViolada ??
+      errorNested?.code ??
+      errorNested?.codigo;
 
     return {
       message: (() => {
         const message = stringifyErrorValue(data);
         return message ? removeErrorCodePrefix(message) : undefined;
       })(),
-      code:
-        typeof record?.code === "string"
-          ? record.code
-          : record?.error &&
-              typeof record.error === "object" &&
-              typeof (record.error as Record<string, unknown>).code === "string"
-            ? ((record.error as Record<string, unknown>).code as string)
-            : undefined,
-      details: record?.errors ?? record?.details,
+      code: typeof codeRaw === "string" ? codeRaw : undefined,
+      details:
+        record?.errors ??
+        record?.erros ??
+        record?.details ??
+        record?.detalhes,
       fields: extractFieldErrors(data),
     };
   } catch {

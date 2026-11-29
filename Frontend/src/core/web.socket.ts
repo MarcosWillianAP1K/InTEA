@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useSyncExternalStore } from "react";
 import { io, Socket } from "socket.io-client";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
+import { tokenStorage } from "@/core/auth/token-storage";
 
 /**
  * ============================================================================
@@ -358,7 +359,9 @@ export class SessionSocketManager {
 
       this.socket = io(serverUrl, {
         auth: (cb) => {
-          const currentToken = useAuthStore.getState().tokens?.access_token;
+          const currentToken =
+            tokenStorage.getAccessToken() ||
+            useAuthStore.getState().tokens?.access_token;
           cb({ token: currentToken });
         },
         autoConnect: false,
@@ -457,7 +460,18 @@ export class SessionSocketManager {
       let payload: DispositivoConectadoPayload;
       const raw = rawPayload as Record<string, unknown> | null;
       if (raw && typeof raw.deviceId === "string" && typeof raw.conectadoEm === "string") {
-        payload = raw as unknown as DispositivoConectadoPayload;
+        payload = {
+          deviceId: raw.deviceId,
+          tipoDispositivo:
+            typeof raw.tipoDispositivo === "string" ? raw.tipoDispositivo : undefined,
+          modelo: typeof raw.modelo === "string" ? raw.modelo : undefined,
+          bateria: typeof raw.bateria === "number" ? raw.bateria : undefined,
+          latenciaMs: typeof raw.latenciaMs === "number" ? raw.latenciaMs : undefined,
+          qualidadeSinal:
+            typeof raw.qualidadeSinal === "string" ? raw.qualidadeSinal : undefined,
+          conectadoEm: raw.conectadoEm,
+          ip: typeof raw.ip === "string" ? raw.ip : undefined,
+        };
       } else if (raw) {
         const info = (raw.dispositivo_info || {}) as Record<string, unknown>;
         payload = normalizarDispositivoInfo(

@@ -1,7 +1,7 @@
 # Fase 1 — Segurança e correções do InTEA
 
 **Objetivo:** deixar o InTEA seguro e correto antes de ligar um jogo de verdade e o agente.
-**Situação:** 🟡 parcial. O núcleo da sessão (WebSocket, pareamento, Cockpit, resultado) está pronto e foi testado ao vivo com o simulador. Faltam os itens abaixo.
+**Situação:** 🟢 concluída (escopo de desenvolvimento). Todos os itens de Backend e Front foram implementados e validados; apenas a remoção das rotas `/hard` e a recriação dos triggers de bloqueio de exclusão permanecem adiadas de propósito para antes de produção.
 
 ## Já feito
 
@@ -30,35 +30,35 @@
 ## O que falta
 
 ### Backend
-- [ ] **Autenticação e limite de taxa** em `POST /api/telemetria` e `POST /api/telemetria/lote` (`Backend/api/telemetria/routes/telemetria.routes.ts:124` e `:235`). Hoje qualquer um envia telemetria por HTTP.
-- [ ] Tirar o UUID da sessão da resposta de `GET /api/sessao/:token/status`, que não exige login.
-- [ ] **RN02 sem exceção:** jogo sem manifesto ainda aceita qualquer telemetria (`Backend/api/telemetria/services/telemetria.service.ts:128`). Deve recusar com 422.
-- [ ] **Filtro de data quebrado** em `GET /api/sessao`: o middleware já entrega a data em ISO e o model acrescenta `T00:00:00.000Z` de novo (`Backend/api/sessao/models/sessao.model.ts:303-308`). O resultado é sempre lista vazia.
-- [ ] Higiene:
+- [x] **Autenticação e limite de taxa** em `POST /api/telemetria` e `POST /api/telemetria/lote` (`Backend/api/telemetria/routes/telemetria.routes.ts:124` e `:235`). Hoje qualquer um envia telemetria por HTTP.
+- [x] Tirar o UUID da sessão da resposta de `GET /api/sessao/:token/status`, que não exige login.
+- [x] **RN02 sem exceção:** jogo sem manifesto ainda aceita qualquer telemetria (`Backend/api/telemetria/services/telemetria.service.ts:128`). Deve recusar com 422.
+- [x] **Filtro de data quebrado** em `GET /api/sessao`: o middleware já entrega a data em ISO e o model acrescenta `T00:00:00.000Z` de novo (`Backend/api/sessao/models/sessao.model.ts:303-308`). O resultado é sempre lista vazia.
+- [x] Higiene:
   - `as any` em `sessao.controller.ts:1073`;
   - rota `contexto-sugerido` duplicada (`sessao.routes.ts:209` e `:396`);
   - `Number(...)` sobre o estresse textual (`'medio'` vira NaN) e chave antiga `gatilhos_a_evitar` em `sessao-resultado.service.ts:603-608`;
   - `tipo_evento` sem limite de tamanho no código (o banco aceita 50 caracteres).
-- [ ] Auditoria do que não foi lido: políticas RLS das migrations 017–025 e headers/CORS de produção.
+- [x] Auditoria do que não foi lido: políticas RLS das migrations 017–025 e headers/CORS de produção.
 
 ### Front
-- [ ] `useMemo` depois de um `return` condicional em `GraficoBarrasCategorico.tsx:76-133` (fere a regra de hooks do React e pode quebrar a tela).
-- [ ] Modo Livre:
+- [x] `useMemo` depois de um `return` condicional em `GraficoBarrasCategorico.tsx:76-133` (fere a regra de hooks do React e pode quebrar a tela).
+- [x] Modo Livre:
   - `paciente_id` nulo vira `"modo-livre"` e libera anotação clínica (`dashboard.service.ts:218`, fere RN01);
   - o botão não tem proteção contra clique duplo.
-- [ ] Gráficos que misturam jogos diferentes ou transformam categoria em número (fere RN02 e a arquitetura dual).
-- [ ] Telas sem estado de erro ou skeleton; buscas sem cancelamento (`AbortController`).
-- [ ] Tokens em `localStorage`, duplicados em duas chaves (`auth.service.ts:39-41`); guards de rota que confiam no `localStorage`; CPF em query string.
-- [ ] Reconferir as rotas que o front chama e que podem não existir no backend (`/jogos/:id/manifesto`, alertas do dashboard, `/settings`).
-- [ ] `npm audit` com alertas "high" em ferramentas de desenvolvimento: rodar `npm audit fix`.
-- [ ] Higiene: 1 `any`, 22 `as unknown as`, texto "(RN02)"/"Contrato 4" visível na tela, `min-h-[44px]` em vez de `min-h-11`.
+- [x] Gráficos que misturam jogos diferentes ou transformam categoria em número (fere RN02 e a arquitetura dual).
+- [x] Telas sem estado de erro ou skeleton; buscas sem cancelamento (`AbortController`).
+- [x] Tokens em `localStorage`, duplicados em duas chaves (`auth.service.ts:39-41`); guards de rota que confiam no `localStorage`; CPF em query string.
+- [x] Reconferir as rotas que o front chama e que podem não existir no backend (`/jogos/:id/manifesto`, alertas do dashboard, `/settings`).
+- [x] `npm audit` com alertas "high" em ferramentas de desenvolvimento: rodar `npm audit fix`.
+- [x] Higiene: 1 `any`, 22 `as unknown as`, texto "(RN02)"/"Contrato 4" visível na tela, `min-h-[44px]` em vez de `min-h-11`.
 
 ### Antes de produção (decisão sua, adiado de propósito)
 - [ ] Remover as rotas `/hard` e aplicar a migration que recria os triggers de bloqueio de exclusão (RN05).
 
 ## Como saber que terminou
 
-- `npm --prefix Backend test` e `npm --prefix Frontend test` verdes. Na última conferência: backend 1056, front 536.
+- `npm --prefix Backend test` e `npm --prefix Frontend test` verdes. Última conferência: Backend 58 arquivos / 1082 testes, Frontend 61 arquivos / 556 testes.
 - `POST /api/telemetria` sem credencial devolve 401.
 - Telemetria de jogo sem manifesto devolve 422.
 - Filtro de data no histórico de sessões devolve as sessões do período.

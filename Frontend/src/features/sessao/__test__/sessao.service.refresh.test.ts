@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { sessaoService } from "../services/sessao.service";
+import { tokenStorage } from "@/core/auth/token-storage";
 
 const API = "http://localhost:3000/api";
 
@@ -13,13 +14,20 @@ function resposta(status: number, body: unknown): Response {
 describe("sessaoService.buscarResultado — renovação de token em 401", () => {
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem("access_token", "expirado");
-    localStorage.setItem("refresh_token", "refresh-1");
+    sessionStorage.clear();
+    tokenStorage.setTokens({
+      access_token: "expirado",
+      refresh_token: "refresh-1",
+      token_type: "Bearer",
+      expires_in: 3600,
+    });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    tokenStorage.clear();
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("renova o token e repete a requisição com o token novo", async () => {
@@ -39,8 +47,9 @@ describe("sessaoService.buscarResultado — renovação de token em 401", () => 
     const r = await sessaoService.buscarResultado("s1");
 
     expect(r.sucesso).toBe(true);
-    expect(localStorage.getItem("access_token")).toBe("novo");
-    expect(localStorage.getItem("refresh_token")).toBe("refresh-2");
+    expect(tokenStorage.getAccessToken()).toBe("novo");
+    expect(tokenStorage.getRefreshToken()).toBe("refresh-2");
+    expect(localStorage.getItem("access_token")).toBeNull();
     const urls = fetchMock.mock.calls.map(([u]) => u);
     expect(urls.filter((u) => u.startsWith(`${API}/sessao/`))).toHaveLength(2);
   });

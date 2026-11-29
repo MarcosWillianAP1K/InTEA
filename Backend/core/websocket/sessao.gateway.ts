@@ -7,6 +7,7 @@ import {
 } from './sessao.reconnection.js';
 import { SocketRateLimiter } from './socket.limiter.js';
 import { SessaoModel, STATUS_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
+import { MAX_TIPO_EVENTO_LENGTH } from '../../api/telemetria/models/telemetria.model.js';
 import { PacienteModel } from '../../api/paciente/models/paciente.model.js';
 import { eventBus } from '../events/event-bus.js';
 import { AuditoriaService } from '../../api/auditoria/services/auditoria.service.js';
@@ -863,6 +864,14 @@ export class SessaoGateway {
       return {
         valido: false,
         erro: 'Campo obrigatório "tipo_evento" deve ser uma string não vazia',
+        codigo: 'TIPO_EVENTO_INVALIDO'
+      };
+    }
+
+    if (payload.tipo_evento.trim().length > MAX_TIPO_EVENTO_LENGTH) {
+      return {
+        valido: false,
+        erro: `Campo "tipo_evento" excede o limite de ${MAX_TIPO_EVENTO_LENGTH} caracteres`,
         codigo: 'TIPO_EVENTO_INVALIDO'
       };
     }

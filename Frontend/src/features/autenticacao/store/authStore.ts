@@ -7,7 +7,7 @@
  */
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type {
   UsuarioAutenticado,
   AuthTokens,
@@ -15,6 +15,7 @@ import type {
   LoginResponse,
 } from "../types/auth.types";
 import { authService } from "../services/auth.service";
+import { tokenStorage } from "@/core/auth/token-storage";
 import { SessionSocketManager } from "@/core/web.socket";
 import { useSessionStore } from "@/features/sessao/store/sessionStore";
 import { usePatientsStore } from "@/features/paciente/store/paciente.store";
@@ -32,13 +33,26 @@ function normalizarUsuarioStore(raw: unknown): UsuarioAutenticado | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   if ("user" in obj && obj.user && typeof obj.user === "object") {
-    const u = obj.user as Record<string, unknown>;
+    const u = obj.user as Partial<UsuarioAutenticado> & { is_admin?: unknown };
     const isAdmin = Boolean(u.is_super_admin ?? u.is_admin);
     return {
-      ...(u as unknown as UsuarioAutenticado),
+      id: typeof u.id === "string" ? u.id : "",
+      nome: typeof u.nome === "string" ? u.nome : "",
+      email: typeof u.email === "string" ? u.email : "",
+      clinica_id: typeof u.clinica_id === "string" ? u.clinica_id : null,
+      clinica_nome: typeof u.clinica_nome === "string" ? u.clinica_nome : undefined,
+      status_ativo: typeof u.status_ativo === "boolean" ? u.status_ativo : true,
       is_super_admin: isAdmin,
       role:
         u.role === "super_admin" || isAdmin ? "super_admin" : "terapeuta",
+      crefito: u.crefito,
+      registro_profissional: u.registro_profissional,
+      especialidade: u.especialidade,
+      avatar: u.avatar,
+      telefone: u.telefone,
+      tempo_experiencia_anos: u.tempo_experiencia_anos,
+      areas_foco: u.areas_foco,
+      created_at: u.created_at,
     };
   }
   return raw as UsuarioAutenticado;
@@ -48,6 +62,7 @@ export interface AuthStoreState {
   user: UsuarioAutenticado | null;
   tokens: AuthTokens | null;
   isAuthenticated: boolean;
+  sessaoValidadaServidor: boolean;
   loading: boolean;
   error: string | null;
 
@@ -68,6 +83,7 @@ export const useAuthStore = create<AuthStoreState>()(
       user: null,
       tokens: null,
       isAuthenticated: false,
+      sessaoValidadaServidor: false,
       loading: false,
       error: null,
 
@@ -88,10 +104,12 @@ export const useAuthStore = create<AuthStoreState>()(
             }
           }
 
+          const autenticado = Boolean(tokens?.access_token);
           set({
             user: usuario,
             tokens,
-            isAuthenticated: !!tokens?.access_token,
+            isAuthenticated: autenticado,
+            sessaoValidadaServidor: autenticado,
             loading: false,
             error: null,
           });
@@ -102,7 +120,12 @@ export const useAuthStore = create<AuthStoreState>()(
             erro instanceof Error
               ? erro.message
               : "Falha ao realizar autenticação no sistema.";
-          set({ loading: false, error: mensagem, isAuthenticated: false });
+          set({
+            loading: false,
+            error: mensagem,
+            isAuthenticated: false,
+            sessaoValidadaServidor: false,
+          });
           throw erro;
         }
       },
@@ -133,10 +156,23 @@ export const useAuthStore = create<AuthStoreState>()(
           const usuario = normalizarUsuarioStore(
             await authService.obterUsuarioAtual(),
           );
-          set({ user: usuario, isAuthenticated: true, loading: false });
+          set({
+            user: usuario,
+            isAuthenticated: true,
+            sessaoValidadaServidor: true,
+            loading: false,
+          });
           return usuario;
-        } catch {
-          set({ loading: false });
+        } catch (erro: unknown) {
+          const status =
+            erro && typeof erro === "object" && "status" in erro
+              ? (erro as { status?: number }).status
+              : undefined;
+          if (status === 401 || status === 403) {
+            get().limparSessao();
+            return null;
+          }
+          set({ loading: false, sessaoValidadaServidor: false });
           return null;
         }
       },
@@ -155,6 +191,7 @@ export const useAuthStore = create<AuthStoreState>()(
       },
 
       limparSessao: () => {
+        tokenStorage.clear();
         SessionSocketManager.getInstance().desconectar();
         useSessionStore.getState().reset();
         usePatientsStore.getState().reset();
@@ -162,8 +199,6 @@ export const useAuthStore = create<AuthStoreState>()(
         limparTodosRascunhosAnotacao();
         if (typeof window !== "undefined") {
           try {
-            window.sessionStorage.removeItem("token");
-            window.sessionStorage.removeItem("access_token");
             window.sessionStorage.removeItem("usuario_id");
           } catch {
             // Falha graciosa
@@ -173,6 +208,7 @@ export const useAuthStore = create<AuthStoreState>()(
           user: null,
           tokens: null,
           isAuthenticated: false,
+          sessaoValidadaServidor: false,
           loading: false,
           error: null,
         });
@@ -180,9 +216,9 @@ export const useAuthStore = create<AuthStoreState>()(
     }),
     {
       name: "intea:auth-store",
+      storage: createJSONStorage(() => sessionStorage),
       partialize: (state) => ({
         user: state.user,
-        tokens: state.tokens,
         isAuthenticated: state.isAuthenticated,
       }),
       onRehydrateStorage: () => (state) => {

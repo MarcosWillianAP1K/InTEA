@@ -8,6 +8,8 @@ import {
   type DadosResultadoSessao,
 } from "@/features/sessao/services/sessao.service";
 import type { SerieMetricaJogo } from "@/features/paciente/types/historico.types";
+import { GraficoBarrasCategorico } from "@/features/paciente/components/GraficoBarrasCategorico";
+import { IndicadorBooleanoMetrica } from "@/features/paciente/components/IndicadorBooleanoMetrica";
 import { BlocoAnotacoesClinicas } from "@/features/sessao/components/resultado/BlocoAnotacoesClinicas";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
@@ -121,28 +123,44 @@ function formatarHoraBr(isoDate?: string | null): string {
   });
 }
 
-function extrairValorNumerico(valor: string | number | boolean | null | undefined): number {
-  if (typeof valor === "number") return valor;
-  if (typeof valor === "boolean") return valor ? 1 : 0;
-  if (valor === null || valor === undefined) return 0;
-  const limpo = String(valor).replace(",", ".").match(/-?\d+(\.\d+)?/);
-  if (limpo) {
-    return Number(limpo[0]);
+const REGEX_NUMERO_COM_UNIDADE =
+  /^\s*(-?\d+(?:[.,]\d+)?)\s*(?:ms|s|seg|%|pts?|acertos?|erros?)?\s*$/i;
+
+function tentarExtrairNumero(
+  valor: string | number | boolean | null | undefined,
+): number | null {
+  if (typeof valor === "number") {
+    return Number.isFinite(valor) ? valor : null;
   }
-  const mapaCategorico: Record<string, number> = {
-    baixo: 1,
-    baixa: 1,
-    medio: 2,
-    media: 2,
-    médio: 2,
-    média: 2,
-    alto: 3,
-    alta: 3,
-    sim: 1,
-    nao: 0,
-    não: 0,
-  };
-  return mapaCategorico[String(valor).trim().toLowerCase()] ?? 1;
+  if (typeof valor === "boolean" || valor === null || valor === undefined) {
+    return null;
+  }
+  const match = String(valor).match(REGEX_NUMERO_COM_UNIDADE);
+  if (!match) return null;
+  const parsed = Number(match[1].replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function classificarTipoMetrica(
+  tipoDeclarado: string | undefined,
+  valores: Array<string | number | boolean | null | undefined>,
+): "numerica" | "categorica" | "ordinal" | "booleana" {
+  if (
+    tipoDeclarado === "numerica" ||
+    tipoDeclarado === "categorica" ||
+    tipoDeclarado === "ordinal" ||
+    tipoDeclarado === "booleana"
+  ) {
+    return tipoDeclarado;
+  }
+  const validos = valores.filter((v) => v !== null && v !== undefined);
+  if (validos.some((v) => typeof v === "boolean")) {
+    return "booleana";
+  }
+  if (validos.some((v) => tentarExtrairNumero(v) === null)) {
+    return "categorica";
+  }
+  return "numerica";
 }
 
 function formatarValorExibicao(
@@ -181,8 +199,10 @@ interface GraficoMetricaConstruido {
   idMetrica: string;
   nomeMetrica: string;
   unidadeMetrica: string;
+  tipoMetrica: "numerica" | "categorica" | "ordinal" | "booleana";
   tendencia?: string;
   pontos: PontoGraficoSessao[];
+  seriePolimorfica?: SerieMetricaJogo;
 }
 
 /**
@@ -666,11 +686,38 @@ export function ResultadoSessaoPage({
           });
         }
 
-        const pontosMapeados: PontoGraficoSessao[] = pontosOrdenados.map((p, idx) => {
+        const tipoMetrica = classificarTipoMetrica(
+          serieHist?.tipo_metrica,
+          pontosOrdenados.map((p) => p.valor),
+        );
+
+        if (tipoMetrica !== "numerica") {
+          return {
+            idMetrica,
+            nomeMetrica,
+            unidadeMetrica,
+            tipoMetrica,
+            tendencia: metricaAg?.tendencia,
+            pontos: [],
+            seriePolimorfica: {
+              id_metrica: idMetrica,
+              nome_metrica: nomeMetrica,
+              tipo_metrica: tipoMetrica,
+              unidade: serieHist?.unidade,
+              valores: serieHist?.valores,
+              pontos: pontosOrdenados,
+            },
+          };
+        }
+
+        const pontosMapeados: PontoGraficoSessao[] = [];
+        pontosOrdenados.forEach((p, idx) => {
+          const valorNumerico = tentarExtrairNumero(p.valor);
+          if (valorNumerico === null) return;
           const dataPt = formatarDataBr(p.data_hora || dataBaseSessao);
           const horaPt = formatarHoraBr(p.data_hora);
           const isSessaoAtual = p.sessao_id === dados.id;
-          return {
+          pontosMapeados.push({
             id: `sessao-${idMetrica}-${p.sessao_id || idx + 1}`,
             dataRotulo: dataPt,
             subRotulo: isSessaoAtual
@@ -679,17 +726,22 @@ export function ResultadoSessaoPage({
                 ? horaPt
                 : undefined,
             nomeMetrica,
-            valorNumerico: extrairValorNumerico(p.valor),
+            valorNumerico,
             valorExibicao: formatarValorExibicao(p.valor, serieHist?.unidade),
             acerto: true,
             intervencaoDda: null,
-          };
+          });
         });
+
+        if (pontosMapeados.length === 0) {
+          return null;
+        }
 
         return {
           idMetrica,
           nomeMetrica,
           unidadeMetrica,
+          tipoMetrica: "numerica",
           tendencia: metricaAg?.tendencia,
           pontos: pontosMapeados,
         };
@@ -705,12 +757,9 @@ export function ResultadoSessaoPage({
       );
 
       if (tentativasDaMetrica.length > 0) {
-        return {
-          idMetrica,
-          nomeMetrica,
-          unidadeMetrica,
-          tendencia: metricaAg?.tendencia,
-          pontos: tentativasDaMetrica.map((t, idx) => {
+        const pontosTentativas = tentativasDaMetrica
+          .filter((t) => Number.isFinite(Number(t.tempo_resposta_segundos)))
+          .map((t, idx) => {
             const dataIso = t.data_hora || dataBaseSessao;
             const dataPt = formatarDataBr(dataIso);
             const horaPt = formatarHoraBr(dataIso) || t.tempoFormatado;
@@ -725,7 +774,15 @@ export function ResultadoSessaoPage({
               acerto: t.acerto,
               intervencaoDda: !isModoLivre ? t.intervencaoDda : null,
             };
-          }),
+          });
+        if (pontosTentativas.length === 0) return null;
+        return {
+          idMetrica,
+          nomeMetrica,
+          unidadeMetrica,
+          tipoMetrica: "numerica",
+          tendencia: metricaAg?.tendencia,
+          pontos: pontosTentativas,
         };
       }
 
@@ -734,17 +791,54 @@ export function ResultadoSessaoPage({
       if (valorDominante === undefined || valorDominante === null) {
         return null;
       }
+
+      const tipoDominante = classificarTipoMetrica(serieHist?.tipo_metrica, [
+        valorDominante,
+      ]);
+
+      if (tipoDominante !== "numerica") {
+        return {
+          idMetrica,
+          nomeMetrica,
+          unidadeMetrica,
+          tipoMetrica: tipoDominante,
+          tendencia: metricaAg?.tendencia,
+          pontos: [],
+          seriePolimorfica: {
+            id_metrica: idMetrica,
+            nome_metrica: nomeMetrica,
+            tipo_metrica: tipoDominante,
+            unidade: serieHist?.unidade,
+            valores: serieHist?.valores,
+            pontos: [
+              {
+                sessao_id: dados.id,
+                data_hora: dataBaseSessao,
+                valor: valorDominante,
+                tendencia: metricaAg?.tendencia,
+              },
+            ],
+          },
+        };
+      }
+
+      const valorNumerico = tentarExtrairNumero(valorDominante);
+      if (valorNumerico === null) {
+        return null;
+      }
+
       return {
         idMetrica,
         nomeMetrica,
         unidadeMetrica,
+        tipoMetrica: "numerica",
         tendencia: metricaAg?.tendencia,
         pontos: [
           {
             id: `consolidado-${idMetrica}`,
             dataRotulo: dataFormatadaSessao,
             nomeMetrica,
-            valorNumerico: extrairValorNumerico(valorDominante),
+            valorNumerico,
             valorExibicao: formatarValorExibicao(valorDominante, serieHist?.unidade),
             acerto: true,
             intervencaoDda: null,
@@ -1015,9 +1109,14 @@ export function ResultadoSessaoPage({
                 {listaFinalGraficos.length === 0
                   ? "Sem registros de métricas para exibir na linha evolutiva"
                   : listaFinalGraficos.length === 1
-                    ? `Métrica: ${primeiroGrafico.nomeMetrica} • ${primeiroGrafico.pontos.length} ${
-                        primeiroGrafico.pontos.length === 1 ? "registro na data" : "registros por data"
-                      }`
+                    ? (() => {
+                        const qtdPontos =
+                          primeiroGrafico.seriePolimorfica?.pontos.length ??
+                          primeiroGrafico.pontos.length;
+                        return `Métrica: ${primeiroGrafico.nomeMetrica} • ${qtdPontos} ${
+                          qtdPontos === 1 ? "registro na data" : "registros por data"
+                        }`;
+                      })()
                     : "Comparativo das métricas do jogo com as sessões anteriores do paciente por data"}
               </p>
             </div>
@@ -1085,6 +1184,33 @@ export function ResultadoSessaoPage({
               className="w-full flex flex-col gap-5"
             >
               {listaFinalGraficos.map((grafico) => {
+                if (
+                  (grafico.tipoMetrica === "categorica" ||
+                    grafico.tipoMetrica === "ordinal") &&
+                  grafico.seriePolimorfica
+                ) {
+                  return (
+                    <GraficoBarrasCategorico
+                      key={grafico.idMetrica}
+                      serie={grafico.seriePolimorfica}
+                      titulo={grafico.nomeMetrica}
+                    />
+                  );
+                }
+
+                if (
+                  grafico.tipoMetrica === "booleana" &&
+                  grafico.seriePolimorfica
+                ) {
+                  return (
+                    <IndicadorBooleanoMetrica
+                      key={grafico.idMetrica}
+                      serie={grafico.seriePolimorfica}
+                      titulo={grafico.nomeMetrica}
+                    />
+                  );
+                }
+
                 const pontosGrafico = grafico.pontos;
                 const valoresNumericos = pontosGrafico.map((p) => p.valorNumerico);
                 const minValRaw = Math.min(...valoresNumericos);
@@ -1321,7 +1447,7 @@ export function ResultadoSessaoPage({
           )}
         </section>
 
-        {/* SLOT 3: Painel de Insights do Agente de IA (Contrato 4) */}
+        {/* SLOT 3: Painel de Insights do Agente de IA */}
         <section
           aria-labelledby="titulo-insights-ia"
           className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-col gap-4 text-card-foreground"
@@ -1335,7 +1461,7 @@ export function ResultadoSessaoPage({
                 Síntese do Agente de IA
               </h2>
               <p className="text-xs text-muted-foreground">
-                Análise do motor contextual (Contrato 4)
+                Análise do motor contextual adaptativo
               </p>
             </div>
           </div>
@@ -1377,7 +1503,7 @@ export function ResultadoSessaoPage({
                 </div>
               )}
 
-              {/* Lista de Observações do Contrato 4 */}
+              {/* Lista de observações da análise de IA */}
               <div className="flex flex-col gap-2.5 mt-1">
                 <span className="text-[11px] uppercase font-semibold text-muted-foreground">
                   Pareceres do Motor:

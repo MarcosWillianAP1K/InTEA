@@ -342,11 +342,36 @@ export const MOCK_EVENTOS_AUDITORIA: EventoAuditoria[] = [
   },
 ];
 
+/**
+ * Escapes CSV cell values and neutralizes formula injection prefixes (`=`, `+`, `-`, `@`, tab, CR).
+ */
+export function escapeCSV(valor: unknown): string {
+  if (valor === null || valor === undefined) return '""';
+  const textoBruto =
+    typeof valor === "object" ? JSON.stringify(valor) : String(valor);
+  const textoSeguro = /^[=+\-@\t\r]/.test(textoBruto)
+    ? `'${textoBruto}`
+    : textoBruto;
+  return `"${textoSeguro.replace(/"/g, '""')}"`;
+}
+
+function ehEstatisticasAuditoria(val: unknown): val is EstatisticasAuditoria {
+  return (
+    Boolean(val) &&
+    typeof val === "object" &&
+    "totalEventos" in (val as Record<string, unknown>) &&
+    typeof (val as { totalEventos?: unknown }).totalEventos === "number"
+  );
+}
+
 export const auditoriaAdminService = {
   /**
    * Lists unified audit trail events with support for search, filters, and pagination.
    */
-  listar: async (filtros?: FiltrosAuditoriaDTO): Promise<RespostaPaginadaAuditoria> => {
+  listar: async (
+    filtros?: FiltrosAuditoriaDTO,
+    options?: { signal?: AbortSignal },
+  ): Promise<RespostaPaginadaAuditoria> => {
     return await withFallback(
       async () => {
         const params: Record<string, string> = {};
@@ -383,7 +408,10 @@ export const auditoriaAdminService = {
               meta?: { page: number; limit: number; total: number; totalPages: number };
             }
           | RespostaPaginadaAuditoria
-        >("/admin/auditoria", { params });
+        >("/admin/auditoria", {
+          params,
+          ...(options?.signal ? { signal: options.signal } : {}),
+        });
 
         let eventosRaw: Array<Partial<EventoAuditoria> & Record<string, unknown>> = [];
         let total = 0;
@@ -522,22 +550,27 @@ export const auditoriaAdminService = {
   /**
    * Retrieves aggregated compliance statistics for the audit dashboard header.
    */
-  buscarEstatisticas: async (): Promise<EstatisticasAuditoria> => {
+  buscarEstatisticas: async (
+    options?: { signal?: AbortSignal },
+  ): Promise<EstatisticasAuditoria> => {
     return await withFallback(
       async () => {
         const resposta = await http.get<{
           data?: { estatisticas?: EstatisticasAuditoria } | EstatisticasAuditoria;
           estatisticas?: EstatisticasAuditoria;
-        } | EstatisticasAuditoria>("/admin/auditoria/estatisticas");
+        } | EstatisticasAuditoria>(
+          "/admin/auditoria/estatisticas",
+          ...(options?.signal ? [{ signal: options.signal }] : []),
+        );
 
         if (resposta && typeof resposta === "object") {
           if ("data" in resposta && resposta.data) {
-            const d = resposta.data as Record<string, unknown>;
+            const d = resposta.data as { estatisticas?: EstatisticasAuditoria } & Record<string, unknown>;
             if ("estatisticas" in d && d.estatisticas) {
-              return d.estatisticas as EstatisticasAuditoria;
+              return d.estatisticas;
             }
-            if ("totalEventos" in d) {
-              return d as unknown as EstatisticasAuditoria;
+            if (ehEstatisticasAuditoria(d)) {
+              return d;
             }
           }
           if ("estatisticas" in resposta && resposta.estatisticas) {
@@ -600,12 +633,6 @@ export const auditoriaAdminService = {
       "Descricao",
       "Detalhes Contextuais",
     ];
-
-    const escapeCSV = (valor: unknown): string => {
-      if (valor === null || valor === undefined) return '""';
-      const texto = typeof valor === "object" ? JSON.stringify(valor) : String(valor);
-      return `"${texto.replace(/"/g, '""')}"`;
-    };
 
     const normalizados = eventos.map((ev) =>
       normalizarEventoAuditoria(ev as EventoAuditoria & Record<string, unknown>)

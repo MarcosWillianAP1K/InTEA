@@ -18,6 +18,7 @@ import { AuditoriaController } from '../../auditoria/controllers/auditoria.contr
 import { AuditoriaModel, AuditoriaSessao } from '../../auditoria/models/auditoria.model.js';
 import '../../auditoria/listeners/auditoria.listener.js';
 import { TelemetriaService } from '../../telemetria/services/telemetria.service.js';
+import { JogoModel } from '../../jogos/models/jogo.model.js';
 import { SessaoGateway } from '../../../core/websocket/sessao.gateway.js';
 import { Server as SocketIOServer } from 'socket.io';
 import { supabase } from '../../../core/supabase/supabase.client.js';
@@ -91,6 +92,23 @@ describe('Task 1.4: Suíte Integrada de Ciclo de Sessão e Telemetria', () => {
 
       vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
         return token === sessionToken ? estadoSessao : null;
+      });
+
+      vi.spyOn(JogoModel, 'buscarPorId').mockResolvedValue({
+        id: jogoId,
+        nome: 'Jogo E2E',
+        descricao: 'Desc',
+        versao: '1.0.0',
+        status_jogo: 'ativo',
+        manifesto_json: {
+          id_jogo: 'jogo-e2e',
+          nome: 'Jogo E2E',
+          versao: '1.0.0',
+          metricas_suportadas: [
+            { id_metrica: 'toque_alvo', tipo_metrica: 'numerica' },
+            { id_metrica: 'pontuacao', tipo_metrica: 'numerica' },
+          ],
+        },
       });
 
       vi.spyOn(SessaoModel, 'atualizarStatus').mockImplementation(async (id: string, status) => {

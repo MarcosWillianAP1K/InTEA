@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ShieldCheck,
@@ -11,12 +11,14 @@ import {
   RotateCw,
   ArrowLeft,
   CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { auditoriaAdminService } from "../services/auditoriaAdmin.service";
 import type { EventoAuditoria, EstatisticasAuditoria } from "../types/admin.types";
 import { TabelaAuditoria } from "../components/TabelaAuditoria";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 import { toast } from "sonner";
 
 /**
@@ -44,28 +46,52 @@ export function AuditoriaAdminPage() {
     alertasSeguranca: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
 
-  const carregarDados = async () => {
+  const carregarDados = useCallback(async (signal?: AbortSignal) => {
     try {
       setLoading(true);
+      setErro(null);
+      const reqOpts = signal ? { signal } : undefined;
       const [respostaEventos, dadosStats] = await Promise.all([
-        auditoriaAdminService.listar({ limit: 100 }),
-        auditoriaAdminService.buscarEstatisticas(),
+        auditoriaAdminService.listar({ limit: 100 }, reqOpts),
+        auditoriaAdminService.buscarEstatisticas(reqOpts),
       ]);
+      if (signal?.aborted) return;
 
       setEventos(respostaEventos.data || []);
       setEstatisticas(dadosStats);
-    } catch (err) {
+    } catch (err: unknown) {
+      if (
+        signal?.aborted ||
+        (err &&
+          typeof err === "object" &&
+          "isCancelledError" in err &&
+          (err as { isCancelledError?: boolean }).isCancelledError)
+      ) {
+        return;
+      }
       console.error("[AuditoriaAdminPage] Erro ao carregar dados de auditoria:", err);
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Falha ao carregar registros da trilha de auditoria.";
+      setErro(msg);
       toast.error("Falha ao carregar registros da trilha de auditoria.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void carregarDados();
-  }, []);
+    const controller = new AbortController();
+    void carregarDados(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [carregarDados]);
 
   return (
     <div className="flex flex-1 flex-col gap-6 w-full max-w-7xl mx-auto py-2 pb-12 overflow-x-hidden">
@@ -106,7 +132,7 @@ export function AuditoriaAdminPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={carregarDados}
+            onClick={() => void carregarDados()}
             disabled={loading}
             className="h-10 text-xs font-semibold gap-2 border-border hover:bg-surface-alt rounded-xl cursor-pointer"
             data-testid="botao-atualizar-auditoria"
@@ -116,6 +142,32 @@ export function AuditoriaAdminPage() {
           </Button>
         </div>
       </div>
+
+      {erro && !loading && (
+        <div
+          data-testid="auditoria-error-state"
+          role="alert"
+          className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Falha ao carregar trilha de auditoria
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">{erro}</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void carregarDados()}
+            className="min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+          >
+            Tentar novamente
+          </Button>
+        </div>
+      )}
 
       {/* Grid de Cards de Métricas e Indicadores de Governança (Padrão PainelPage) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -129,9 +181,9 @@ export function AuditoriaAdminPage() {
               <FileText className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : estatisticas.totalEventos}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.totalEventos}
+          </div>
           <span className="text-xs text-muted-foreground flex items-center gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             Trilha append-only imutável
@@ -148,9 +200,9 @@ export function AuditoriaAdminPage() {
               <Users className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : estatisticas.acessosProntuario}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.acessosProntuario}
+          </div>
           <span className="text-xs text-muted-foreground">
             Consultas e evoluções de pacientes
           </span>
@@ -166,9 +218,9 @@ export function AuditoriaAdminPage() {
               <Activity className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : estatisticas.sessoesEIntervencoes}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.sessoesEIntervencoes}
+          </div>
           <span className="text-xs text-muted-foreground">
             Pareamento, telemetria e IA em tempo real
           </span>
@@ -184,9 +236,9 @@ export function AuditoriaAdminPage() {
               <ShieldAlert className="h-4 w-4" />
             </div>
           </div>
-          <span className="text-3xl font-extrabold text-foreground">
-            {loading ? "..." : estatisticas.alertasSeguranca}
-          </span>
+          <div className="text-3xl font-extrabold text-foreground">
+            {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.alertasSeguranca}
+          </div>
           <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
             {estatisticas.alertasSeguranca > 0
               ? "Tentativas bloqueadas (403 Forbidden)"
@@ -199,7 +251,7 @@ export function AuditoriaAdminPage() {
       <TabelaAuditoria
         eventos={eventos}
         loading={loading}
-        onRecarregar={carregarDados}
+        onRecarregar={() => void carregarDados()}
       />
     </div>
   );

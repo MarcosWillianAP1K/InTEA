@@ -5,6 +5,7 @@
  */
 
 import { http, withFallback, ENDPOINTS } from "@/core/api";
+import { tokenStorage } from "@/core/auth/token-storage";
 import type {
   LoginPayload,
   LoginResponse,
@@ -25,39 +26,20 @@ import {
   redefinirSenhaMock,
 } from "../types/bdmock";
 
-const TOKEN_KEY = "access_token";
-const REFRESH_TOKEN_KEY = "refresh_token";
-
 /**
- * Persists authentication tokens securely into browser local storage.
+ * Persists authentication tokens exclusively in sessionStorage via tokenStorage.
  *
  * @param tokens - Authentication bundle containing access and refresh tokens.
  */
 function salvarTokens(tokens: AuthTokens): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(TOKEN_KEY, tokens.access_token);
-    if (tokens.refresh_token) {
-      localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refresh_token);
-    }
-  } catch {
-    // Falha silenciosa em ambientes sem localStorage
-  }
+  tokenStorage.setTokens(tokens);
 }
 
 /**
- * Removes all authentication tokens from local and session storage.
+ * Removes all authentication tokens from session and local storage.
  */
 function removerTokens(): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-    localStorage.removeItem("token");
-    sessionStorage.removeItem("token");
-  } catch {
-    // Falha silenciosa
-  }
+  tokenStorage.clear();
 }
 
 export const authService = {
@@ -68,11 +50,7 @@ export const authService = {
   login: async (payload: LoginPayload): Promise<LoginResponse> => {
     return await withFallback(
       async () => {
-        const resposta = await http.post<LoginResponse>(
-          ENDPOINTS.AUTH.LOGIN,
-          payload,
-        );
-        type RawData = {
+        interface RawLoginData {
           tokens?: AuthTokens;
           token?: AuthTokens;
           user?: UsuarioAutenticado;
@@ -80,8 +58,12 @@ export const authService = {
           refresh_token?: string | null;
           token_type?: string;
           expires_in?: number;
-        };
-        const dataObj = resposta.data as unknown as RawData | undefined;
+        }
+        const resposta = await http.post<
+          LoginResponse & { data?: RawLoginData }
+        >(ENDPOINTS.AUTH.LOGIN, payload);
+
+        const dataObj = resposta.data;
         let token: AuthTokens | undefined = dataObj?.token || dataObj?.tokens;
 
         if (!token && dataObj?.access_token) {
@@ -132,10 +114,7 @@ export const authService = {
    * Renews access token using stored refresh token.
    */
   refresh: async (): Promise<AuthTokens> => {
-    const refreshToken =
-      typeof window !== "undefined"
-        ? localStorage.getItem(REFRESH_TOKEN_KEY) || undefined
-        : undefined;
+    const refreshToken = tokenStorage.getRefreshToken();
 
     return await withFallback(
       async () => {
@@ -318,11 +297,7 @@ export const authService = {
   },
 
   estaAutenticado: (): boolean => {
-    if (typeof window === "undefined") return false;
-    const token =
-      localStorage.getItem(TOKEN_KEY) ||
-      localStorage.getItem("token") ||
-      null;
+    const token = tokenStorage.getAccessToken() ?? null;
     return validarTokenMock(token);
   },
 };

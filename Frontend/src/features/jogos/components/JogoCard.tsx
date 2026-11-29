@@ -1,4 +1,4 @@
-import { Play, FlaskConical } from "lucide-react";
+import { Play, FlaskConical, Loader2 } from "lucide-react";
 import type { Jogo } from "../types";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -8,6 +8,7 @@ interface JogoCardProps {
   jogo: Jogo;
   onIniciarSessao: (jogo: Jogo) => void;
   onModoLivre: (jogo: Jogo) => void;
+  isIniciandoModoLivre?: boolean;
 }
 
 /**
@@ -21,6 +22,7 @@ export function JogoCard({
   jogo,
   onIniciarSessao,
   onModoLivre,
+  isIniciandoModoLivre = false,
 }: JogoCardProps) {
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-border bg-card text-card-foreground p-4.5 shadow-xs transition-all hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md">
@@ -30,7 +32,7 @@ export function JogoCard({
           {jogo.bannerUrl ? (
             <img
               src={jogo.bannerUrl}
-              alt={jogo.titulo || (jogo as unknown as { nome?: string }).nome || "Jogo"}
+              alt={jogo.titulo || jogo.nome || "Jogo"}
               className="h-full w-full object-cover"
             />
           ) : (
@@ -43,7 +45,7 @@ export function JogoCard({
         <div className="flex flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-bold text-foreground tracking-tight">
-              {jogo.titulo || (jogo as unknown as { nome?: string }).nome}
+              {jogo.titulo || jogo.nome}
             </h3>
             <Badge
               variant="secondary"
@@ -71,7 +73,7 @@ export function JogoCard({
             })()}
           </div>
           <p className="text-xs text-muted-foreground line-clamp-1">
-            {jogo.descricaoClinica || (jogo as unknown as { descricao?: string }).descricao}
+            {jogo.descricaoClinica || jogo.descricao}
           </p>
         </div>
       </div>
@@ -81,11 +83,17 @@ export function JogoCard({
         <Button
           type="button"
           variant="outline"
+          aria-label="Modo Livre"
+          disabled={isIniciandoModoLivre}
           onClick={() => onModoLivre(jogo)}
-          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border-2 border-primary text-primary bg-transparent px-4 py-2 h-auto text-xs font-semibold shadow-2xs transition-all hover:bg-primary/10"
+          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border-2 border-primary text-primary bg-transparent px-4 py-2 h-auto text-xs font-semibold shadow-2xs transition-all hover:bg-primary/10 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          Modo Livre
+          {isIniciandoModoLivre ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Play className="h-3.5 w-3.5 fill-current" />
+          )}
+          {isIniciandoModoLivre ? "Iniciando..." : "Modo Livre"}
         </Button>
 
         <Button

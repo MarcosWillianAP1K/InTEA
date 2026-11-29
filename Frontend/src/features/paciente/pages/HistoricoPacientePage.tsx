@@ -179,15 +179,18 @@ export function HistoricoPacientePage() {
    *
    * @param id - UUID of the patient.
    */
-  const carregarDadosPaciente = useCallback(async (id: string) => {
+  const carregarDadosPaciente = useCallback(async (id: string, signal?: AbortSignal) => {
     try {
-      const dados = await pacienteService.buscarPorId(id);
+      const reqOpts = signal ? { signal } : undefined;
+      const dados = await pacienteService.buscarPorId(id, reqOpts);
+      if (signal?.aborted) return;
       setPaciente(dados);
 
       if (typeof pacienteService.listarTerapeutasVinculados === "function") {
         const vinculados = await pacienteService
-          .listarTerapeutasVinculados(id)
+          .listarTerapeutasVinculados(id, reqOpts)
           .catch(() => [] as EspecialistaVinculado[]);
+        if (signal?.aborted) return;
         if (vinculados.length > 0) {
           setEspecialistasEquipe(vinculados);
           return;
@@ -228,22 +231,29 @@ export function HistoricoPacientePage() {
    * @param filtrosAtivos - Currently applied date and specialist filters.
    */
   const carregarHistorico = useCallback(
-    async (id: string, jogoId: string | null, filtrosAtivos: FiltrosHistorico) => {
+    async (
+      id: string,
+      jogoId: string | null,
+      filtrosAtivos: FiltrosHistorico,
+      signal?: AbortSignal,
+    ) => {
       try {
         setErroHttp(null);
+        const reqOpts = signal ? { signal } : undefined;
 
         // Busca sessões reais do paciente na mesma rota usada em PerfilPacientePage (/api/sessao?pacienteId=:id)
         const promessaSessoesPaciente = sessaoService
-          .listar({ pacienteId: id, limit: 100 })
+          .listar({ pacienteId: id, limit: 100 }, reqOpts)
           .then((res) => res?.data || [])
           .catch(() => [] as Sessao[]);
 
         if (jogoId) {
           const [resGeral, resDetalhe, listaSessoesPaciente] = await Promise.all([
-            pacienteService.buscarHistoricoGeral(id, filtrosAtivos),
-            pacienteService.buscarHistoricoJogo(id, jogoId, filtrosAtivos),
+            pacienteService.buscarHistoricoGeral(id, filtrosAtivos, reqOpts),
+            pacienteService.buscarHistoricoJogo(id, jogoId, filtrosAtivos, reqOpts),
             promessaSessoesPaciente,
           ]);
+          if (signal?.aborted) return;
 
           setEngajamento(resGeral.engajamento);
           setJogos(resGeral.jogos || []);
@@ -261,9 +271,10 @@ export function HistoricoPacientePage() {
         } else {
           // Visão Geral: Consulta engajamento geral, catálogo de jogos e sessões do paciente
           const [resGeral, listaSessoesPaciente] = await Promise.all([
-            pacienteService.buscarHistoricoGeral(id, filtrosAtivos),
+            pacienteService.buscarHistoricoGeral(id, filtrosAtivos, reqOpts),
             promessaSessoesPaciente,
           ]);
+          if (signal?.aborted) return;
 
           setEngajamento(resGeral.engajamento);
           setJogos(resGeral.jogos || []);
@@ -284,7 +295,7 @@ export function HistoricoPacientePage() {
                   const idDoJogo = j.jogo_id || String(j.id || "");
                   return idDoJogo
                     ? pacienteService
-                        .buscarHistoricoJogo(id, idDoJogo, filtrosAtivos)
+                        .buscarHistoricoJogo(id, idDoJogo, filtrosAtivos, reqOpts)
                         .catch(() => null)
                     : Promise.resolve(null);
                 }),
@@ -298,18 +309,36 @@ export function HistoricoPacientePage() {
               // Ignora falha silenciosamente
             }
           }
+          if (signal?.aborted) return;
 
           setSessoesLinhaDoTempo(
             mesclarSessoesSemDuplicatas(sessoesDaListagem, sessoesDosJogos),
           );
         }
       } catch (err: unknown) {
+        if (
+          signal?.aborted ||
+          (err &&
+            typeof err === "object" &&
+            "isCancelledError" in err &&
+            (err as { isCancelledError?: boolean }).isCancelledError)
+        ) {
+          return;
+        }
         setIsRefreshing(false);
         setIsLoading(false);
         console.error("[HistoricoPacientePage.carregarHistorico] Erro:", err);
-        const errObj = err as { response?: { status?: number; data?: { error?: string } }; message?: string };
-        const status = errObj.response?.status;
-        const msg = errObj.response?.data?.error || errObj.message || "Falha ao carregar histórico longitudinal.";
+        const errObj = err as {
+          status?: number;
+          statusCode?: number;
+          response?: { status?: number; data?: { error?: string } };
+          message?: string;
+        };
+        const status = errObj.status ?? errObj.statusCode ?? errObj.response?.status;
+        const msg =
+          errObj.response?.data?.error ||
+          errObj.message ||
+          "Falha ao carregar histórico longitudinal.";
 
         setErroHttp({ status, mensagem: msg });
         if (status === 403) {
@@ -318,8 +347,10 @@ export function HistoricoPacientePage() {
           toast.error("Não foi possível carregar o histórico clínico.");
         }
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (!signal?.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [],
@@ -329,16 +360,19 @@ export function HistoricoPacientePage() {
   useEffect(() => {
     if (!pacienteId) return;
 
-    let isMounted = true;
+    const controller = new AbortController();
     setIsLoading(true);
 
-    void carregarDadosPaciente(pacienteId);
-    void carregarHistorico(pacienteId, jogoSelecionadoId, filtros).finally(() => {
-      if (!isMounted) return;
-    });
+    void carregarDadosPaciente(pacienteId, controller.signal);
+    void carregarHistorico(
+      pacienteId,
+      jogoSelecionadoId,
+      filtros,
+      controller.signal,
+    );
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
   }, [pacienteId, carregarDadosPaciente, carregarHistorico, jogoSelecionadoId, filtros]);
 

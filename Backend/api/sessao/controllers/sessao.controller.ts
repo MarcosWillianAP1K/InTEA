@@ -840,7 +840,6 @@ export class SessaoController {
       res.status(200).json({
         data: {
           sessao: {
-            id: sessao.id,
             session_token: sessao.session_token,
             status_sessao: sessao.status_sessao,
             modo_sessao: sessao.modo_sessao,
@@ -1070,7 +1069,7 @@ export class SessaoController {
       const sugestao = await SessaoContextoDdaService.obterContextoSugerido(pacienteId);
 
       // Compatibilidade com teste e envelope do contexto sugerido por IA
-      if ('sugestao_ia' in (sugestao as any) && !(sugestao as any).nivel_estresse_sugerido) {
+      if ('sugestao_ia' in sugestao && !sugestao.nivel_estresse_sugerido) {
         res.status(200).json({
           data: sugestao,
           message: 'Contexto DDA sugerido pela IA recuperado com sucesso.',

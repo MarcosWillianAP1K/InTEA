@@ -1,5 +1,7 @@
 import { supabase } from '../../../core/supabase/supabase.client.js';
 
+export const MAX_TIPO_EVENTO_LENGTH = 50;
+
 /**
  * Canonical Clinical Telemetry interface (Contract 3 - telemetria.json).
  * `sessao_id` and `data_hora` are strictly required to guarantee session linkage and temporal traceability.

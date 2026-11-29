@@ -114,6 +114,45 @@ pacienteRoutes.get('/', authMiddleware, validarIntervaloHistorico, PacienteContr
 
 /**
  * @swagger
+ * /api/paciente/buscar:
+ *   post:
+ *     summary: Busca pacientes enviando filtros sensíveis (como CPF) no corpo da requisição
+ *     tags: [Paciente]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               cpf:
+ *                 type: string
+ *               nome:
+ *                 type: string
+ *               idadeMin:
+ *                 type: integer
+ *               idadeMax:
+ *                 type: integer
+ *               incluirInativos:
+ *                 type: boolean
+ *               all:
+ *                 type: boolean
+ *               page:
+ *                 type: integer
+ *               limit:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Lista de pacientes filtrada retornada com sucesso
+ *       401:
+ *         description: Não autorizado (token JWT ausente ou inválido)
+ */
+pacienteRoutes.post('/buscar', authMiddleware, PacienteController.buscar);
+
+/**
+ * @swagger
  * /api/paciente/{id}:
  *   get:
  *     summary: Busca dados e prontuário do paciente (com verificação de vínculo)
