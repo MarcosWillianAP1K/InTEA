@@ -15,6 +15,19 @@ export interface TelemetriaEvento {
     valor: unknown;
   };
   data_hora: string;
+  id_evento?: string;
+}
+
+/** Resposta do lote de telemetria: o jogo reenvia só o que voltou com ERRO_PERSISTENCIA. */
+export interface RecusaEventoTelemetria {
+  id_evento: string;
+  codigo: string;
+  motivo: string;
+}
+
+export interface ResultadoLoteTelemetria {
+  aceitos: string[];
+  recusados: RecusaEventoTelemetria[];
 }
 
 export class TelemetriaModel {
@@ -84,6 +97,27 @@ export class TelemetriaModel {
       console.error('[TelemetriaModel] Exceção ao registrar lote de telemetria:', err);
       return null;
     }
+  }
+
+  /**
+   * Grava o lote ignorando eventos já gravados (mesmo sessao_id + id_evento).
+   * Lança erro se o banco falhar, para o chamador avisar o jogo.
+   */
+  static async registrarLoteIdempotente(eventos: Array<TelemetriaEvento & { id_evento: string }>): Promise<void> {
+    if (eventos.length === 0) return;
+    const { error } = await supabase
+      .from('telemetria_evento')
+      .upsert(
+        eventos.map((e) => ({
+          sessao_id: e.sessao_id,
+          id_evento: e.id_evento,
+          tipo_evento: e.tipo_evento,
+          dados: e.dados,
+          data_hora: e.data_hora,
+        })),
+        { onConflict: 'sessao_id,id_evento', ignoreDuplicates: true }
+      );
+    if (error) throw new Error(`Falha ao gravar lote de telemetria: ${error.message}`);
   }
 
   /**

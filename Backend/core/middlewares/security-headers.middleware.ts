@@ -191,6 +191,8 @@ export const corsOptions: CorsOptions = {
     ...(process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST) ? ['x-skip-rate-limit'] : []),
     'session-token',
     'x-session-token',
+    'device-token',
+    'x-device-token',
   ],
   maxAge: 86400, // 24 horas de cache para preflight OPTIONS
 };

@@ -53,6 +53,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
+    vi.spyOn(SessaoModel, 'validarDeviceToken').mockImplementation(async (_sessaoId: string, t: string) => t === 'device-token-teste');
     resetarRateLimits();
     const srv = await iniciarServidorTeste();
     server = srv.server;
@@ -98,7 +99,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
     expect(res.status).toBe(401);
   });
 
-  it('POST /api/telemetria com session-token inexistente, expirado ou finalizado deve devolver 401', async () => {
+  it('POST /api/telemetria com session-token inexistente, device-token errado ou sessão finalizada deve devolver 401', async () => {
     vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValueOnce(null);
     const resInvalido = await fetch(`${baseUrl}/api/telemetria`, {
       method: 'POST',
@@ -114,15 +115,14 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
     });
     expect(resInvalido.status).toBe(401);
 
-    vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValueOnce({
-      ...sessaoAtiva,
-      expira_em: new Date(Date.now() - 60_000).toISOString(),
-    });
+    // Saber o PIN não basta: sem o device_token do /parear a gravação é recusada
+    vi.spyOn(SessaoModel, 'buscarPorToken').mockResolvedValueOnce(sessaoAtiva);
     const resExpirado = await fetch(`${baseUrl}/api/telemetria`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'session-token': sessaoAtiva.session_token,
+        'device-token': 'token-de-outro-dispositivo',
       },
       body: JSON.stringify({
         token_sessao: sessaoAtiva.session_token,
@@ -141,6 +141,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
       headers: {
         'Content-Type': 'application/json',
         'x-session-token': sessaoAtiva.session_token,
+        'device-token': 'device-token-teste',
       },
       body: JSON.stringify({
         token_sessao: sessaoAtiva.session_token,
@@ -159,6 +160,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
       headers: {
         'Content-Type': 'application/json',
         'session-token': sessaoAtiva.session_token,
+        'device-token': 'device-token-teste',
       },
       body: JSON.stringify({
         sessao_id: '99999999-9999-4999-a999-999999999999',
@@ -188,6 +190,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
       headers: {
         'Content-Type': 'application/json',
         'session-token': sessaoAtiva.session_token,
+        'device-token': 'device-token-teste',
       },
       body: JSON.stringify({
         sessao_id: sessaoAtiva.id,
@@ -308,6 +311,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
         headers: {
           'Content-Type': 'application/json',
           'session-token': sessaoAtiva.session_token,
+          'device-token': 'device-token-teste',
         },
         body: JSON.stringify({
           sessao_id: sessaoAtiva.id,
@@ -324,6 +328,7 @@ describe('Telemetria HTTP — Autenticação e Rate Limiting', () => {
       headers: {
         'Content-Type': 'application/json',
         'session-token': sessaoAtiva.session_token,
+        'device-token': 'device-token-teste',
       },
       body: JSON.stringify({
         sessao_id: sessaoAtiva.id,

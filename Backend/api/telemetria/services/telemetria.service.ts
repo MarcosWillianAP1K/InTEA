@@ -12,7 +12,13 @@
 // - Sessões Clínicas gravam telemetria na tabela 'telemetria_evento'.
 // ==============================================================================
 
-import { TelemetriaModel, TelemetriaEvento, MAX_TIPO_EVENTO_LENGTH } from '../models/telemetria.model.js';
+import {
+  TelemetriaModel,
+  TelemetriaEvento,
+  MAX_TIPO_EVENTO_LENGTH,
+  RecusaEventoTelemetria,
+  ResultadoLoteTelemetria,
+} from '../models/telemetria.model.js';
 import { SessaoModel, MODO_SESSAO, STATUS_SESSAO, Sessao } from '../../sessao/models/sessao.model.js';
 import { JogoModel, ManifestoJogo } from '../../jogos/models/jogo.model.js';
 import { MetricaValidator } from '../../jogos/validators/metrica.validator.js';
@@ -297,6 +303,67 @@ export class TelemetriaService {
       total: resultado ? resultado.length : 0,
       dados: resultado || undefined,
     };
+  }
+
+  /**
+   * Lote do jogo com idempotência por id_evento: cada evento é aceito ou recusado
+   * sozinho, e um reenvio do mesmo id_evento não duplica a linha no banco.
+   */
+  static async persistirLoteIdempotente(
+    sessaoIdentificador: string,
+    eventos: Array<EntradaTelemetriaEvento & { id_evento: string }>
+  ): Promise<ResultadoLoteTelemetria> {
+    const recusarTodos = (codigo: string, motivo: string): ResultadoLoteTelemetria => ({
+      aceitos: [],
+      recusados: eventos.map((e) => ({ id_evento: e.id_evento, codigo, motivo })),
+    });
+    if (eventos.length === 0) return { aceitos: [], recusados: [] };
+
+    const sessao = await this.resolverSessao(sessaoIdentificador);
+    if (!sessao) return recusarTodos('SESSAO_NAO_ENCONTRADA', 'Sessão não encontrada.');
+
+    // 'pausada' entra porque o jogo pode descarregar o buffer logo depois do comando de pausa
+    const statusAceitos: string[] = [STATUS_SESSAO.EM_ANDAMENTO, STATUS_SESSAO.PAUSADA];
+    if (!statusAceitos.includes(sessao.status_sessao)) {
+      return recusarTodos('SESSAO_INATIVA', `A sessão está no status '${sessao.status_sessao}'.`);
+    }
+
+    // RN01: modo livre recebe e descarta
+    if (sessao.modo_sessao === MODO_SESSAO.MODO_LIVRE || !sessao.paciente_id) {
+      return { aceitos: eventos.map((e) => e.id_evento), recusados: [] };
+    }
+
+    const jogo = sessao.jogo_id ? await this.resolverJogoComCache(sessao.jogo_id) : null;
+    const manifesto = jogo?.manifesto_json ?? null;
+    const recusados: RecusaEventoTelemetria[] = [];
+    const validos = eventos.filter((evt) => {
+      const validacao = this.validarEventoRN02(evt, manifesto);
+      if (!validacao.valido) {
+        recusados.push({ id_evento: evt.id_evento, codigo: 'RN02_VIOLACAO', motivo: validacao.motivo || 'Métrica incompatível com o manifesto (RN02).' });
+      }
+      return validacao.valido;
+    });
+
+    try {
+      await TelemetriaModel.registrarLoteIdempotente(
+        validos.map((e) => ({
+          sessao_id: sessao.id,
+          id_evento: e.id_evento,
+          tipo_evento: e.tipo_evento.trim(),
+          dados: e.dados,
+          data_hora: e.data_hora || new Date().toISOString(),
+        }))
+      );
+    } catch (erro) {
+      console.error('[TelemetriaService] Falha ao gravar lote idempotente:', erro);
+      const motivo = 'Falha ao gravar; reenvie o evento com o mesmo id_evento.';
+      return {
+        aceitos: [],
+        recusados: [...recusados, ...validos.map((e) => ({ id_evento: e.id_evento, codigo: 'ERRO_PERSISTENCIA', motivo }))],
+      };
+    }
+
+    return { aceitos: validos.map((e) => e.id_evento), recusados };
   }
 
   /**

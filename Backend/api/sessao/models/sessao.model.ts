@@ -5,6 +5,7 @@
 import { supabase } from "../../../core/supabase/supabase.client.js";
 import { CriarSessaoDTO, DispositivoInfoDTO, FiltrosSessaoDTO, RespostaListagemSessao } from "../dtos/sessao.dto.js";
 import { TerapeutaResumoPublico } from "../../../core/types/terapeuta-resumo.js";
+import { deviceTokenConfere } from "../../../core/auth/device-token.js";
 
 export const MODO_SESSAO = {
   SESSAO_CLINICA: 'sessao_clinica',
@@ -27,7 +28,7 @@ export const STATUS_SESSAO = {
 export type StatusSessao = (typeof STATUS_SESSAO)[keyof typeof STATUS_SESSAO];
 
 export const SELECT_SESSAO_RELACIONAL =
-  '*, paciente:paciente_id(id, nome, data_nascimento), jogo:jogo_id(id, nome, versao), terapeuta:terapeuta_id(id, nome, especialidade, crefito, registro_profissional)';
+  '*, paciente:paciente_id(id, nome, data_nascimento), jogo:jogo_id(id, nome, versao, codigo), terapeuta:terapeuta_id(id, nome, especialidade, crefito, registro_profissional)';
 
 export interface ContextoDDA {
   estresse_inicial?: number;
@@ -60,8 +61,14 @@ export interface Sessao {
     id: string;
     nome: string;
     versao: string;
+    codigo?: string | null;
   };
   terapeuta?: TerapeutaResumoPublico | null;
+}
+
+/** O jogo pode se identificar pelo UUID ou pelo id_jogo do manifesto (jogo.codigo). */
+export function jogoConfereComSessao(sessao: Sessao, jogoInformado: string): boolean {
+  return jogoInformado === sessao.jogo_id || (!!sessao.jogo?.codigo && jogoInformado === sessao.jogo.codigo);
 }
 
 function normalizarLimiteDataInicio(valor: string): string {
@@ -176,27 +183,34 @@ export class SessaoModel {
   }
 
   /**
-   * Executes remote pairing, saving device metadata
-   * and changing session status to 'em_andamento'.
+   * Pareia o dispositivo e grava o hash do device_token na mesma transação.
+   * Retorna null quando a sessão já saiu de 'aguardando_pareamento' (PIN de uso único).
+   * Lança erro se o banco falhar.
    */
-  static async parearDispositivo(id: string, dispositivoInfo?: DispositivoInfoDTO): Promise<Sessao | null> {
-    try {
-      const { data, error } = await supabase
-        .from('sessao')
-        .update({
-          status_sessao: STATUS_SESSAO.EM_ANDAMENTO,
-          dispositivo_info: dispositivoInfo || {},
-        })
-        .eq('id', id)
-        .select('*')
-        .single();
+  static async parearDispositivo(
+    id: string,
+    deviceTokenHash: string,
+    dispositivoInfo?: DispositivoInfoDTO
+  ): Promise<Sessao | null> {
+    const { data, error } = await supabase.rpc('parear_sessao_dispositivo', {
+      p_sessao_id: id,
+      p_token_hash: deviceTokenHash,
+      p_dispositivo_info: dispositivoInfo || {},
+    });
+    if (error) throw new Error(`Falha ao parear dispositivo: ${error.message}`);
+    const linhas = (Array.isArray(data) ? data : []) as Sessao[];
+    return linhas[0] ?? null;
+  }
 
-      if (error || !data) return null;
-      return data as Sessao;
-    } catch (error) {
-      console.error('Erro ao parear dispositivo no Supabase:', error);
-      return null;
-    }
+  /** Confere o device_token apresentado pelo jogo contra o hash gravado no pareamento. */
+  static async validarDeviceToken(sessaoId: string, deviceToken: string): Promise<boolean> {
+    const { data, error } = await supabase
+      .from('sessao_credencial_dispositivo')
+      .select('token_hash')
+      .eq('sessao_id', sessaoId)
+      .maybeSingle();
+    if (error) throw new Error(`Falha ao validar device_token: ${error.message}`);
+    return !!data && deviceTokenConfere(deviceToken, String(data.token_hash));
   }
 
   /**
