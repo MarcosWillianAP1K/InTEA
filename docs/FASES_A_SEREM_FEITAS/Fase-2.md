@@ -1,7 +1,20 @@
 # Fase 2 — Protocolo do jogo
 
 **Objetivo:** definir de vez como o jogo conversa com o InTEA, com segurança e sem perder dados.
-**Situação:** 🟡 só o simulador está pronto.
+**Situação:** 🟢 Implementada na branch `fase-2` (29/11). Falta o teste ao vivo com o simulador e o PR.
+
+## Onde ficou cada item
+
+| Item | Onde |
+|---|---|
+| Migration | `Database/migrations/027_protocolo_jogo.sql`. A credencial ficou na tabela `sessao_credencial_dispositivo` (não em `sessao.device_token_hash`), porque a API devolve a linha inteira de `sessao` e o hash vazaria. |
+| `/parear` com `device_token` e PIN de uso único | `Backend/api/sessao/controllers/sessao.controller.ts` (`parear`) + função SQL `parear_sessao_dispositivo` (atômica) |
+| WebSocket e REST pelo `device_token` | `Backend/core/websocket/sessao.gateway.ts` (`lidarEntradaSessao`) e `Backend/api/telemetria/middlewares/telemetria-auth.middleware.ts` |
+| Telemetria em lote | `sessao:telemetria_lote` em `sessao.gateway.ts` + `TelemetriaService.persistirLoteIdempotente` |
+| Gatilhos como código | Catálogo em `Backend/api/sessao/models/gatilho-sensorial.ts` (`som_alto`, `luz_piscante`, `pressao_tempo`, `mudanca_brusca`, `estimulo_visual_excessivo`, `vibracao`); o front envia o código (`FormularioContextoDDA.tsx`). Texto da anamnese sem código vai em `gatilhos_texto_livre`. |
+| Documentação | `docs/api-pacientes-jogos.md` (seções de pareamento, WebSocket e 8.4) e `docs/ModelosDeContratos/*.json` |
+| Simulador | `ScriptJogoTeste-InTEA` (`src/fila-telemetria.ts`, `src/simular-jogo.ts`), branch `fase-2` |
+| Testes | `Backend/api/sessao/test/protocolo_jogo_fase2.test.ts` e bloco "Protocolo do jogo (Fase 2)" em `Backend/core/test/sessao.gateway.test.ts` |
 
 ## Por que esta fase existe
 
