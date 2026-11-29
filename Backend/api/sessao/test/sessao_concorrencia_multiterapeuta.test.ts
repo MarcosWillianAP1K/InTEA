@@ -137,6 +137,7 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(SessaoModel, 'validarDeviceToken').mockImplementation(async (_sessaoId: string, t: string) => t === 'device-token-teste');
     SessaoGateway.obterInstancia().resetarPresencas();
   });
 
@@ -155,7 +156,7 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
       const socket = ioc(wsUrl, {
         transports: ['websocket'],
         forceNew: true,
-        ...(token ? { auth: { token } } : {}),
+        auth: token ? { token } : { device_token: 'device-token-teste' },
       });
       socket.on('connect', () => {
         socketsAtivos.push(socket);

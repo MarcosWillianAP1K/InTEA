@@ -1,10 +1,32 @@
 {
-  "token_sessao": "a1b2c3d4-token",
+  "_nota": "A cópia entregue ao jogo em POST /api/sessao/parear (data.contexto_pre_sessao) omite id_paciente e id_terapeuta por privacidade. O objeto completo com id_terapeuta e id_paciente é usado apenas no painel/backend.",
+  "token_sessao": "4M5S-8U7B",
   "id_terapeuta": "terapeuta-99",
   "id_paciente": "paciente-99",
   "contexto_paciente": {
     "nivel_estresse_inicial": "medio",
-    "gatilhos_sensoriais_evitar": ["luz_piscante", "som_agudo"],
+    "gatilhos_sensoriais_evitar": [
+      "luz_piscante",
+      "som_alto"
+    ],
+    "gatilhos_texto_livre": [
+      "Som agudo de apito"
+    ],
     "objetivo_clinico": "foco_atencional"
-  }
+  },
+  "copia_entregue_ao_jogo": {
+    "token_sessao": "4M5S-8U7B",
+    "contexto_paciente": {
+      "nivel_estresse_inicial": "medio",
+      "gatilhos_sensoriais_evitar": [
+        "luz_piscante",
+        "som_alto"
+      ],
+      "gatilhos_texto_livre": [
+        "Som agudo de apito"
+      ],
+      "objetivo_clinico": "foco_atencional"
+    }
+  },
+  "_nota_gatilhos": "gatilhos_sensoriais_evitar contém só códigos do catálogo (som_alto, luz_piscante, pressao_tempo, mudanca_brusca, estimulo_visual_excessivo, vibracao). gatilhos_texto_livre é opcional: texto da anamnese sem código, lido pelo terapeuta e pelo agente e ignorado pelo jogo."
 }

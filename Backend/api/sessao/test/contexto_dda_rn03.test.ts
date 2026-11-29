@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Request, Response } from 'express';
-import { SessaoContextoDdaService } from '../services/sessao-contexto-dda.service.js';
+import { SessaoContextoDdaService, type ContextoPacienteContrato2 } from '../services/sessao-contexto-dda.service.js';
 import { SessaoController } from '../controllers/sessao.controller.js';
 import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, type Sessao } from '../models/sessao.model.js';
 import type { AuthenticatedRequest } from '../../../core/middlewares/auth.middleware.js';
@@ -98,7 +98,7 @@ describe('SessaoContextoDdaService — Validação e Normalização (Contrato 2 
       const res = await SessaoContextoDdaService.validarEFormatarContexto(
         {
           nivel_estresse_inicial: 4,
-          gatilhos_sensoriais_evitar: ['luz_forte', 'toque_inesperado'],
+          gatilhos_sensoriais_evitar: ['luz_piscante', 'Som Alto'],
           objetivo_clinico: 'regulacao_emocional',
         },
         pacienteId,
@@ -108,9 +108,30 @@ describe('SessaoContextoDdaService — Validação e Normalização (Contrato 2 
 
       expect(res).toEqual({
         nivel_estresse_inicial: 'alto',
-        gatilhos_sensoriais_evitar: ['luz_forte', 'toque_inesperado'],
+        gatilhos_sensoriais_evitar: ['luz_piscante', 'som_alto'],
         objetivo_clinico: 'regulacao_emocional',
       });
+    });
+
+    it('recusa gatilho fora do catálogo vindo do formulário', async () => {
+      await expect(SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, gatilhos_sensoriais_evitar: ['toque_inesperado'], objetivo_clinico: 'foco_atencional' },
+        pacienteId,
+        jogoId,
+        MODO_SESSAO.SESSAO_CLINICA
+      )).rejects.toThrow('Gatilho sensorial desconhecido: toque_inesperado');
+    });
+
+    it('guarda em gatilhos_texto_livre o que a anamnese tem sem código', async () => {
+      vi.spyOn(SessaoContextoDdaService, 'obterGatilhosPaciente').mockResolvedValue(['Sons Altos ou Repentinos', 'Som agudo de apito']);
+      const res = await SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, objetivo_clinico: 'foco_atencional' },
+        pacienteId,
+        jogoId,
+        MODO_SESSAO.SESSAO_CLINICA
+      );
+      expect(res?.gatilhos_sensoriais_evitar).toEqual(['som_alto']);
+      expect(res?.gatilhos_texto_livre).toEqual(['Som agudo de apito']);
     });
 
     it('deve acionar o Fallback Clínico Parametrizado (Figura 5) quando usar_fallback_padrao for true', async () => {
@@ -134,9 +155,9 @@ describe('SessaoContextoDdaService — Validação e Normalização (Contrato 2 
 
   describe('montarPacoteContrato2', () => {
     it('deve montar o pacote exato do Contrato 2 (contextoPreSessao.json)', () => {
-      const contextoFormatado = {
+      const contextoFormatado: ContextoPacienteContrato2 = {
         nivel_estresse_inicial: 'medio' as const,
-        gatilhos_sensoriais_evitar: ['luz_piscante', 'som_agudo'],
+        gatilhos_sensoriais_evitar: ['luz_piscante', 'som_alto'],
         objetivo_clinico: 'foco_atencional',
       };
 
@@ -153,7 +174,7 @@ describe('SessaoContextoDdaService — Validação e Normalização (Contrato 2 
         id_paciente: pacienteId,
         contexto_paciente: {
           nivel_estresse_inicial: 'medio',
-          gatilhos_sensoriais_evitar: ['luz_piscante', 'som_agudo'],
+          gatilhos_sensoriais_evitar: ['luz_piscante', 'som_alto'],
           objetivo_clinico: 'foco_atencional',
         },
       });

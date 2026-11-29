@@ -55,6 +55,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(SessaoModel, 'validarDeviceToken').mockImplementation(async (_sessaoId: string, t: string) => t === 'device-token-teste');
     SessaoGateway.obterInstancia().resetarPresencas();
 
     vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
@@ -134,7 +135,7 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
       const socket = ioc(serverUrl, {
         transports: ['websocket'],
         forceNew: true,
-        ...(token ? { auth: { token } } : {}),
+        auth: token ? { token } : { device_token: 'device-token-teste' },
       });
       socket.on('connect', () => resolve(socket));
       socket.on('connect_error', (err) => reject(err));
@@ -1371,6 +1372,90 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
       expect(ack.sucesso).toBe(false);
 
       terapeutaSocket.disconnect();
+    });
+  });
+
+  describe('Protocolo do jogo (Fase 2): device_token e telemetria em lote', () => {
+    function conectarDispositivo(deviceToken?: string): Promise<ClientSocket> {
+      return new Promise((resolve, reject) => {
+        const socket = ioc(serverUrl, {
+          transports: ['websocket'],
+          forceNew: true,
+          auth: deviceToken ? { device_token: deviceToken } : {},
+        });
+        socket.on('connect', () => resolve(socket));
+        socket.on('connect_error', (err) => reject(err));
+      });
+    }
+
+    function entrar(socket: ClientSocket): Promise<{ sucesso: boolean }> {
+      return new Promise((resolve) => {
+        socket.emit('entrar_sessao', { session_token: '849-291', role: 'dispositivo' }, (res: { sucesso: boolean }) => resolve(res));
+      });
+    }
+
+    const evento = (id_evento: string, valor: unknown = 100) => ({
+      id_evento,
+      tipo_evento: 'acerto',
+      dados: { id_metrica: 'pontuacao_fase', valor },
+    });
+
+    it('recusa o dispositivo que só conhece o PIN', async () => {
+      const socket = await conectarDispositivo();
+      const erro = new Promise<{ codigo: string }>((resolve) => socket.on('erro_sessao', resolve));
+      expect((await entrar(socket)).sucesso).toBe(false);
+      expect((await erro).codigo).toBe('DEVICE_TOKEN_AUSENTE');
+      socket.disconnect();
+    });
+
+    it('recusa device_token errado', async () => {
+      const socket = await conectarDispositivo('token-roubado');
+      const erro = new Promise<{ codigo: string }>((resolve) => socket.on('erro_sessao', resolve));
+      expect((await entrar(socket)).sucesso).toBe(false);
+      expect((await erro).codigo).toBe('DEVICE_TOKEN_INVALIDO');
+      socket.disconnect();
+    });
+
+    it('confirma o lote só depois de gravar, separando aceitos e recusados', async () => {
+      let gravado = false;
+      SessaoGateway.registrarCallbackTelemetriaLote(async (_token, eventos) => {
+        await new Promise((r) => setTimeout(r, 20));
+        gravado = true;
+        return {
+          aceitos: eventos.filter((e) => e.id_evento !== 'e2').map((e) => e.id_evento),
+          recusados: [{ id_evento: 'e2', codigo: 'RN02_VIOLACAO', motivo: 'fora do domínio' }],
+        };
+      });
+      const socket = await conectarDispositivo('device-token-teste');
+      expect((await entrar(socket)).sucesso).toBe(true);
+
+      const ack = await new Promise<{ sucesso: boolean; aceitos: string[]; recusados: { id_evento: string; codigo: string }[] }>((resolve) => {
+        socket.emit('sessao:telemetria_lote', { eventos: [evento('e1'), evento('e2'), evento('e1'), { tipo_evento: 'acerto' }] }, resolve);
+      });
+
+      expect(gravado).toBe(true);
+      expect(ack.sucesso).toBe(false);
+      expect(ack.aceitos).toEqual(['e1']);
+      expect(ack.recusados.map((r) => r.codigo).sort()).toEqual(['ID_EVENTO_INVALIDO', 'RN02_VIOLACAO']);
+      SessaoGateway.removerCallbackTelemetriaLote();
+      socket.disconnect();
+    });
+
+    it('avisa o jogo para reenviar quando a gravação falha', async () => {
+      SessaoGateway.registrarCallbackTelemetriaLote(async () => {
+        throw new Error('banco fora do ar');
+      });
+      const socket = await conectarDispositivo('device-token-teste');
+      await entrar(socket);
+
+      const ack = await new Promise<{ sucesso: boolean; recusados: { id_evento: string; codigo: string }[] }>((resolve) => {
+        socket.emit('sessao:telemetria_lote', { eventos: [evento('e9')] }, resolve);
+      });
+
+      expect(ack.sucesso).toBe(false);
+      expect(ack.recusados).toEqual([expect.objectContaining({ id_evento: 'e9', codigo: 'ERRO_PERSISTENCIA' })]);
+      SessaoGateway.removerCallbackTelemetriaLote();
+      socket.disconnect();
     });
   });
 });

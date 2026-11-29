@@ -1,9 +1,56 @@
 {
-  "token_sessao": "a1b2c3d4-token",
+  "token_sessao": "4M5S-8U7B",
+  "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J0",
   "data_hora": "2026-09-01T15:30:22Z",
   "tipo_evento": "interacao_paciente",
   "dados": {
     "id_metrica": "tempo_resposta",
     "valor": 3.5
+  },
+  "exemplo_lote_websocket": {
+    "evento": "sessao:telemetria_lote",
+    "payload": {
+      "eventos": [
+        {
+          "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J0",
+          "tipo_evento": "interacao_paciente",
+          "dados": {
+            "id_metrica": "tempo_resposta",
+            "valor": 3.5
+          },
+          "data_hora": "2026-09-01T15:30:22Z"
+        },
+        {
+          "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J1",
+          "tipo_evento": "interacao_paciente",
+          "dados": {
+            "id_metrica": "nivel_frustracao",
+            "valor": "baixo"
+          },
+          "data_hora": "2026-09-01T15:30:23Z"
+        }
+      ]
+    },
+    "ack": {
+      "sucesso": true,
+      "aceitos": [
+        "evt-01J9X8A2B3C4D5E6F7G8H9J0",
+        "evt-01J9X8A2B3C4D5E6F7G8H9J1"
+      ],
+      "recusados": []
+    },
+    "ack_com_recusa": {
+      "sucesso": false,
+      "aceitos": [
+        "evt-01J9X8A2B3C4D5E6F7G8H9J0"
+      ],
+      "recusados": [
+        {
+          "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J1",
+          "codigo": "ERRO_PERSISTENCIA",
+          "motivo": "Falha ao gravar; reenvie o evento com o mesmo id_evento."
+        }
+      ]
+    }
   }
 }

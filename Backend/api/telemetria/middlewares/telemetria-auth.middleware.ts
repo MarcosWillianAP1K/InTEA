@@ -24,7 +24,7 @@ function extrairHeaderString(valor: string | string[] | undefined): string | nul
 
 /**
  * Authenticates telemetry ingestion requests via therapist JWT Bearer token
- * or active session pairing credential (`session-token` / `x-session-token`).
+ * or the paired game credential (`session-token` + `device-token`, or the `x-` variants).
  */
 export async function telemetriaAuthMiddleware(
   req: AuthenticatedRequest,
@@ -93,13 +93,17 @@ export async function telemetriaAuthMiddleware(
       return;
     }
 
-    if (sessao.expira_em && Date.now() > new Date(sessao.expira_em).getTime()) {
-      res.status(401).json({ error: 'Credencial de sessão expirada.' });
+    if (STATUS_SESSAO_ENCERRADA.includes(sessao.status_sessao)) {
+      res.status(401).json({ error: 'Credencial de sessão encerrada.' });
       return;
     }
 
-    if (STATUS_SESSAO_ENCERRADA.includes(sessao.status_sessao)) {
-      res.status(401).json({ error: 'Credencial de sessão encerrada.' });
+    // O PIN só identifica a sessão; a prova de que é o tablet pareado é o device_token.
+    const deviceToken =
+      extrairHeaderString(req.headers['device-token']) ??
+      extrairHeaderString(req.headers['x-device-token']);
+    if (!deviceToken || !(await SessaoModel.validarDeviceToken(sessao.id, deviceToken))) {
+      res.status(401).json({ error: 'device_token ausente ou inválido para esta sessão.' });
       return;
     }
 

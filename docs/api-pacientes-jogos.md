@@ -1552,6 +1552,7 @@ Todas as respostas seguem formatos previsíveis:
     - Se `modo_sessao = "sessao_clinica"`, `paciente_id` é obrigatório.
     - Se `modo_sessao = "modo_livre"`, `paciente_id` deve ser nulo.
   - **RN03 (Injeção Prévia de Contexto DDA — Contrato 2):** Valida e estrutura os parâmetros pré-sessão (`nivel_estresse_inicial`, `gatilhos_sensoriais_evitar`, `objetivo_clinico`) em estrita aderência ao **Contrato 2 (`contextoPreSessao.json`)**. Aplica mapeamento determinístico para escala de estresse (1..2 $\rightarrow$ `"baixo"`, 3 $\rightarrow$ `"medio"`, 4..5 $\rightarrow$ `"alto"`). Caso os parâmetros sejam omitidos ou `usar_fallback_padrao: true`, aplica o **Fallback Clínico Parametrizado (Figura 5)** herdando os gatilhos cadastrados do paciente e definindo estresse baixo (`1`). Garante que o pacote DDA seja entregue ao socket/jogo no handshake antes do primeiro evento de telemetria contínua.
+  - **Gatilhos sensoriais por código:** `gatilhos_sensoriais_evitar` só aceita os códigos do catálogo `Backend/api/sessao/models/gatilho-sensorial.ts`: `som_alto`, `luz_piscante`, `pressao_tempo`, `mudanca_brusca`, `estimulo_visual_excessivo`, `vibracao`. O rótulo da tela (ex.: "Som Alto") também é aceito e convertido. Valor fora do catálogo retorna `400` (`Gatilho sensorial desconhecido: ...`). Texto da anamnese sem código correspondente não é descartado: segue em `gatilhos_texto_livre`, que o terapeuta e o agente leem e o jogo ignora.
   - **RN01 (Bloqueio em Modo Livre):** Partidas em `modo_livre` não admitem calibração clínica de paciente, rejeitando qualquer tentativa com status **`400 Bad Request`**.
   - Cria a sessão no estado `aguardando_pareamento` com TTL de 15 minutos (**RNF03**).
 - **Request Body (JSON):**
@@ -1573,7 +1574,7 @@ Todas as respostas seguem formatos previsíveis:
     "codigo_pareamento": "4M5S-8U7B",
     "contexto_dda_json": {
       "estresse_inicial": 2,
-      "gatilhos_a_evitar": ["Sons Altos", "Mudança Repentina de Cores"],
+      "gatilhos_a_evitar": ["som_alto", "mudanca_brusca"],
       "objetivo_clinico": "Foco atencional e regulação sensorial"
     }
   }
@@ -1651,19 +1652,22 @@ Todas as respostas seguem formatos previsíveis:
 - **Headers Requeridos:** `Content-Type: application/json`
 - **Descrição Técnica:**
   - Endpoint consumido pelo executável do jogo externo (tablet Android, PC ou VR).
-  - Valida o `session_token`, checa o TTL efêmero de 15 minutos e executa transição atômica da FSM de `aguardando_pareamento` para `conectado` / `em_andamento`.
+  - Valida o `session_token`, checa o TTL efêmero de 15 minutos e executa transição atômica de `aguardando_pareamento` para `em_andamento` via função SQL `parear_sessao_dispositivo` (Migration 027).
+  - **PIN de uso único:** uma vez consumido no primeiro pareamento, qualquer segunda chamada a `POST /api/sessao/parear` com o mesmo `session_token` retorna **`409 Conflict`**.
+  - **Emissão de `device_token`:** gera uma credencial aleatória para o dispositivo pareado e armazena no banco apenas o hash SHA-256 (`public.sessao_credencial_dispositivo.token_hash`). O `device_token` em texto claro é retornado **apenas nesta resposta** (`data.conexao.device_token`) e deve ser usado pelo jogo no handshake WebSocket e nas chamadas REST de telemetria.
+  - **Privacidade no dispositivo:** a resposta entregue ao jogo omite `paciente_id` e `terapeuta_id` de `data.sessao`, bem como `id_paciente` e `id_terapeuta` de `data.contexto_pre_sessao`.
   - Dispara notificação imediata via WebSocket no namespace `/sessao` para o Cockpit do terapeuta e registra auditoria clínica (`dispositivo_pareado`).
 - **Request Body (JSON):**
   - Objeto `ParearSessaoDTO`:
     - `session_token` (`string`, obrigatório): Código PIN digitado no dispositivo.
-    - `jogo_id` (`string`, UUID opcional): Se informado, valida se corresponde ao jogo selecionado pelo terapeuta.
-    - `dispositivo_info` (`object`, opcional): Metadados de telemetria do hardware (modelo, resolução, SO, versão do jogo).
+    - `jogo_id` (`string`, opcional): Aceita o **UUID do jogo** ou o **`id_jogo` do manifesto** (coluna `jogo.codigo` em `public.jogo`). Se informado, valida correspondência com o jogo selecionado pelo terapeuta; divergência retorna `409 Conflict`.
+    - `dispositivo_info` (`object`, opcional): Metadados do hardware (modelo, resolução, SO, versão do jogo).
 - **Exemplo de Request Body:**
 
   ```json
   {
     "session_token": "4M5S-8U7B",
-    "jogo_id": "8b5a034f-9e77-4ad3-9b6e-1d54e5cf4291",
+    "jogo_id": "game-core-01",
     "dispositivo_info": {
       "tipo_dispositivo": "tablet",
       "modelo": "Samsung Galaxy Tab S9",
@@ -1679,44 +1683,57 @@ Todas as respostas seguem formatos previsíveis:
 
     ```json
     {
-      "message": "Dispositivo pareado com sucesso",
       "data": {
-        "sessao_id": "e4f8d912-32a1-4bb6-9811-6677889900aa",
-        "session_token": "4M5S-8U7B",
-        "status_sessao": "conectado",
-        "modo_sessao": "sessao_clinica",
-        "jogo": {
-          "id": "8b5a034f-9e77-4ad3-9b6e-1d54e5cf4291",
-          "nome": "Aventura das Cores",
-          "versao": "1.2.0"
+        "sessao": {
+          "id": "e4f8d912-32a1-4bb6-9811-6677889900aa",
+          "session_token": "4M5S-8U7B",
+          "status_sessao": "em_andamento",
+          "modo_sessao": "sessao_clinica",
+          "jogo_id": "8b5a034f-9e77-4ad3-9b6e-1d54e5cf4291",
+          "data_hora_inicio": "2026-10-07T23:30:15.000Z",
+          "dispositivo_info": {
+            "tipo_dispositivo": "tablet",
+            "modelo": "Samsung Galaxy Tab S9",
+            "sistema_operacional": "Android 14",
+            "resolucao": "2560x1600",
+            "versao_jogo": "1.2.0"
+          },
+          "contexto_dda": {
+            "nivel_estresse_inicial": "baixo",
+            "gatilhos_sensoriais_evitar": ["som_alto", "mudanca_brusca"],
+            "objetivo_clinico": "Foco atencional e regulação sensorial",
+            "contexto_paciente": {
+              "nivel_estresse_inicial": "baixo",
+              "gatilhos_sensoriais_evitar": ["som_alto", "mudanca_brusca"],
+              "objetivo_clinico": "Foco atencional e regulação sensorial"
+            }
+          }
         },
-        "jogo_id": "8b5a034f-9e77-4ad3-9b6e-1d54e5cf4291",
-        "paciente_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-        "contexto_dda": {
-          "estresse_inicial": 2,
-          "gatilhos_a_evitar": ["Sons Altos", "Mudança Repentina de Cores"],
-          "objetivo_clinico": "Foco atencional e regulação sensorial"
+        "contexto_pre_sessao": {
+          "token_sessao": "4M5S-8U7B",
+          "contexto_paciente": {
+            "nivel_estresse_inicial": "baixo",
+            "gatilhos_sensoriais_evitar": ["som_alto", "mudanca_brusca"],
+            "objetivo_clinico": "Foco atencional e regulação sensorial"
+          }
         },
-        "websocket": {
+        "conexao": {
           "url": "ws://localhost:3000/sessao",
-          "canal": "session_4M5S-8U7B"
-        },
-        "dispositivo_info": {
-          "tipo_dispositivo": "tablet",
-          "modelo": "Samsung Galaxy Tab S9",
-          "sistema_operacional": "Android 14",
-          "resolucao": "2560x1600",
-          "versao_jogo": "1.2.0"
-        },
-        "pareado_em": "2026-10-07T23:30:15.000Z"
-      }
+          "canal": "session_4M5S-8U7B",
+          "device_token": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "pareado_em": "2026-10-07T23:30:15.000Z"
+        }
+      },
+      "message": "Dispositivo pareado com sucesso."
     }
     ```
 
-  - **Status `400 Bad Request`:** `session_token` ausente ou estado incompatível com pareamento.
+    > **Nota:** `data.contexto_pre_sessao` é incluído apenas em sessões clínicas (`modo_sessao = "sessao_clinica"`) e não contém `id_paciente` nem `id_terapeuta`. Em sessões `modo_livre`, o campo é omitido.
+
+  - **Status `400 Bad Request`:** `session_token` ausente/inválido ou estado incompatível com pareamento.
   - **Status `404 Not Found`:** Sessão não encontrada para o PIN fornecido.
-  - **Status `409 Conflict`:** Sessão já em andamento com outro dispositivo ou divergência entre `jogo_id` informado e o selecionado na sessão.
-  - **Status `410 Gone` (RNF03):** Token PIN expirado (TTL de 15 minutos ultrapassado) ou sessão terminal.
+  - **Status `409 Conflict`:** Sessão já pareada/em andamento (PIN já consumido em um `/parear` anterior) ou divergência entre `jogo_id` informado (UUID ou `jogo.codigo`) e o jogo selecionado na sessão.
+  - **Status `410 Gone` (RNF03):** Token PIN expirado (TTL de 15 minutos ultrapassado) ou sessão já finalizada/cancelada.
 
 ---
 
@@ -2204,8 +2221,8 @@ Todas as respostas seguem formatos previsíveis:
 
 | Método | Endpoint | Protegido | Requisito / Regra | Finalidade |
 | :--- | :--- | :---: | :--- | :--- |
-| `POST` | `/api/telemetria` | Não | **RF12**, **RN01**, **RN02** | Ingestão de evento individual de telemetria clínica |
-| `POST` | `/api/telemetria/lote` | Não | **RF12**, **RN01**, **RNF03**, **RNF05** | Ingestão em lote de eventos de telemetria (batch insert até 500) |
+| `POST` | `/api/telemetria` | Sim (JWT ou `session-token` + `device-token`) | **RF12**, **RN01**, **RN02** | Ingestão de evento individual de telemetria clínica |
+| `POST` | `/api/telemetria/lote` | Sim (JWT ou `session-token` + `device-token`) | **RF12**, **RN01**, **RNF03**, **RNF05** | Ingestão em lote de eventos de telemetria (batch insert até 500) |
 | `GET` | `/api/telemetria/sessao/:sessaoId` | Sim (JWT + Vínculo) | **RF12**, **RN04**, **RN05** | Consulta histórico cronológico da série temporal de telemetria |
 
 ---
@@ -2216,9 +2233,13 @@ Todas as respostas seguem formatos previsíveis:
 
 - **Método:** `POST`
 - **URL:** `/api/telemetria`
-- **Headers Requeridos:** `Content-Type: application/json`
+- **Headers Requeridos:**
+  - `Content-Type: application/json`
+  - **Quando chamado pelo jogo pareado:** `session-token` + `device-token` (ou as variantes `x-session-token` + `x-device-token`).
+  - **Quando chamado pelo terapeuta/painel:** `Authorization: Bearer <TOKEN_JWT>`.
 - **Regras Clínicas e Guardas FSM:**
   - Aceita `sessao_id` (UUID) ou `token_sessao` (PIN).
+  - Na autenticação do dispositivo, o `device-token` é comparado contra o hash SHA-256 salvo em `sessao_credencial_dispositivo` no `/parear`, e o `sessao_id`/`token_sessao` do body (se enviado) deve corresponder à sessão do cabeçalho (`403 Forbidden` em caso de divergência).
   - A sessão deve estar com status `em_andamento`; se estiver inativa, retorna **409 Conflict**.
   - **RN01:** Em Modo Livre, processa em memória e retorna HTTP 200 com `persistido = false`, suprimindo a gravação em prontuário.
   - Em Sessão Clínica, persiste o registro na tabela `telemetria_evento` e retorna HTTP 201 Created.
@@ -2263,8 +2284,11 @@ Todas as respostas seguem formatos previsíveis:
     ```
 
   - **Status `400 Bad Request`:** Campos obrigatórios ausentes.
+  - **Status `401 Unauthorized`:** Credenciais ausentes, `device_token` ausente/inválido para a sessão ou sessão encerrada.
+  - **Status `403 Forbidden`:** `sessao_id` ou `token_sessao` no body diverge da credencial do cabeçalho.
   - **Status `404 Not Found`:** Sessão não encontrada.
   - **Status `409 Conflict`:** Sessão não está em andamento.
+  - **Status `422 Unprocessable Entity`:** Violação de tipagem ou métrica não declarada no manifesto (**RN02**).
 
 ---
 
@@ -2272,7 +2296,10 @@ Todas as respostas seguem formatos previsíveis:
 
 - **Método:** `POST`
 - **URL:** `/api/telemetria/lote`
-- **Headers Requeridos:** `Content-Type: application/json`
+- **Headers Requeridos:**
+  - `Content-Type: application/json`
+  - **Quando chamado pelo jogo pareado:** `session-token` + `device-token` (ou `x-session-token` + `x-device-token`).
+  - **Quando chamado pelo terapeuta/painel:** `Authorization: Bearer <TOKEN_JWT>`.
 - **Descrição Técnica:**
   - Projetado para alta vazão e envio em rajadas periódicas pelo jogo remoto.
   - Validação estrita de cada evento do array.
@@ -2740,15 +2767,17 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 
 ### 8.1 Autenticação no Handshake e Definição de Papel no Servidor
 
-- **Middleware de Handshake (`/sessao` e `/`):** Quando `handshake.auth.token` (JWT Supabase) é enviado, o servidor valida o token com `supabase.auth.getUser`. Token inválido ou falha na validação recusam a conexão com `connect_error` contendo `NAO_AUTORIZADO`. Sem token, o cliente conecta como **anônimo**.
+- **Middleware de Handshake (`/sessao` e `/`):**
+  - **Terapeuta / Observador:** envia `handshake.auth.token` (JWT Supabase), validado via `supabase.auth.getUser`. Token inválido ou falha na validação recusam a conexão com `connect_error` contendo `NAO_AUTORIZADO`.
+  - **Dispositivo do Jogo:** conecta sem JWT, enviando `auth: { device_token }` no handshake (`handshake.auth.device_token`), utilizando o `device_token` recebido na resposta de `POST /api/sessao/parear`.
 - **Papel decidido pelo servidor em `entrar_sessao` / `entrar_sala`:** Os campos `role` e `terapeuta_id` enviados no payload não concedem privilégios. O servidor atribui o papel conforme a identidade autenticada:
-  - **Cliente anônimo:** entra apenas como `dispositivo` (solicitar outro papel retorna `NAO_AUTORIZADO`). Valida também expiração do PIN em `aguardando_pareamento` (`TOKEN_EXPIRADO`) e correspondência de `jogo_id` (`JOGO_DIVERGENTE`).
+  - **Dispositivo do jogo (sem JWT no handshake):** emite `entrar_sessao` com `{ session_token, role: "dispositivo" }` (e opcionalmente `jogo_id` — UUID ou `jogo.codigo` — e `dispositivo_info`). Solicitar papel diferente de `dispositivo` retorna `NAO_AUTORIZADO`. O servidor valida `handshake.auth.device_token` contra o hash SHA-256 em `sessao_credencial_dispositivo`: sem token retorna `erro_sessao` com código `DEVICE_TOKEN_AUSENTE`; token inválido retorna `DEVICE_TOKEN_INVALIDO`; `jogo_id` divergente retorna `JOGO_DIVERGENTE`. Ao entrar na sala, o servidor emite imediatamente `contexto_dda_inicial` (`{ session_token, contexto }`) antes do primeiro evento de telemetria (**RN03**).
   - **JWT + condutor da sessão (ou SuperAdmin):** entra como `terapeuta` (pode optar por `observador_equipe`).
   - **JWT + não condutor:** entra como `observador_equipe` apenas se `PacienteModel.possuiAcessoClinico` confirmar terapeuta ativo, mesma clínica e vínculo em `terapeuta_paciente`; caso contrário retorna `PERMISSAO_NEGADA`.
   - **Conta com JWT pedindo `dispositivo`:** recusada com `PERMISSAO_NEGADA`.
 - **Ack e erros de entrada:** Sucesso devolve no callback de ack `{ sucesso: true, session_token, role }` e emite `sessao_conectada`. Recusas emitem `erro_sessao { error, codigo }` e devolvem `{ sucesso: false, session_token, role: undefined }` no ack.
 - **Permissões pós-entrada:**
-  - `sessao:telemetria` / `telemetria`: aceita apenas de `dispositivo` já na sala (senão `PERMISSAO_NEGADA`).
+  - `sessao:telemetria_lote` (protocolo recomendado) e `sessao:telemetria` / `telemetria` (legado): aceitos apenas de `dispositivo` já na sala (senão `PERMISSAO_NEGADA`).
   - `sessao:comando` (`comando_jogo`, `enviar_comando`, `comando_clinico`): fora da sala retorna `SESSAO_NAO_INGRESSADA`; observador recebe `PERMISSAO_NEGADA` com `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`; qualquer papel diferente de `terapeuta` recebe `PERMISSAO_NEGADA`. O comando entregue ao jogo traz `emitido_por` igual ao papel (`"terapeuta"`), nunca o id do socket.
   - `finalizar_sessao` via WebSocket: aceito apenas de `terapeuta` já na sala, usando o `session_token` associado à sala.
 
@@ -2756,28 +2785,31 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 
 | Código | Evento / Canal | Motivo |
 | :--- | :--- | :--- |
-| `NAO_AUTORIZADO` | `connect_error` / `erro_sessao` | JWT inválido ou erro do Supabase no handshake; ou cliente anônimo pedindo papel diferente de `dispositivo`. |
+| `NAO_AUTORIZADO` | `connect_error` / `erro_sessao` | JWT inválido ou erro do Supabase no handshake; ou cliente sem JWT pedindo papel diferente de `dispositivo`. |
+| `DEVICE_TOKEN_AUSENTE` | `erro_sessao` | Dispositivo tentou entrar na sala sem enviar `device_token` em `handshake.auth.device_token`. |
+| `DEVICE_TOKEN_INVALIDO` | `erro_sessao` | `device_token` enviado no handshake não confere com a credencial registrada no `/parear` para a sessão. |
 | `TOKEN_AUSENTE` | `erro_sessao` / `erro_telemetria` | Payload sem `session_token`. |
 | `SESSAO_NAO_ENCONTRADA` | `erro_sessao` | Sessão inexistente para o token informado. |
 | `SESSAO_ENCERRADA` | `erro_sessao` | Tentativa de entrar em sessão com status `finalizada`, `cancelada` ou `expirada`. |
-| `TOKEN_EXPIRADO` | `erro_sessao` | PIN expirado enquanto a sessão ainda está em `aguardando_pareamento`. |
-| `JOGO_DIVERGENTE` | `erro_sessao` | `jogo_id` informado pelo dispositivo diverge do jogo da sessão. |
-| `PERMISSAO_NEGADA` | `erro_sessao` / `erro_telemetria` / `erro_comando` | JWT pedindo `dispositivo`; não condutor sem acesso clínico (**RN04**); telemetria enviada por quem não é `dispositivo` na sala; comando enviado por papel diferente de `terapeuta` (observador inclui `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`). |
+| `JOGO_DIVERGENTE` | `erro_sessao` | `jogo_id` informado pelo dispositivo (UUID ou `jogo.codigo`) diverge do jogo da sessão. |
+| `PERMISSAO_NEGADA` | `erro_sessao` / `erro_telemetria` / `erro_comando` / ack `sessao:telemetria_lote` | JWT pedindo `dispositivo`; não condutor sem acesso clínico (**RN04**); telemetria enviada por quem não é `dispositivo` na sala; comando enviado por papel diferente de `terapeuta` (observador inclui `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`). |
 | `SESSAO_NAO_INGRESSADA` | `erro_comando` | Comando enviado antes de ingressar na sala da sessão. |
 | `DISPOSITIVO_OFFLINE` | `erro_comando` | Comando emitido quando o dispositivo do jogo está desconectado. |
-| `RATE_LIMIT_EXCEDIDO` | `erro_rate_limit` | Taxa de telemetria acima de 20 eventos/segundo no socket. |
+| `RATE_LIMIT_EXCEDIDO` | `erro_rate_limit` | Taxa de envio de telemetria acima do limite por segundo no socket. |
 
 ### 8.3 Matriz de Eventos WebSocket
 
 | Evento | Direção | Emissor | Finalidade Técnica | Requisito / Regra |
 | :--- | :---: | :---: | :--- | :--- |
-| `entrar_sessao` / `entrar_sala` | C → S | Terapeuta / Observador / Jogo | Ingressa na sala da sessão; servidor valida sessão e atribui o papel | **RF10**, **RN04** |
+| `entrar_sessao` / `entrar_sala` | C → S | Terapeuta / Observador / Jogo | Ingressa na sala da sessão; servidor valida JWT ou `device_token` e atribui o papel | **RF10**, **RN04** |
 | `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala com `role` atribuído pelo servidor | **RF10** |
+| `contexto_dda_inicial` | S → C | Backend | Entrega o contexto DDA inicial ao dispositivo ao entrar na sala, antes do primeiro evento de telemetria | **RN03** |
 | `erro_sessao` | S → C | Backend | Recusa de entrada na sala (`{ error, codigo }`) | **RF10**, **RN04** |
 | `dispositivo_conectado` | S → Sala | Backend | Notifica ao Cockpit do terapeuta que o tablet concluiu o handshake | **RF10** |
 | `ping_presenca` | C → S | Tablet do Jogo | Heartbeat contínuo com nível de bateria e latência | **RNF04** |
 | `pong_presenca` | S → C | Backend | Confirmação de presença e sincronização de relógio | **RNF04** |
-| `sessao:telemetria` / `telemetria` | C → S | Dispositivo na sala | Ingestão e streaming de telemetria (< 100ms) | **RF12**, **RNF05** |
+| `sessao:telemetria_lote` | C → S | Dispositivo na sala | Ingestão de telemetria em lote (1 a 100 eventos) com idempotência por `id_evento` e ack pós-gravação | **RF12**, **RN01**, **RN02**, **RNF05** |
+| `sessao:telemetria` / `telemetria` | C → S | Dispositivo na sala | Ingestão individual de telemetria (legado, mantido para compatibilidade) | **RF12**, **RNF05** |
 | `sessao:comando` / `comando_jogo` | C → S | Terapeuta na sala | Envio de ordens clínicas ao jogo (pausar, retomar, ajustar DDA); `emitido_por: "terapeuta"` | **RF13**, **RF21** |
 | `dispositivo_desconectado` | S → Sala | Backend | Alerta imediato de queda de sinal com timestamp e causa | **RNF04** |
 | `sessao:alerta_conexao` | S → Sala | Backend | Alerta com janela de tolerância de 60s para reconexão | **RNF04** |
@@ -2788,9 +2820,159 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 
 ---
 
-### 8.4 Exemplos de Payloads WebSocket
+### 8.4 Protocolo de Telemetria em Lote (`sessao:telemetria_lote`)
 
-#### Evento: `sessao:telemetria` (Ingestão do Jogo para o Cockpit)
+O jogo acumula eventos localmente em buffer e envia lotes a cada **1 a 2 segundos** pelo evento `sessao:telemetria_lote`, fornecendo um callback de confirmação (`ack`).
+
+- **Limites do lote:** entre **1 e 100 eventos** por envio. Cada evento deve incluir `id_evento` (string não vazia de até **64 caracteres**, gerada pelo jogo).
+- **Ordem de confirmação:** o servidor valida cada evento, grava os válidos no banco (`TelemetriaService.persistirLoteIdempotente`), difunde os aceitos para o painel em tempo real e **só então** envia o `ack`.
+- **Idempotência:** a tabela `public.telemetria_evento` possui restrição `UNIQUE (sessao_id, id_evento)` (`uq_telemetria_sessao_id_evento`, Migration 027). Reenviar um evento com o mesmo `id_evento` não duplica a linha no banco. `id_evento` repetido dentro do mesmo lote também é deduplicado.
+- **Modo livre (RN01):** em sessões `modo_livre` (ou sem `paciente_id`), todos os `id_evento` válidos retornam em `aceitos` sem gravação no banco.
+- **Sessão pausada:** o status `pausada` é aceito no lote para permitir que o jogo descarregue o buffer pendente logo após receber o comando `pausar_jogo`.
+- **Compatibilidade (legado):** o evento individual `sessao:telemetria` (e o alias `telemetria`) continua operando para compatibilidade, mas novos clientes de jogo devem usar `sessao:telemetria_lote`.
+
+#### Payload enviado em `sessao:telemetria_lote` (Jogo → Servidor)
+
+```json
+{
+  "eventos": [
+    {
+      "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J0",
+      "tipo_evento": "interacao_paciente",
+      "dados": {
+        "id_metrica": "tempo_resposta",
+        "valor": 1.85
+      },
+      "data_hora": "2026-10-07T23:36:00.000Z"
+    },
+    {
+      "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J1",
+      "tipo_evento": "interacao_paciente",
+      "dados": {
+        "id_metrica": "nivel_frustracao",
+        "valor": "baixo"
+      },
+      "data_hora": "2026-10-07T23:36:01.200Z"
+    }
+  ]
+}
+```
+
+#### Ack de sucesso total (Servidor → Jogo, após gravar)
+
+```json
+{
+  "sucesso": true,
+  "aceitos": [
+    "evt-01J9X8A2B3C4D5E6F7G8H9J0",
+    "evt-01J9X8A2B3C4D5E6F7G8H9J1"
+  ],
+  "recusados": []
+}
+```
+
+#### Ack parcial / com recusas individuais
+
+```json
+{
+  "sucesso": false,
+  "aceitos": [
+    "evt-01J9X8A2B3C4D5E6F7G8H9J0"
+  ],
+  "recusados": [
+    {
+      "id_evento": "evt-01J9X8A2B3C4D5E6F7G8H9J1",
+      "codigo": "RN02_VIOLACAO",
+      "motivo": "Métrica 'nivel_frustracao' com valor fora do domínio declarado no manifesto (RN02)"
+    }
+  ]
+}
+```
+
+#### Ack de rejeição do lote inteiro (`LOTE_INVALIDO` ou `PERMISSAO_NEGADA`)
+
+```json
+{
+  "sucesso": false,
+  "aceitos": [],
+  "recusados": [],
+  "codigo": "LOTE_INVALIDO",
+  "erro": "O campo \"eventos\" deve ser uma lista com 1 a 100 itens."
+}
+```
+
+#### Tabela de Códigos de Recusa e Regra de Reenvio
+
+| Escopo | Código | Motivo | O jogo deve reenviar? |
+| :--- | :--- | :--- | :---: |
+| Evento (`recusados[]`) | `ERRO_PERSISTENCIA` | Falha temporária ao gravar no banco ou persistência indisponível. | **Sim** — reenviar mantendo o **mesmo `id_evento`** |
+| Evento (`recusados[]`) | `ID_EVENTO_INVALIDO` | `id_evento` ausente, vazio ou com mais de 64 caracteres. | Não |
+| Evento (`recusados[]`) | `TIPO_EVENTO_INVALIDO` | `tipo_evento` ausente, vazio ou acima do limite de caracteres. | Não |
+| Evento (`recusados[]`) | `DADOS_INVALIDOS` | Campo `dados` ausente ou não é um objeto JSON. | Não |
+| Evento (`recusados[]`) | `METRICA_INVALIDA` | `dados.id_metrica` ausente ou vazio. | Não |
+| Evento (`recusados[]`) | `VALOR_INVALIDO` | `dados.valor` não é número, string nem booleano. | Não |
+| Evento (`recusados[]`) | `FORMATO_INVALIDO` | Item do array `eventos` não é um objeto JSON válido. | Não |
+| Evento (`recusados[]`) | `TOKEN_DIVERGENTE` | `session_token`/`token_sessao` no item diverge da sala do socket. | Não |
+| Evento (`recusados[]`) | `RN02_VIOLACAO` | Métrica ausente no manifesto do jogo ou valor incompatível com o tipo/domínio (**RN02**). | Não |
+| Evento (`recusados[]`) | `SESSAO_NAO_ENCONTRADA` | Sessão não localizada no banco de dados. | Não |
+| Evento (`recusados[]`) | `SESSAO_INATIVA` | Sessão não está em `em_andamento` nem `pausada`. | Não |
+| Lote inteiro (raiz do ack) | `LOTE_INVALIDO` | Campo `eventos` ausente, vazio ou com mais de 100 itens. | Não (ajustar tamanho do lote) |
+| Lote inteiro (raiz do ack) | `PERMISSAO_NEGADA` | Socket não entrou na sala com papel `dispositivo`. | Não (entrar na sala com `device_token`) |
+
+> **Regra de Reenvio:** Apenas eventos recusados com `ERRO_PERSISTENCIA` devem permanecer na fila local para reenvio, sempre preservando o mesmo `id_evento`. Todos os demais códigos indicam erro permanente de payload, contrato ou estado da sessão e devem ser descartados da fila pelo jogo.
+
+---
+
+### 8.5 Exemplos de Outros Payloads WebSocket
+
+#### Conexão e entrada do dispositivo do jogo (`handshake.auth` + `entrar_sessao`)
+
+No handshake Socket.IO para `ws://localhost:3000/sessao`:
+
+```json
+{
+  "auth": {
+    "device_token": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+  }
+}
+```
+
+Payload do evento `entrar_sessao`:
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "role": "dispositivo",
+  "jogo_id": "game-core-01",
+  "dispositivo_info": {
+    "tipo_dispositivo": "tablet",
+    "modelo": "Samsung Galaxy Tab S9",
+    "sistema_operacional": "Android 14",
+    "resolucao": "2560x1600",
+    "versao_jogo": "1.2.0"
+  }
+}
+```
+
+#### Evento: `contexto_dda_inicial` (Servidor para Dispositivo ao Entrar na Sala — RN03)
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "contexto": {
+    "nivel_estresse_inicial": "baixo",
+    "gatilhos_sensoriais_evitar": ["som_alto", "mudanca_brusca"],
+    "objetivo_clinico": "Foco atencional e regulação sensorial",
+    "contexto_paciente": {
+      "nivel_estresse_inicial": "baixo",
+      "gatilhos_sensoriais_evitar": ["som_alto", "mudanca_brusca"],
+      "objetivo_clinico": "Foco atencional e regulação sensorial"
+    }
+  }
+}
+```
+
+#### Evento: `sessao:telemetria` (Legado — Ingestão Individual)
 
 ```json
 {
@@ -2804,7 +2986,7 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 }
 ```
 
-> **Controle de Taxa (RNF03):** O gateway aplica rate limit de 20 eventos por segundo por conexão socket via janela deslizante. Se excedido, emite `erro_rate_limit` com código `RATE_LIMIT_EXCEDIDO` e descarta o excesso. Apenas o `dispositivo` já na sala pode enviar telemetria.
+> **Controle de Taxa (RNF03):** O gateway aplica rate limit de 20 eventos por segundo por conexão socket via janela deslizante (aplicável a `sessao:telemetria`, `telemetria` e `sessao:telemetria_lote`). Se excedido, emite `erro_rate_limit` com código `RATE_LIMIT_EXCEDIDO` e descarta o excesso. Apenas o `dispositivo` já na sala pode enviar telemetria.
 
 #### Evento: `sessao:comando` (Comando do Terapeuta para o Jogo Remoto)
 

@@ -45,7 +45,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         jogoTitulo: jogo?.titulo || "Selecione um jogo",
         pacienteId: "",
         pacienteNome: "",
-        gatilhosEvitar: ["Som Alto", "Luz Intensa"],
+        gatilhosEvitar: ["som_alto", "luz_piscante"],
         nivelEstresseInicial: 1,
         duracaoPlanejadaMinutos: 30,
       },

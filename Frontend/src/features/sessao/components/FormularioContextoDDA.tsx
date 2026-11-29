@@ -24,13 +24,14 @@ export interface FormularioContextoDDAProps {
   className?: string;
 }
 
+// O backend e o jogo só aceitam o código; o nome é o rótulo da tela.
 export const GATILHOS_CATALOGADOS = [
-  { nome: "Som Alto", icone: VolumeX, descricao: "Efeitos sonoros estridentes ou repentinos" },
-  { nome: "Luz Intensa", icone: Sun, descricao: "Flashes brilhantes ou saturação visual excessiva" },
-  { nome: "Pressão de Tempo", icone: TimerOff, descricao: "Contadores regressivos acelerados" },
-  { nome: "Mudança Brusca", icone: AlertTriangle, descricao: "Transições repentinas de cenário ou mecânica" },
-  { nome: "Estímulo Visual Excessivo", icone: EyeOff, descricao: "Múltiplos elementos simultâneos na tela" },
-  { nome: "Vibração / Háptica", icone: Smartphone, descricao: "Feedback háptico contínuo ou vigoroso" },
+  { codigo: "som_alto", nome: "Som Alto", icone: VolumeX, descricao: "Efeitos sonoros estridentes ou repentinos" },
+  { codigo: "luz_piscante", nome: "Luz Intensa", icone: Sun, descricao: "Flashes brilhantes ou saturação visual excessiva" },
+  { codigo: "pressao_tempo", nome: "Pressão de Tempo", icone: TimerOff, descricao: "Contadores regressivos acelerados" },
+  { codigo: "mudanca_brusca", nome: "Mudança Brusca", icone: AlertTriangle, descricao: "Transições repentinas de cenário ou mecânica" },
+  { codigo: "estimulo_visual_excessivo", nome: "Estímulo Visual Excessivo", icone: EyeOff, descricao: "Múltiplos elementos simultâneos na tela" },
+  { codigo: "vibracao", nome: "Vibração / Háptica", icone: Smartphone, descricao: "Feedback háptico contínuo ou vigoroso" },
 ] as const;
 
 export const OBJETIVOS_CLINICOS = [
@@ -194,13 +195,13 @@ export function FormularioContextoDDA({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-          {GATILHOS_CATALOGADOS.map(({ nome, icone: Icone, descricao }) => {
-            const ativo = gatilhosAtivos.includes(nome);
+          {GATILHOS_CATALOGADOS.map(({ codigo, nome, icone: Icone, descricao }) => {
+            const ativo = gatilhosAtivos.includes(codigo);
             return (
               <button
-                key={nome}
+                key={codigo}
                 type="button"
-                onClick={() => onToggleGatilho(nome)}
+                onClick={() => onToggleGatilho(codigo)}
                 disabled={camposDesabilitados}
                 className={`min-h-11 min-w-11 flex items-center gap-2.5 p-3 rounded-xl border text-xs text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                   ativo
