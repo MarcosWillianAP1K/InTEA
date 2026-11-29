@@ -45,18 +45,19 @@ export function normalizarOrigem(origem: string): string {
 export function obterOrigensAutorizadas(): string[] {
   const origens: Set<string> = new Set();
 
-  const envOrigins = process.env.CORS_ORIGIN;
-  if (envOrigins && envOrigins !== '*') {
-    envOrigins.split(',').forEach((origem) => {
-      const normalizada = normalizarOrigem(origem);
-      if (normalizada) origens.add(normalizada);
-    });
+  for (const envLista of [process.env.CORS_ORIGIN, process.env.CORS_ALLOWED_ORIGINS]) {
+    if (envLista && envLista.trim() !== '*') {
+      envLista.split(',').forEach((origem) => {
+        const normalizada = normalizarOrigem(origem);
+        if (normalizada && normalizada !== '*') origens.add(normalizada);
+      });
+    }
   }
 
   const frontendUrl = process.env.FRONTEND_URL;
-  if (frontendUrl && frontendUrl !== '*') {
+  if (frontendUrl && frontendUrl.trim() !== '*') {
     const normalizada = normalizarOrigem(frontendUrl);
-    if (normalizada) origens.add(normalizada);
+    if (normalizada && normalizada !== '*') origens.add(normalizada);
   }
 
   // Em ambiente de desenvolvimento ou testes, adiciona portas locais padrão do InTEA
@@ -90,48 +91,78 @@ export function validarOrigemCORS(
   return lista.includes(origemNormalizada);
 }
 
+type HelmetMiddleware = ReturnType<typeof helmet>;
+const cacheHelmetPorAmbiente = new Map<string, HelmetMiddleware>();
+
+/**
+ * Builds the Helmet middleware configured for the current environment variables.
+ */
+export function criarSecurityHeadersMiddleware(): HelmetMiddleware {
+  const supabaseRaw = process.env.SUPABASE_URL?.trim();
+  const supabaseOrigem =
+    supabaseRaw && supabaseRaw !== '*' ? normalizarOrigem(supabaseRaw) : undefined;
+  const isProd = process.env.NODE_ENV === 'production';
+
+  const chaveCache = `${isProd ? 'prod' : 'dev'}|${supabaseOrigem ?? ''}`;
+  const existente = cacheHelmetPorAmbiente.get(chaveCache);
+  if (existente) {
+    return existente;
+  }
+
+  const instancia = helmet({
+    // Bloqueia categoricamente clickjacking e injeção em iframes de terceiros
+    xFrameOptions: { action: 'deny' },
+
+    // Força HTTPS estrito por 1 ano com subdomínios (HSTS)
+    strictTransportSecurity: {
+      maxAge: 31536000,
+      includeSubDomains: true,
+      preload: true,
+    },
+
+    // Impede que navegadores adivinhem o MIME type dos arquivos retornados
+    xContentTypeOptions: true,
+
+    // Bloqueia vazamento de URLs clínicas e identificadores sensíveis para terceiros
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+
+    // Permite que aplicações web autorizadas acessem recursos da API via cross-origin
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+
+    // Desativa prefetch automático de DNS para maior privacidade do paciente
+    dnsPrefetchControl: { allow: false },
+
+    // Content Security Policy restritiva sem wildcard em connect-src
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        connectSrc: ["'self'", 'ws:', 'wss:', ...(supabaseOrigem ? [supabaseOrigem] : [])],
+        fontSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: isProd ? [] : null,
+      },
+    },
+  });
+
+  cacheHelmetPorAmbiente.set(chaveCache, instancia);
+  return instancia;
+}
+
 /**
  * Helmet security configuration and middleware instance for InTEA HTTP services.
  * HTTP Hardening: Enforces strict CSP, HSTS, frameguard, and MIME sniffing protection.
  */
-export const securityHeadersMiddleware = helmet({
-  // Bloqueia categoricamente clickjacking e injeção em iframes de terceiros (Critério de Aceite 3)
-  xFrameOptions: { action: 'deny' },
-
-  // Força HTTPS estrito por 1 ano com subdomínios (HSTS)
-  strictTransportSecurity: {
-    maxAge: 31536000,
-    includeSubDomains: true,
-    preload: true,
-  },
-
-  // Impede que navegadores adivinhem o MIME type dos arquivos retornados
-  xContentTypeOptions: true,
-
-  // Bloqueia vazamento de URLs clínicas e identificadores sensíveis para terceiros
-  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
-
-  // Permite que aplicações web autorizadas acessem recursos da API via cross-origin
-  crossOriginResourcePolicy: { policy: 'cross-origin' },
-
-  // Desativa prefetch automático de DNS para maior privacidade do paciente
-  dnsPrefetchControl: { allow: false },
-
-  // Content Security Policy restritiva com compatibilidade para Swagger UI
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:', 'https:'],
-      connectSrc: ["'self'", 'ws:', 'wss:', process.env.SUPABASE_URL || '*'],
-      fontSrc: ["'self'", 'data:'],
-      objectSrc: ["'none'"],
-      frameAncestors: ["'none'"], // Bloqueio complementar de clickjacking em navegadores modernos
-      upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null,
-    },
-  },
-});
+export function securityHeadersMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  criarSecurityHeadersMiddleware()(req, res, next);
+}
 
 /**
  * Standardized CORS options with strict origin validation and credentials support.
@@ -159,6 +190,7 @@ export const corsOptions: CorsOptions = {
     'Accept',
     ...(process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST) ? ['x-skip-rate-limit'] : []),
     'session-token',
+    'x-session-token',
   ],
   maxAge: 86400, // 24 horas de cache para preflight OPTIONS
 };

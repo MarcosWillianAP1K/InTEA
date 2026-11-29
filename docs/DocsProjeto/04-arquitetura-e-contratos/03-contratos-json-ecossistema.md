@@ -67,14 +67,17 @@ flowchart LR
 | `unidade` | `string` | Não | Unidade física de medida (segundos, ms, pontos). |
 | `valores` | `array` | Condicional | Lista finita de rótulos permitidos quando `tipo_metrica == "categorica"`. |
 
+> **Exemplo Real no Seed (`Toque no Alvo`):** O jogo de teste cadastrado em `Database/seeds/01_seed_jogos.sql` (UUID fixo `66666666-6666-4666-8666-666666666666`, espelhado em `Backend/scripts/seed-jogos.ts`) declara `id_jogo: "toque-alvo-01"` com as métricas `tempo_resposta` (`numerica`, `segundos`), `acerto` (`categorica`, `["sim", "nao"]`), `toques_fora_alvo` (`numerica`) e `tempo_ocioso` (`numerica`, `segundos`).
+
 ---
 
 ## 3. Contrato 2: Streaming de Telemetria Contínua (`telemetria.json`)
 
 * **Finalidade:** Transmissão em alta frequência de eventos atômicos e dados comportamentais da partida.
 * **Emissor:** Game Externo (Tablet) $\rightarrow$ **Receptor:** Agente de IA e Gateway WebSocket do InTEA.
-* **Canal:** Conexão persistente WebSocket / Socket.IO no canal `session_{token}` (**RNF01**).
+* **Canal:** Conexão persistente WebSocket / Socket.IO na sala `session_{token}` (**RNF01**), aceita exclusivamente de clientes com papel `dispositivo` já ingressados na sala (senão `PERMISSAO_NEGADA`).
 * **Frequência:** Até 20 pacotes por segundo, operando sob *sliding window rate limiter*.
+* **Classificação de Acerto/Erro (`classificarAcerto` em `telemetria-agregacao.service.ts`):** Eventos com `id_metrica: "acerto"` aceitam `true`, `1` ou `"sim"` como acerto e `false`, `0` ou `"nao"` como erro. Eventos que carregam apenas medida (como `tempo_resposta`) não são contabilizados como novo toque.
 
 ### Esquema do JSON de Telemetria:
 ```json
@@ -181,28 +184,40 @@ flowchart TD
 
 ## 5. Contrato 4: Relatório Consolidado da Sessão (`relatorio.json`)
 
-* **Finalidade:** Síntese analítica, métricas agregadas e parecer automatizado pós-intervenção gerado pela IA.
-* **Emissor:** Agente de IA $\rightarrow$ **Receptor:** InTEA Backend (`POST /api/sessao/:id/resultado`).
-* **Canal:** HTTP REST com payload assinado digitalmente para garantia de integridade.
+* **Finalidade:** Síntese analítica e métricas agregadas pós-intervenção persistidas no encerramento da sessão.
+* **Emissor / Estado Atual:** No ecossistema alvo (Fase 5), o relatório será gerado pelo serviço `Agente-InTEA` (`POST /v1/relatorio`, autenticado por `AGENTE_SERVICE_KEY`). Provisoriamente, o endpoint `PATCH /api/sessao/:id/finalizar` sintetiza o relatório diretamente a partir da **telemetria real** via `SessaoIaAnaliseService.sintetizarRelatorio(sessao, telemetria, intervencoesRegistradas)` — o antigo gerador com valores fixos foi removido.
 * **Persistência Relacional:** Salvo na tabela `relatorio_sessao` estruturada em 3ª Forma Normal (**3FN**).
+* **Regras Atuais de Cálculo:**
+  * `resumo.intervencoes_dda` usa o maior valor entre as ações `intervencao_dda` gravadas em `auditoria_sessao` e os eventos DDA presentes na telemetria (sem estimativa a partir de erros).
+  * `analises_ia` lista apenas fatos medidos (precisão, tempo médio de resposta, regularidade de interação, ajustes registrados, gatilhos e objetivo informados), sem julgamento clínico.
+  * Na interface web, o campo `estabilidade_foco` (métrica derivada da agregação) é exibido como **"Regularidade de Interação"** (constância do número de eventos por janela de tempo, não foco nem acerto).
 
 ### Esquema do JSON do Relatório Analítico:
 ```json
 {
-  "token_sessao": "a1b2c3d4-token",
-  "duracao_segundos": 1200,
+  "token_sessao": "4M5S-8U7B",
+  "duracao_segundos": 300,
   "resumo": {
-    "taxa_conclusao": 85.5,
-    "intervencoes_dda": 4
+    "taxa_conclusao": 78.4,
+    "intervencoes_dda": 2
   },
   "analises_ia": [
-    "O paciente demonstrou excelente regulação após os primeiros 5 minutos.",
-    "Houve necessidade de redução de dificuldade em estímulos sonoros."
+    "Precisão de 75%: 15 acertos e 5 erros em 20 tentativas avaliadas.",
+    "Tempo médio de resposta: 1.85 segundos (20 amostras).",
+    "Regularidade de interação: 86.3% (classificação 'alta').",
+    "2 ajuste(s) de dificuldade (Ajuste Dinâmico de Dificuldade) registrado(s) na sessão.",
+    "Gatilhos sensoriais a evitar informados no pré-sessão: Sons Altos.",
+    "Objetivo clínico da sessão: 'Foco atencional'."
   ],
   "metricas_agregadas": [
     {
-      "id_metrica": "nivel_frustracao",
-      "valor_dominante": "baixo",
+      "id_metrica": "tempo_resposta",
+      "valor_dominante": 1.85,
+      "tendencia": "estavel"
+    },
+    {
+      "id_metrica": "acerto",
+      "valor_dominante": "sim",
       "tendencia": "estavel"
     }
   ]
@@ -214,9 +229,9 @@ flowchart TD
 | :--- | :---: | :---: | :--- |
 | `token_sessao` | `string` | Sim | Código de pareamento da sessão correspondente. |
 | `duracao_segundos` | `number` | Sim | Tempo total líquido de interação terapêutica ativa. |
-| `resumo.taxa_conclusao` | `number` | Sim | Percentual de tarefas ou fases finalizadas com sucesso. |
-| `resumo.intervencoes_dda` | `number` | Sim | Total de modulações de dificuldade executadas pela IA. |
-| `analises_ia` | `array[string]` | Sim | Lista de pareceres clínicos descritivos gerados pelo modelo. |
+| `resumo.taxa_conclusao` | `number` | Sim | Indicador percentual consolidado a partir da telemetria real da sessão. |
+| `resumo.intervencoes_dda` | `number` | Sim | Maior valor entre os ajustes `intervencao_dda` gravados em `auditoria_sessao` e eventos DDA da telemetria. |
+| `analises_ia` | `array[string]` | Sim | Lista de fatos medidos na sessão (síntese provisória até a integração com `Agente-InTEA` na Fase 5). |
 | `metricas_agregadas` | `array[object]`| Sim | Resumo consolidado de cada métrica coletada na sessão. |
 
 ---

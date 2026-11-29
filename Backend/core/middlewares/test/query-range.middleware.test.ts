@@ -73,6 +73,23 @@ describe('validarIntervaloHistorico (Middleware de Saneamento de Query Temporal 
       expect(req.queryRange?.dataInicio).toBeInstanceOf(Date);
       expect(req.queryRange?.dataFim).toBeInstanceOf(Date);
     });
+
+    it('deve ajustar dataFim pura (YYYY-MM-DD) para o final do dia UTC (23:59:59.999Z)', () => {
+      const req = {
+        query: {
+          dataInicio: '2026-10-15',
+          dataFim: '2026-10-15',
+        },
+      } as unknown as RequestComQueryRange;
+
+      validarIntervaloHistorico(req, mockResponse as Response, mockNext);
+
+      expect(mockNext).toHaveBeenCalledTimes(1);
+      expect(statusMock).not.toHaveBeenCalled();
+      expect(req.query.dataInicio).toBe('2026-10-15T00:00:00.000Z');
+      expect(req.query.dataFim).toBe('2026-10-15T23:59:59.999Z');
+      expect(req.queryRange?.dataFimIso).toBe('2026-10-15T23:59:59.999Z');
+    });
   });
 
   describe('Validação de Intervalo Temporal (Invertido e Limite Máximo)', () => {

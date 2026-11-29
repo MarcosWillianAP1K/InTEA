@@ -1,9 +1,6 @@
-import { useNavigate } from "react-router-dom";
 import { Gamepad2, Clock, CheckCircle2, Activity, Eye, XCircle, Play, Pause, Loader2 } from "lucide-react";
 import { useClinicalTimer } from "../hooks/useClinicalTimer";
 import { useSessionStore } from "../store/sessionStore";
-import { SessionSocketManager } from "@/core/web.socket";
-import { sessaoService } from "../services/sessao.service";
 
 /**
  * ============================================================================
@@ -62,10 +59,8 @@ export function CardSessaoTimer({
   className = "",
   "data-testid": testId,
 }: CardSessaoTimerProps) {
-  const navigate = useNavigate();
-
   const storeIsPausado = useSessionStore((state) => state.isPausado);
-  const storeSessaoId = useSessionStore((state) => state.sessaoId || state.pareamento?.sessionToken);
+  const storeSessaoId = useSessionStore((state) => state.sessaoId);
 
   const isEmAndamento =
     status === "em_andamento" ||
@@ -98,63 +93,23 @@ export function CardSessaoTimer({
         : formatarSegundos(duracaoSegundos));
 
   const handleAcessarCockpit = () => {
-    if (onCockpitClick) {
-      onCockpitClick();
-    } else if (sessaoId) {
-      navigate(`/sessao/${sessaoId}/monitoramento`);
-    }
+    onCockpitClick?.();
   };
 
   const handleConcluir = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (concluindo) return;
-    if (onConcluirClick) {
-      onConcluirClick();
-    } else if (sessaoId) {
-      navigate(`/sessao/${sessaoId}/monitoramento`);
-    }
+    onConcluirClick?.();
   };
 
   const handleVerRelatorio = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onVerRelatorioClick) {
-      onVerRelatorioClick();
-    } else if (sessaoId) {
-      navigate(`/sessao/${sessaoId}/resultado`);
-    }
+    onVerRelatorioClick?.();
   };
 
-  const handleTogglePausa = async (e: React.MouseEvent) => {
+  const handleTogglePausa = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onTogglePausa) {
-      onTogglePausa();
-      return;
-    }
-
-    const novoPausado = !isSessaoPausada;
-    const novoStatus = novoPausado ? "pausada" : "em_andamento";
-
-    if (novoPausado) {
-      useSessionStore.getState().pausarSessao();
-      SessionSocketManager.getInstance().enviarComando({
-        tipo: "pausar",
-        sessionToken: storeSessaoId || sessaoId || "sessao-ativa",
-      });
-    } else {
-      useSessionStore.getState().retomarSessao();
-      SessionSocketManager.getInstance().enviarComando({
-        tipo: "retomar",
-        sessionToken: storeSessaoId || sessaoId || "sessao-ativa",
-      });
-    }
-
-    if (sessaoId) {
-      try {
-        await sessaoService.atualizarStatus(sessaoId, novoStatus);
-      } catch (err) {
-        console.error("Erro ao sincronizar status de pausa no backend:", err);
-      }
-    }
+    onTogglePausa?.();
   };
 
   return (

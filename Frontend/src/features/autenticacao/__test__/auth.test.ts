@@ -5,6 +5,10 @@ import { useAuthStore } from "../store/authStore";
 import { authService, exemploService } from "../services/auth.service";
 import type { LoginResponse, UsuarioAutenticado } from "../types/auth.types";
 import { createHttpClient } from "@/shared/utils/request";
+import { SessionSocketManager } from "@/core/web.socket";
+import { useSessionStore } from "@/features/sessao/store/sessionStore";
+import { usePatientsStore } from "@/features/paciente/store/paciente.store";
+import { SESSION_STORAGE_KEY } from "@/features/sessao/hooks/useSessionPersistence";
 
 describe("Frontend: Autenticação Reativa e useAuth (RF03 / RF21)", () => {
   const mockUsuario: UsuarioAutenticado = {
@@ -99,6 +103,60 @@ describe("Frontend: Autenticação Reativa e useAuth (RF03 / RF21)", () => {
 
       expect(result.current.isAuthenticated).toBe(false);
       expect(result.current.user).toBeNull();
+    });
+
+    it("deve desconectar socket, resetar stores clínicas e limpar sessionStorage completo ao fazer logout", async () => {
+      vi.spyOn(authService, "logout").mockResolvedValue();
+      const spyDesconectar = vi
+        .spyOn(SessionSocketManager.getInstance(), "desconectar")
+        .mockImplementation(() => {});
+
+      useAuthStore.getState().setUser(mockUsuario);
+      useAuthStore.getState().setTokens(mockTokens);
+      useSessionStore.getState().abrirModalPreSessao({ id: "j-1", titulo: "Jogo 1" });
+      useSessionStore.getState().setSessaoId("sessao-ativa-uuid");
+      usePatientsStore.getState().addPatient({
+        id: "pac-clinico-99",
+        name: "Paciente Sensível",
+        age: 7,
+        gender: "M",
+        birthDate: "2019-05-10",
+        photoUrl: "",
+        category: "TEA Nível 1",
+        clinicalStatus: "Em acompanhamento",
+        progress: 65,
+        lastSessionDate: "Hoje",
+        status: "IN_PROGRESS",
+        responsibleName: "Responsável Teste",
+        responsiblePhone: "86999990000",
+        therapist: "Dr. Terapeuta Teste",
+        communicationStyle: "Verbal",
+        sensorySensitivities: ["Som Alto"],
+        notes: "",
+      });
+
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ sessaoId: "sessao-ativa-uuid" }));
+      sessionStorage.setItem("intea_anotacao_draft_pac-clinico-99", "Rascunho confidencial");
+      sessionStorage.setItem("draft_anotacao_sessao_sessao-ativa-uuid", "Nota em andamento");
+      sessionStorage.setItem("intea_clinical_timer_sessao-ativa-uuid", JSON.stringify({ timestampInicio: Date.now() }));
+      sessionStorage.setItem("outra_chave_nao_clinica", "preservada");
+
+      const { result } = renderHook(() => useAuth());
+
+      await act(async () => {
+        await result.current.logout();
+      });
+
+      expect(spyDesconectar).toHaveBeenCalledTimes(1);
+      expect(useSessionStore.getState().status).toBe("ocioso");
+      expect(useSessionStore.getState().sessaoId).toBeNull();
+      expect(Object.keys(usePatientsStore.getState().patients)).toHaveLength(0);
+      expect(usePatientsStore.getState().selectedPatientId).toBeNull();
+      expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+      expect(sessionStorage.getItem("intea_anotacao_draft_pac-clinico-99")).toBeNull();
+      expect(sessionStorage.getItem("draft_anotacao_sessao_sessao-ativa-uuid")).toBeNull();
+      expect(sessionStorage.getItem("intea_clinical_timer_sessao-ativa-uuid")).toBeNull();
+      expect(sessionStorage.getItem("outra_chave_nao_clinica")).toBe("preservada");
     });
 
     it("deve renovar tokens ao invocar refresh via hook", async () => {

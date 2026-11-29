@@ -173,7 +173,7 @@ export function TabelaComparativaMetricas({
       },
       {
         id: "estabilidade_foco",
-        nome: "Estabilidade de Foco",
+        nome: "Regularidade de Interação",
         descricao: "Manutenção de atenção sustentada sem desvio de olhar/toque",
         unidade: "%",
         valorA: consA?.estabilidade_foco ?? null,

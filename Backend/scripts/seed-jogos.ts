@@ -108,6 +108,23 @@ const JOGOS_SEED = [
         { id_metrica: 'tempo_fila_espera', tipo_metrica: 'numerica', unidade: 'segundos' }
       ]
     }
+  },
+  {
+    nome: 'Toque no Alvo',
+    descricao: 'Alvos aparecem na tela e a criança toca neles. Mede tempo de resposta, acertos e ociosidade para o ajuste dinâmico de dificuldade.',
+    versao: '0.1.0',
+    manifesto_json: {
+      id_jogo: 'toque-alvo-01',
+      nome: 'Toque no Alvo',
+      versao: '0.1.0',
+      objetivo_clinico: 'foco_atencional',
+      metricas_suportadas: [
+        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos' },
+        { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'] },
+        { id_metrica: 'toques_fora_alvo', tipo_metrica: 'numerica', unidade: 'contagem_por_janela' },
+        { id_metrica: 'tempo_ocioso', tipo_metrica: 'numerica', unidade: 'segundos' }
+      ]
+    }
   }
 ];
 

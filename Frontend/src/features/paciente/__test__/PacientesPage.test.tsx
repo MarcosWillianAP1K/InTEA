@@ -42,4 +42,12 @@ describe("Página Meus Pacientes Vinculados (PacientesPage)", () => {
     // Garante que os pacientes vinculados continuam presentes
     expect(screen.getByText("Lucas Gabriel Silva")).toBeDefined();
   });
+
+  it("deve renderizar sem erros mesmo fora de um contexto de React Router", async () => {
+    await act(async () => {
+      render(<PacientesPage />);
+    });
+
+    expect(screen.getByText("Meus Pacientes Vinculados")).toBeDefined();
+  });
 });

@@ -44,12 +44,9 @@ describe("Fase 1 — Core Infrastructure: endpoints.ts", () => {
     );
   });
 
-  it("deve formatar as rotas de JOGOS e MANIFESTO", () => {
+  it("deve formatar as rotas de JOGOS", () => {
     expect(ENDPOINTS.JOGOS.BASE).toBe("/jogos");
     expect(ENDPOINTS.JOGOS.BY_ID("jogo-1")).toBe("/jogos/jogo-1");
-    expect(ENDPOINTS.JOGOS.MANIFESTO("jogo-1")).toBe(
-      "/jogos/jogo-1/manifesto",
-    );
   });
 
   it("deve formatar todas as rotas de SESSAO clínica e pareamento remoto", () => {

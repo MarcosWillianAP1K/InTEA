@@ -156,6 +156,23 @@ describe("Sprint 11 — Componentes de Engajamento Global e Gráficos de Métric
       render(<GraficoBarrasCategorico serie={serieVazia} />);
       expect(screen.getByTestId("grafico-barras-empty")).toBeDefined();
     });
+
+    it("deve manter a mesma ordem de hooks na transição isLoading (true -> false) e vazio -> populado", () => {
+      const serieVazia: SerieMetricaJogo = {
+        ...MOCK_SERIE_CATEGORICA,
+        pontos: [],
+      };
+      const { rerender } = render(
+        <GraficoBarrasCategorico serie={MOCK_SERIE_CATEGORICA} isLoading={true} />
+      );
+      expect(screen.getByTestId("grafico-barras-skeleton")).toBeDefined();
+
+      rerender(<GraficoBarrasCategorico serie={serieVazia} isLoading={false} />);
+      expect(screen.getByTestId("grafico-barras-empty")).toBeDefined();
+
+      rerender(<GraficoBarrasCategorico serie={MOCK_SERIE_CATEGORICA} isLoading={false} />);
+      expect(screen.getByTestId(`grafico-barras-${MOCK_SERIE_CATEGORICA.id_metrica}`)).toBeDefined();
+    });
   });
 
   // ==========================================================================

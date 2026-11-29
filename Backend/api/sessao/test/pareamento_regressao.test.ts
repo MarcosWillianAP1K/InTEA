@@ -10,6 +10,10 @@ import { JogoModel } from '../../jogos/models/jogo.model.js';
 import { PacienteModel } from '../../paciente/models/paciente.model.js';
 import { supabase } from '../../../core/supabase/supabase.client.js';
 
+type SupabaseUserResponse = Awaited<ReturnType<typeof supabase.auth.getUser>>;
+
+const TERAPEUTA_CONDUTOR_ID = '11111111-1111-1111-1111-111111111111';
+
 describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a CT-S06)', () => {
   let app: Express;
   let httpServer: http.Server;
@@ -94,7 +98,18 @@ describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a
   };
 
   beforeEach(() => {
+    vi.restoreAllMocks();
     SessaoGateway.obterInstancia().resetarPresencas();
+
+    vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
+      if (jwt === 'jwt-condutor' || jwt === 'mock-valid-token') {
+        return {
+          data: { user: { id: TERAPEUTA_CONDUTOR_ID, email: 'terapeuta@intea.com' } },
+          error: null,
+        } as unknown as SupabaseUserResponse;
+      }
+      return { data: { user: null }, error: { message: 'invalid' } } as unknown as SupabaseUserResponse;
+    });
 
     vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
       const clean = token.trim().toUpperCase();
@@ -116,11 +131,12 @@ describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a
     });
   });
 
-  function createClientSocket(): Promise<ClientSocket> {
+  function createClientSocket(token?: string): Promise<ClientSocket> {
     return new Promise((resolve, reject) => {
       const socket = ioc(serverUrl, {
         transports: ['websocket'],
-        forceNew: true
+        forceNew: true,
+        ...(token ? { auth: { token } } : {}),
       });
       socket.on('connect', () => resolve(socket));
       socket.on('connect_error', (err) => reject(err));
@@ -132,7 +148,7 @@ describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a
   // ==============================================================================
 
   it('CT-S01: Pareamento Remoto Bem-Sucedido com Notificação Reativa via WebSocket', async () => {
-    const terapeutaSocket = await createClientSocket();
+    const terapeutaSocket = await createClientSocket('jwt-condutor');
 
     // Terapeuta entra na sala aguardando a conexão do dispositivo
     await new Promise<void>((resolve) => {
@@ -235,7 +251,7 @@ describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a
   });
 
   it('CT-S06: Monitoramento de Perda de Conexão e Evento de Reconexão com Tempo Offline (RNF04)', async () => {
-    const terapeutaSocket = await createClientSocket();
+    const terapeutaSocket = await createClientSocket('jwt-condutor');
     let dispositivoSocket = await createClientSocket();
 
     // 1. Terapeuta aguarda

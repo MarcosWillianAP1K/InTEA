@@ -171,7 +171,7 @@ describe("Componente: ModalCompararMultiplasSessoes (RF15, RF19, RN02)", () => {
     expect(screen.getByTestId("linha-metrica-tempo_medio_resposta_ms")).toBeDefined();
   });
 
-  it("deve exibir alerta informativo quando houver jogos heterogêneos entre as sessões", () => {
+  it("deve exibir alerta informativo e restringir a comparação às métricas universais quando houver jogos heterogêneos", () => {
     render(
       <ModalCompararMultiplasSessoes
         isOpen={true}
@@ -183,6 +183,17 @@ describe("Componente: ModalCompararMultiplasSessoes (RF15, RF19, RN02)", () => {
     expect(screen.getByTestId("alerta-jogos-heterogeneos")).toBeDefined();
     expect(screen.getByText(/Comparação Multi-Jogos/i)).toBeDefined();
     expect(screen.getByText(/4 Sessões Selecionadas/i)).toBeDefined();
+
+    // Métricas universais de engajamento permanecem visíveis
+    expect(screen.getByTestId("linha-metrica-taxa_conclusao")).toBeDefined();
+    expect(screen.getByTestId("linha-metrica-estabilidade_foco")).toBeDefined();
+    expect(screen.getByTestId("linha-metrica-duracao_sessao")).toBeDefined();
+
+    // Métricas específicas de jogo são ocultadas entre jogos diferentes
+    expect(screen.queryByTestId("linha-metrica-pontuacao_geral")).toBeNull();
+    expect(screen.queryByTestId("linha-metrica-total_acertos")).toBeNull();
+    expect(screen.queryByTestId("linha-metrica-total_erros")).toBeNull();
+    expect(screen.queryByTestId("linha-metrica-tempo_medio_resposta_ms")).toBeNull();
   });
 
   it("deve permitir alterar o Ponto Baseline clicando em 'Tornar Base'", () => {

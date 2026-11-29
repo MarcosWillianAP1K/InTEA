@@ -8,6 +8,8 @@ import {
   type DadosResultadoSessao,
 } from "@/features/sessao/services/sessao.service";
 import type { SerieMetricaJogo } from "@/features/paciente/types/historico.types";
+import { GraficoBarrasCategorico } from "@/features/paciente/components/GraficoBarrasCategorico";
+import { IndicadorBooleanoMetrica } from "@/features/paciente/components/IndicadorBooleanoMetrica";
 import { BlocoAnotacoesClinicas } from "@/features/sessao/components/resultado/BlocoAnotacoesClinicas";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
@@ -59,7 +61,7 @@ const NOMES_METRICAS_MAP: Record<string, string> = {
   erros: "Total de Erros",
   estabilidade_emocional: "Estabilidade Emocional",
   estabilidade_atencao: "Estabilidade de Atenção",
-  estabilidade_foco: "Estabilidade de Foco",
+  estabilidade_foco: "Regularidade de Interação",
   estabilidade_toque: "Estabilidade de Toque",
   nivel_frustracao: "Nível de Frustração",
   tolerancia_frustracao: "Tolerância à Frustração",
@@ -121,28 +123,44 @@ function formatarHoraBr(isoDate?: string | null): string {
   });
 }
 
-function extrairValorNumerico(valor: string | number | boolean | null | undefined): number {
-  if (typeof valor === "number") return valor;
-  if (typeof valor === "boolean") return valor ? 1 : 0;
-  if (valor === null || valor === undefined) return 0;
-  const limpo = String(valor).replace(",", ".").match(/-?\d+(\.\d+)?/);
-  if (limpo) {
-    return Number(limpo[0]);
+const REGEX_NUMERO_COM_UNIDADE =
+  /^\s*(-?\d+(?:[.,]\d+)?)\s*(?:ms|s|seg|%|pts?|acertos?|erros?)?\s*$/i;
+
+function tentarExtrairNumero(
+  valor: string | number | boolean | null | undefined,
+): number | null {
+  if (typeof valor === "number") {
+    return Number.isFinite(valor) ? valor : null;
   }
-  const mapaCategorico: Record<string, number> = {
-    baixo: 1,
-    baixa: 1,
-    medio: 2,
-    media: 2,
-    médio: 2,
-    média: 2,
-    alto: 3,
-    alta: 3,
-    sim: 1,
-    nao: 0,
-    não: 0,
-  };
-  return mapaCategorico[String(valor).trim().toLowerCase()] ?? 1;
+  if (typeof valor === "boolean" || valor === null || valor === undefined) {
+    return null;
+  }
+  const match = String(valor).match(REGEX_NUMERO_COM_UNIDADE);
+  if (!match) return null;
+  const parsed = Number(match[1].replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function classificarTipoMetrica(
+  tipoDeclarado: string | undefined,
+  valores: Array<string | number | boolean | null | undefined>,
+): "numerica" | "categorica" | "ordinal" | "booleana" {
+  if (
+    tipoDeclarado === "numerica" ||
+    tipoDeclarado === "categorica" ||
+    tipoDeclarado === "ordinal" ||
+    tipoDeclarado === "booleana"
+  ) {
+    return tipoDeclarado;
+  }
+  const validos = valores.filter((v) => v !== null && v !== undefined);
+  if (validos.some((v) => typeof v === "boolean")) {
+    return "booleana";
+  }
+  if (validos.some((v) => tentarExtrairNumero(v) === null)) {
+    return "categorica";
+  }
+  return "numerica";
 }
 
 function formatarValorExibicao(
@@ -181,8 +199,10 @@ interface GraficoMetricaConstruido {
   idMetrica: string;
   nomeMetrica: string;
   unidadeMetrica: string;
+  tipoMetrica: "numerica" | "categorica" | "ordinal" | "booleana";
   tendencia?: string;
   pontos: PontoGraficoSessao[];
+  seriePolimorfica?: SerieMetricaJogo;
 }
 
 /**
@@ -208,10 +228,8 @@ export function ResultadoSessaoPage({
   // Terapeuta logado e perfil de autoria clínica
   const user = useAuthStore((state) => state.user);
 
-  // Estado do Store local (caso tenha acabado de vir do Cockpit)
-  const storeConfig = useSessionStore((state) => state.config);
+  // Estado do Store local (anotações preliminares caso tenha vindo do Cockpit)
   const storeAnotacoes = useSessionStore((state) => state.anotacoesClinicas);
-  const storeToken = useSessionStore((state) => state.pareamento?.sessionToken);
 
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [erro, setErro] = useState<string | null>(null);
@@ -260,85 +278,21 @@ export function ResultadoSessaoPage({
             "Este atendimento não foi concluído e ainda não possui relatório clínico consolidado."
         );
       } else {
-        // Fallback gracioso com dados locais do SessionStore se disponíveis
-        if (storeConfig || storeToken) {
-          const isModoLivre = !storeConfig?.pacienteId;
-          const fallbackData: DadosResultadoSessao = {
-            id: identificadorSessao || "sessao-ativa",
-            session_token: storeToken || identificadorSessao || "token-ativo",
-            status_sessao: "finalizada",
-            is_modo_livre: isModoLivre,
-            duracao_segundos: 1200,
-            data_hora_inicio: new Date(Date.now() - 1200000).toISOString(),
-            data_hora_fim: new Date().toISOString(),
-            paciente: isModoLivre
-              ? null
-              : {
-                  id: storeConfig?.pacienteId || "pac-1",
-                  nome: storeConfig?.pacienteNome || "Paciente em Atendimento",
-                },
-            jogo: {
-              id: storeConfig?.jogoId || "jogo-1",
-              titulo: storeConfig?.jogoTitulo || "Jogo Terapêutico",
-            },
-            terapeuta: user
-              ? {
-                  id: user.id,
-                  nome: user.nome,
-                  registro_profissional:
-                    user.registro_profissional || user.crefito || "Registro Profissional",
-                }
-              : null,
-            dados_ia: {
-              token_sessao: storeToken || identificadorSessao || "token",
-              duracao_segundos: 1200,
-              resumo: {
-                taxa_conclusao: 88.5,
-                intervencoes_dda: 3,
-              },
-              analises_ia: [
-                "O paciente manteve alto engajamento nos primeiros 10 minutos de atividade.",
-                "Houve modulação automática de dificuldade (DDA) para mitigar frustração sensorial.",
-                "Evolução satisfatória na precisão de resposta e tempo de reação motor.",
-              ],
-              metricas_agregadas: [
-                {
-                  id_metrica: "tempo_reacao",
-                  valor_dominante: "1.4s",
-                  tendencia: "crescente",
-                },
-              ],
-            },
-            anotacoes: storeAnotacoes
-              ? [
-                  {
-                    id: "anot-preliminar",
-                    conteudo: storeAnotacoes,
-                    terapeuta_id: user?.id || "terap-1",
-                    terapeuta_nome: user?.nome || "Terapeuta Responsável",
-                    registro_profissional:
-                      user?.registro_profissional || user?.crefito || "Registro Profissional",
-                    created_at: new Date().toISOString(),
-                  },
-                ]
-              : [],
-          };
-          setDados(fallbackData);
-        } else {
-          setErro(
-            resposta.error ||
-              "Não foi possível carregar os resultados consolidados da sessão."
-          );
-        }
+        setDados(null);
+        setErro(
+          resposta.error ||
+            "Não foi possível carregar os resultados consolidados da sessão."
+        );
       }
     } catch {
+      setDados(null);
       setErro(
         "Erro de comunicação com o servidor. Verifique sua conexão e tente novamente."
       );
     } finally {
       setLoading(false);
     }
-  }, [identificadorSessao, initialData, storeConfig, storeToken, storeAnotacoes]);
+  }, [identificadorSessao, initialData]);
 
   useEffect(() => {
     if (!initialData) {
@@ -564,8 +518,17 @@ export function ResultadoSessaoPage({
   // ==========================================================================
   // ESTADO 3: EMPTY STATE (Sessão sem telemetria ou métricas gravadas)
   // ==========================================================================
+  const possuiMetricasConsolidadas = Boolean(
+    dados.metricas_consolidadas &&
+      (dados.metricas_consolidadas.taxa_conclusao !== null ||
+        dados.metricas_consolidadas.estabilidade_foco !== null ||
+        dados.metricas_consolidadas.total_acertos !== null ||
+        dados.metricas_consolidadas.total_erros !== null ||
+        dados.metricas_consolidadas.intervencoes_dda > 0),
+  );
   const possuiMetricas =
     Boolean(dados.dados_ia) ||
+    possuiMetricasConsolidadas ||
     Boolean(dados.duracao_segundos && dados.duracao_segundos > 0);
 
   if (!possuiMetricas) {
@@ -615,13 +578,23 @@ export function ResultadoSessaoPage({
     "Registro Profissional";
 
   const taxaConclusao =
+    dados.metricas_consolidadas?.taxa_conclusao ??
     dados.dados_ia?.resumo?.taxa_conclusao ??
-    (dados.dados_ia as unknown as { taxa_conclusao_percentual?: number })?.taxa_conclusao_percentual ??
-    85;
+    null;
   const intervencoesDda =
+    dados.metricas_consolidadas?.intervencoes_dda ??
     dados.dados_ia?.resumo?.intervencoes_dda ??
-    (dados.dados_ia as unknown as { intervencoes_dda?: number })?.intervencoes_dda ??
     0;
+  const estabilidadeFoco =
+    dados.metricas_consolidadas?.estabilidade_foco ?? null;
+  const rotuloEstabilidadeFoco =
+    estabilidadeFoco === null
+      ? null
+      : estabilidadeFoco >= 70
+        ? "Alta"
+        : estabilidadeFoco >= 40
+          ? "Moderada"
+          : "Baixa";
   const duracaoFormatada = formatarDuracao(dados.duracao_segundos);
 
   const anotacaoPrincipal = dados.anotacoes?.[0];
@@ -673,12 +646,12 @@ export function ResultadoSessaoPage({
       idsMetricasUnicas.push(m.id_metrica);
     }
   }
-  if (idsMetricasUnicas.length === 0) {
-    idsMetricasUnicas.push(tentativasBrutas[0]?.id_metrica || "tempo_resposta");
+  if (idsMetricasUnicas.length === 0 && tentativasBrutas.length > 0) {
+    idsMetricasUnicas.push(tentativasBrutas[0].id_metrica || "tempo_resposta");
   }
 
-  const todosGraficosMetricas: GraficoMetricaConstruido[] = idsMetricasUnicas.map(
-    (idMetrica) => {
+  const todosGraficosMetricas: GraficoMetricaConstruido[] = idsMetricasUnicas
+    .map((idMetrica): GraficoMetricaConstruido | null => {
       const serieHist = seriesHistoricoJogo.find((s) => s.id_metrica === idMetrica);
       const metricaAg = mapaMetricasAgregadas.get(idMetrica);
       const nomeMetrica = formatarNomeMetrica(idMetrica, serieHist?.nome_metrica);
@@ -713,11 +686,38 @@ export function ResultadoSessaoPage({
           });
         }
 
-        const pontosMapeados: PontoGraficoSessao[] = pontosOrdenados.map((p, idx) => {
+        const tipoMetrica = classificarTipoMetrica(
+          serieHist?.tipo_metrica,
+          pontosOrdenados.map((p) => p.valor),
+        );
+
+        if (tipoMetrica !== "numerica") {
+          return {
+            idMetrica,
+            nomeMetrica,
+            unidadeMetrica,
+            tipoMetrica,
+            tendencia: metricaAg?.tendencia,
+            pontos: [],
+            seriePolimorfica: {
+              id_metrica: idMetrica,
+              nome_metrica: nomeMetrica,
+              tipo_metrica: tipoMetrica,
+              unidade: serieHist?.unidade,
+              valores: serieHist?.valores,
+              pontos: pontosOrdenados,
+            },
+          };
+        }
+
+        const pontosMapeados: PontoGraficoSessao[] = [];
+        pontosOrdenados.forEach((p, idx) => {
+          const valorNumerico = tentarExtrairNumero(p.valor);
+          if (valorNumerico === null) return;
           const dataPt = formatarDataBr(p.data_hora || dataBaseSessao);
           const horaPt = formatarHoraBr(p.data_hora);
           const isSessaoAtual = p.sessao_id === dados.id;
-          return {
+          pontosMapeados.push({
             id: `sessao-${idMetrica}-${p.sessao_id || idx + 1}`,
             dataRotulo: dataPt,
             subRotulo: isSessaoAtual
@@ -726,17 +726,22 @@ export function ResultadoSessaoPage({
                 ? horaPt
                 : undefined,
             nomeMetrica,
-            valorNumerico: extrairValorNumerico(p.valor),
+            valorNumerico,
             valorExibicao: formatarValorExibicao(p.valor, serieHist?.unidade),
             acerto: true,
             intervencaoDda: null,
-          };
+          });
         });
+
+        if (pontosMapeados.length === 0) {
+          return null;
+        }
 
         return {
           idMetrica,
           nomeMetrica,
           unidadeMetrica,
+          tipoMetrica: "numerica",
           tendencia: metricaAg?.tendencia,
           pontos: pontosMapeados,
         };
@@ -752,12 +757,9 @@ export function ResultadoSessaoPage({
       );
 
       if (tentativasDaMetrica.length > 0) {
-        return {
-          idMetrica,
-          nomeMetrica,
-          unidadeMetrica,
-          tendencia: metricaAg?.tendencia,
-          pontos: tentativasDaMetrica.map((t, idx) => {
+        const pontosTentativas = tentativasDaMetrica
+          .filter((t) => Number.isFinite(Number(t.tempo_resposta_segundos)))
+          .map((t, idx) => {
             const dataIso = t.data_hora || dataBaseSessao;
             const dataPt = formatarDataBr(dataIso);
             const horaPt = formatarHoraBr(dataIso) || t.tempoFormatado;
@@ -772,31 +774,79 @@ export function ResultadoSessaoPage({
               acerto: t.acerto,
               intervencaoDda: !isModoLivre ? t.intervencaoDda : null,
             };
-          }),
+          });
+        if (pontosTentativas.length === 0) return null;
+        return {
+          idMetrica,
+          nomeMetrica,
+          unidadeMetrica,
+          tipoMetrica: "numerica",
+          tendencia: metricaAg?.tendencia,
+          pontos: pontosTentativas,
         };
       }
 
-      // 3. Fallback: Ponto único com o valor mediano/dominante da sessão atual na data da sessão
-      const valorDominante = metricaAg?.valor_dominante ?? "2.5s";
+      // 3. Ponto único com o valor mediano/dominante da sessão atual, somente se houver dado real
+      const valorDominante = metricaAg?.valor_dominante;
+      if (valorDominante === undefined || valorDominante === null) {
+        return null;
+      }
+
+      const tipoDominante = classificarTipoMetrica(serieHist?.tipo_metrica, [
+        valorDominante,
+      ]);
+
+      if (tipoDominante !== "numerica") {
+        return {
+          idMetrica,
+          nomeMetrica,
+          unidadeMetrica,
+          tipoMetrica: tipoDominante,
+          tendencia: metricaAg?.tendencia,
+          pontos: [],
+          seriePolimorfica: {
+            id_metrica: idMetrica,
+            nome_metrica: nomeMetrica,
+            tipo_metrica: tipoDominante,
+            unidade: serieHist?.unidade,
+            valores: serieHist?.valores,
+            pontos: [
+              {
+                sessao_id: dados.id,
+                data_hora: dataBaseSessao,
+                valor: valorDominante,
+                tendencia: metricaAg?.tendencia,
+              },
+            ],
+          },
+        };
+      }
+
+      const valorNumerico = tentarExtrairNumero(valorDominante);
+      if (valorNumerico === null) {
+        return null;
+      }
+
       return {
         idMetrica,
         nomeMetrica,
         unidadeMetrica,
+        tipoMetrica: "numerica",
         tendencia: metricaAg?.tendencia,
         pontos: [
           {
             id: `consolidado-${idMetrica}`,
             dataRotulo: dataFormatadaSessao,
             nomeMetrica,
-            valorNumerico: extrairValorNumerico(valorDominante),
+            valorNumerico,
             valorExibicao: formatarValorExibicao(valorDominante, serieHist?.unidade),
             acerto: true,
             intervencaoDda: null,
           },
         ],
       };
-    },
-  );
+    })
+    .filter((g): g is GraficoMetricaConstruido => g !== null);
 
   const graficosParaRenderizar =
     metricaFiltroId === "todas"
@@ -962,10 +1012,16 @@ export function ResultadoSessaoPage({
                   <Award className="h-4 w-4 text-emerald-500" />
                 </div>
                 <span className="text-2xl font-bold font-mono text-foreground">
-                  {taxaConclusao.toFixed(1)}%
+                  {taxaConclusao !== null ? `${taxaConclusao.toFixed(1)}%` : "—"}
                 </span>
-                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                  Desempenho satisfatório
+                <span className="text-[11px] text-muted-foreground font-medium">
+                  {taxaConclusao === null
+                    ? "Sem dados suficientes"
+                    : taxaConclusao >= 70
+                      ? "Desempenho satisfatório"
+                      : taxaConclusao >= 40
+                        ? "Desempenho moderado"
+                        : "Requer atenção clínica"}
                 </span>
               </div>
 
@@ -984,16 +1040,23 @@ export function ResultadoSessaoPage({
               </div>
 
               {/* Card 4: Foco & Estabilidade */}
-              <div className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-3 shadow-2xs">
+              <div
+                data-testid="card-estabilidade-foco"
+                className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-3 shadow-2xs"
+              >
                 <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-                  <span>Estabilidade de Foco</span>
+                  <span>Regularidade de Interação</span>
                   <Brain className="h-4 w-4 text-purple-500" />
                 </div>
                 <span className="text-2xl font-bold font-mono text-foreground">
-                  Alta (84%)
+                  {estabilidadeFoco !== null
+                    ? `${rotuloEstabilidadeFoco} (${Math.round(estabilidadeFoco)}%)`
+                    : "—"}
                 </span>
                 <span className="text-[11px] text-muted-foreground">
-                  Regulação atencional sustentada
+                  {estabilidadeFoco !== null
+                    ? "Constância do ritmo de interação na sessão"
+                    : "Sem dados suficientes"}
                 </span>
               </div>
             </div>
@@ -1036,30 +1099,41 @@ export function ResultadoSessaoPage({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-3">
             <div>
               <h2 id="titulo-grafico-desempenho" className="text-base font-bold text-foreground tracking-tight">
-                {listaFinalGraficos.length === 1
-                  ? `Gráfico por Data — ${primeiroGrafico.nomeMetrica}`
-                  : `Gráficos Evolutivos por Data — Métricas do Jogo (${listaFinalGraficos.length})`}
+                {listaFinalGraficos.length === 0
+                  ? "Gráficos Evolutivos por Data"
+                  : listaFinalGraficos.length === 1
+                    ? `Gráfico por Data — ${primeiroGrafico.nomeMetrica}`
+                    : `Gráficos Evolutivos por Data — Métricas do Jogo (${listaFinalGraficos.length})`}
               </h2>
               <p className="text-xs text-muted-foreground">
-                {listaFinalGraficos.length === 1
-                  ? `Métrica: ${primeiroGrafico.nomeMetrica} • ${primeiroGrafico.pontos.length} ${
-                      primeiroGrafico.pontos.length === 1 ? "registro na data" : "registros por data"
-                    }`
-                  : "Comparativo das métricas do jogo com as sessões anteriores do paciente por data"}
+                {listaFinalGraficos.length === 0
+                  ? "Sem registros de métricas para exibir na linha evolutiva"
+                  : listaFinalGraficos.length === 1
+                    ? (() => {
+                        const qtdPontos =
+                          primeiroGrafico.seriePolimorfica?.pontos.length ??
+                          primeiroGrafico.pontos.length;
+                        return `Métrica: ${primeiroGrafico.nomeMetrica} • ${qtdPontos} ${
+                          qtdPontos === 1 ? "registro na data" : "registros por data"
+                        }`;
+                      })()
+                    : "Comparativo das métricas do jogo com as sessões anteriores do paciente por data"}
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <Badge variant="outline" className="text-[11px] font-semibold bg-primary/10 text-primary border-primary/20">
-                {listaFinalGraficos.length === 1
-                  ? primeiroGrafico.nomeMetrica
-                  : `${listaFinalGraficos.length} Métricas`}
-              </Badge>
-              {listaFinalGraficos.length === 1 && (
-                <Badge variant="outline" className="text-[11px] font-mono">
-                  {primeiroGrafico.unidadeMetrica}
+            {listaFinalGraficos.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge variant="outline" className="text-[11px] font-semibold bg-primary/10 text-primary border-primary/20">
+                  {listaFinalGraficos.length === 1
+                    ? primeiroGrafico.nomeMetrica
+                    : `${listaFinalGraficos.length} Métricas`}
                 </Badge>
-              )}
-            </div>
+                {listaFinalGraficos.length === 1 && (
+                  <Badge variant="outline" className="text-[11px] font-mono">
+                    {primeiroGrafico.unidadeMetrica}
+                  </Badge>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Filtro rápido quando há múltiplas métricas do jogo */}
@@ -1094,12 +1168,49 @@ export function ResultadoSessaoPage({
 
           {graficoSlot ? (
             graficoSlot
+          ) : listaFinalGraficos.length === 0 ? (
+            <div
+              data-testid="slot-grafico-default"
+              className="w-full min-h-48 flex flex-col items-center justify-center gap-2 p-6 bg-muted/20 rounded-xl border border-border/60 text-center"
+            >
+              <FileQuestion className="h-6 w-6 text-muted-foreground" />
+              <p className="text-xs text-muted-foreground">
+                Sem dados suficientes para exibir o gráfico de métricas desta sessão.
+              </p>
+            </div>
           ) : (
             <div
               data-testid="slot-grafico-default"
               className="w-full flex flex-col gap-5"
             >
               {listaFinalGraficos.map((grafico) => {
+                if (
+                  (grafico.tipoMetrica === "categorica" ||
+                    grafico.tipoMetrica === "ordinal") &&
+                  grafico.seriePolimorfica
+                ) {
+                  return (
+                    <GraficoBarrasCategorico
+                      key={grafico.idMetrica}
+                      serie={grafico.seriePolimorfica}
+                      titulo={grafico.nomeMetrica}
+                    />
+                  );
+                }
+
+                if (
+                  grafico.tipoMetrica === "booleana" &&
+                  grafico.seriePolimorfica
+                ) {
+                  return (
+                    <IndicadorBooleanoMetrica
+                      key={grafico.idMetrica}
+                      serie={grafico.seriePolimorfica}
+                      titulo={grafico.nomeMetrica}
+                    />
+                  );
+                }
+
                 const pontosGrafico = grafico.pontos;
                 const valoresNumericos = pontosGrafico.map((p) => p.valorNumerico);
                 const minValRaw = Math.min(...valoresNumericos);
@@ -1336,7 +1447,7 @@ export function ResultadoSessaoPage({
           )}
         </section>
 
-        {/* SLOT 3: Painel de Insights do Agente de IA (Contrato 4) */}
+        {/* SLOT 3: Painel de Insights do Agente de IA */}
         <section
           aria-labelledby="titulo-insights-ia"
           className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-col gap-4 text-card-foreground"
@@ -1350,7 +1461,7 @@ export function ResultadoSessaoPage({
                 Síntese do Agente de IA
               </h2>
               <p className="text-xs text-muted-foreground">
-                Análise do motor contextual (Contrato 4)
+                Análise do motor contextual adaptativo
               </p>
             </div>
           </div>
@@ -1392,20 +1503,26 @@ export function ResultadoSessaoPage({
                 </div>
               )}
 
-              {/* Lista de Observações do Contrato 4 */}
+              {/* Lista de observações da análise de IA */}
               <div className="flex flex-col gap-2.5 mt-1">
                 <span className="text-[11px] uppercase font-semibold text-muted-foreground">
                   Pareceres do Motor:
                 </span>
-                {dados.dados_ia?.analises_ia?.map((obs, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-muted/40 border border-border/80 text-xs text-foreground leading-relaxed flex items-start gap-2"
-                  >
-                    <Brain className="h-4 w-4 text-purple-500 shrink-0 mt-0.5" />
-                    <span>{obs}</span>
-                  </div>
-                ))}
+                {dados.dados_ia?.analises_ia && dados.dados_ia.analises_ia.length > 0 ? (
+                  dados.dados_ia.analises_ia.map((obs, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-xl bg-muted/40 border border-border/80 text-xs text-foreground leading-relaxed flex items-start gap-2"
+                    >
+                      <Brain className="h-4 w-4 text-purple-500 shrink-0 mt-0.5" />
+                      <span>{obs}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Nenhuma análise automática disponível para esta sessão.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1453,7 +1570,7 @@ export function ResultadoSessaoPage({
           anotacoesSlot
         ) : (
           <BlocoAnotacoesClinicas
-            sessaoId={identificadorSessao}
+            sessaoId={dados.id || identificadorSessao}
             pacienteId={dados.paciente?.id}
             anotacaoId={anotacaoId}
             anotacaoInicial={anotacaoInicial}

@@ -1,20 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, renderHook, act } from "@testing-library/react";
 import { TelemetriaCards } from "../components/telemetria/TelemetriaCards";
 import { TelemetriaChart } from "../components/telemetria/TelemetriaChart";
 import { TabletDiagnosticCard } from "../components/telemetria/TabletDiagnosticCard";
+import { useLiveTelemetry } from "../hooks/useLiveTelemetry";
 import type { MetricasTelemetria, PontoHistoricoTelemetria } from "../types";
 
-describe("Card 4.4 — Testes de Componentes de Telemetria (Luma Maiara)", () => {
+describe("Testes de Componentes e Hook de Telemetria", () => {
   describe("TelemetriaCards", () => {
     it("deve renderizar empty state quando não houver eventos de telemetria", () => {
       const metricasVazias: MetricasTelemetria = {
         acertos: 0,
         erros: 0,
         tempoMedioRespostaMs: 0,
-        nivelEngajamento: 0,
-        nivelAtencao: 0,
-        nivelEstresseAtual: 1,
+        nivelEngajamento: null,
+        nivelAtencao: null,
+        nivelEstresseAtual: null,
         totalEventos: 0,
       };
 
@@ -43,6 +44,23 @@ describe("Card 4.4 — Testes de Componentes de Telemetria (Luma Maiara)", () =>
       expect(screen.getByTestId("card-engajamento-valor").textContent).toBe("92%");
       expect(screen.getByText(/Atenção: 88%/)).toBeDefined();
     });
+
+    it("deve exibir '—' quando engajamento e atenção não foram recebidos", () => {
+      const metricasSemEngajamento: MetricasTelemetria = {
+        acertos: 3,
+        erros: 0,
+        tempoMedioRespostaMs: 500,
+        nivelEngajamento: null,
+        nivelAtencao: null,
+        nivelEstresseAtual: null,
+        totalEventos: 3,
+      };
+
+      render(<TelemetriaCards metricas={metricasSemEngajamento} />);
+
+      expect(screen.getByTestId("card-engajamento-valor").textContent).toBe("—");
+      expect(screen.getByText(/Atenção:\s*—/)).toBeDefined();
+    });
   });
 
   describe("TelemetriaChart", () => {
@@ -66,6 +84,15 @@ describe("Card 4.4 — Testes de Componentes de Telemetria (Luma Maiara)", () =>
   });
 
   describe("TabletDiagnosticCard", () => {
+    it("deve exibir '—' quando latência, bateria e sinal não forem informados (sem valores inventados)", () => {
+      render(<TabletDiagnosticCard isConectado={true} />);
+
+      expect(screen.getByTestId("valor-latencia").textContent).toBe("—");
+      expect(screen.getByTestId("badge-latencia").textContent).toBe("—");
+      expect(screen.getByTestId("valor-bateria").textContent).toBe("—");
+      expect(screen.getByTestId("valor-sinal").textContent).toBe("—");
+    });
+
     it("deve renderizar latência em verde quando < 100ms", () => {
       render(
         <TabletDiagnosticCard
@@ -76,9 +103,7 @@ describe("Card 4.4 — Testes de Componentes de Telemetria (Luma Maiara)", () =>
         />
       );
 
-      const valorLatencia = screen.getByTestId("valor-latencia");
-      expect(valorLatencia.textContent).toBe("45 ms");
-
+      expect(screen.getByTestId("valor-latencia").textContent).toBe("45 ms");
       const badgeLatencia = screen.getByTestId("badge-latencia");
       expect(badgeLatencia.textContent).toBe("Excelente");
       expect(badgeLatencia.className).toContain("text-emerald-600");
@@ -125,6 +150,101 @@ describe("Card 4.4 — Testes de Componentes de Telemetria (Luma Maiara)", () =>
 
       expect(screen.getByTestId("alerta-desconexao-tablet")).toBeDefined();
       expect(screen.getByText("Atenção: Comunicação interrompida com o tablet!")).toBeDefined();
+    });
+  });
+
+  describe("Hook useLiveTelemetry (Contrato 3 e eixo X por tempo real)", () => {
+    it("deve iniciar sem valores inventados e ler exclusivamente dados.id_metrica e dados.valor", () => {
+      const { result } = renderHook(() =>
+        useLiveTelemetry({
+          habilitado: false,
+          inicioSessaoIso: "2026-11-28T19:00:00.000Z",
+        })
+      );
+
+      expect(result.current.metricas.nivelEngajamento).toBeNull();
+      expect(result.current.metricas.nivelAtencao).toBeNull();
+      expect(result.current.metricas.nivelEstresseAtual).toBeNull();
+
+      act(() => {
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:15.000Z",
+          tipo_evento: "metrica",
+          dados: {
+            id_metrica: "acerto",
+            valor: true,
+            // Campos legados devem ser ignorados
+            atencao: 99,
+            engajamento: 99,
+            estresse: 5,
+          },
+        });
+      });
+
+      expect(result.current.metricas.acertos).toBe(1);
+      expect(result.current.metricas.nivelAtencao).toBeNull();
+      expect(result.current.metricas.nivelEngajamento).toBeNull();
+      expect(result.current.metricas.nivelEstresseAtual).toBeNull();
+      expect(result.current.historico[0].segundo).toBe(15);
+      expect(result.current.historico[0].tempoFormatado).toBe("00:15");
+      expect(result.current.historico[0].atencao).toBeNull();
+      expect(result.current.historico[0].engajamento).toBeNull();
+      expect(result.current.historico[0].estresse).toBeNull();
+    });
+
+    it("deve contar acerto categórico 'sim'/'nao' (manifesto do Toque no Alvo)", () => {
+      const { result } = renderHook(() =>
+        useLiveTelemetry({ habilitado: false, inicioSessaoIso: "2026-11-28T19:00:00.000Z" })
+      );
+
+      act(() => {
+        for (const valor of ["sim", "nao", "nao"]) {
+          result.current.processarEvento({
+            data_hora: "2026-11-28T19:00:05.000Z",
+            tipo_evento: "interacao_paciente",
+            dados: { id_metrica: "acerto", valor },
+          });
+        }
+      });
+
+      expect(result.current.metricas.acertos).toBe(1);
+      expect(result.current.metricas.erros).toBe(2);
+    });
+
+    it("deve calcular eixo X pelo tempo real e média de tempo de resposta de forma pura", () => {
+      const { result } = renderHook(() =>
+        useLiveTelemetry({
+          habilitado: false,
+          inicioSessaoIso: "2026-11-28T19:00:00.000Z",
+        })
+      );
+
+      act(() => {
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:10.000Z",
+          tipo_evento: "metrica",
+          dados: { id_metrica: "tempo_resposta_ms", valor: 1000 },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:01:05.000Z",
+          tipo_evento: "metrica",
+          dados: { id_metrica: "tempo_resposta_ms", valor: 2000 },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:01:20.000Z",
+          tipo_evento: "metrica",
+          dados: { id_metrica: "engajamento", valor: 77 },
+        });
+      });
+
+      expect(result.current.metricas.tempoMedioRespostaMs).toBe(1500);
+      expect(result.current.metricas.nivelEngajamento).toBe(77);
+      expect(result.current.historico.map((p) => p.tempoFormatado)).toEqual([
+        "00:10",
+        "01:05",
+        "01:20",
+      ]);
+      expect(result.current.historico.map((p) => p.segundo)).toEqual([10, 65, 80]);
     });
   });
 });

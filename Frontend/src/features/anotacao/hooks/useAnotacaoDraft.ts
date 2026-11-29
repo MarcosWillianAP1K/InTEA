@@ -31,6 +31,9 @@ export interface UseAnotacaoDraftReturn {
   dismissRestoredBadge: () => void;
 }
 
+export const ANOTACAO_DRAFT_PREFIX = "intea_anotacao_draft_";
+export const SESSAO_ATIVA_DRAFT_PREFIX = "draft_anotacao_sessao_";
+
 /**
  * Generates an isolated `sessionStorage` key combining `pacienteId` and optional `sessaoId`.
  *
@@ -41,7 +44,30 @@ export interface UseAnotacaoDraftReturn {
 export function getDraftStorageKey(pacienteId?: string, sessaoId?: string): string {
   const pId = pacienteId && pacienteId.trim() ? pacienteId.trim() : "geral";
   const sId = sessaoId && sessaoId.trim() ? `_sessao_${sessaoId.trim()}` : "";
-  return `intea_anotacao_draft_${pId}${sId}`;
+  return `${ANOTACAO_DRAFT_PREFIX}${pId}${sId}`;
+}
+
+/**
+ * Removes all clinical note drafts (both patient record drafts and active session modal drafts) from sessionStorage.
+ */
+export function limparTodosRascunhosAnotacao(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const chavesRemover: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) {
+      const chave = window.sessionStorage.key(i);
+      if (
+        chave &&
+        (chave.startsWith(ANOTACAO_DRAFT_PREFIX) ||
+          chave.startsWith(SESSAO_ATIVA_DRAFT_PREFIX))
+      ) {
+        chavesRemover.push(chave);
+      }
+    }
+    chavesRemover.forEach((chave) => window.sessionStorage.removeItem(chave));
+  } catch {
+    // Falha graciosa caso sessionStorage esteja indisponível
+  }
 }
 
 /**

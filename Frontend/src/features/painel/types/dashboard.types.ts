@@ -31,8 +31,10 @@ export type StatusSessaoResumo =
 
 export interface SessaoRecenteResumo {
   id: string;
-  pacienteId: string;
+  sessionToken?: string;
+  pacienteId: string | null;
   pacienteNome: string;
+  modoSessao?: "clinica" | "modo_livre" | string;
   jogoId: string;
   jogoNome: string;
   jogoIcone?: string;

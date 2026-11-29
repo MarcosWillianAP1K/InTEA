@@ -31,15 +31,16 @@ export function SidebarLayout({
 }: SidebarLayoutProps) {
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const sessaoValidadaServidor = useAuthStore((s) => s.sessaoValidadaServidor);
   const carregarUsuario = useAuthStore((s) => s.carregarUsuario);
   const abrirModalPreSessao = useSessionStore((s) => s.abrirModalPreSessao);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated && (!user || !user.nome)) {
+    if (isAuthenticated && (!sessaoValidadaServidor || !user || !user.nome)) {
       void carregarUsuario();
     }
-  }, [isAuthenticated, user, carregarUsuario]);
+  }, [isAuthenticated, sessaoValidadaServidor, user, carregarUsuario]);
 
   const nomeExibicao = user?.nome || terapeutaNome || "Dr. Hermeson Alves";
 

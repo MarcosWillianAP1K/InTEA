@@ -8,15 +8,50 @@ import { supabase } from '../../../core/supabase/supabase.client.js';
 import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, Sessao } from '../models/sessao.model.js';
 import { RelatorioSessaoModel, RelatorioIAContrato } from '../models/relatorio.model.js';
 import { AnotacaoClinicaModel } from '../../anotacao/models/anotacao.model.js';
-import { SessaoTokenService } from './sessao-token.service.js';
 import { SessaoIaAnaliseService } from './sessao-ia-analise.service.js';
 import { TelemetriaModel, TelemetriaEvento } from '../../telemetria/models/telemetria.model.js';
 import {
   TelemetriaAgregacaoService,
   TelemetriaConsolidada,
+  classificarAcerto,
 } from '../../telemetria/services/telemetria-agregacao.service.js';
 import { ManifestoJogo } from '../../jogos/models/jogo.model.js';
 import { validarUUID } from '../../../core/utils/validators.js';
+
+function normalizarNivelEstresseNumerico(valor: unknown): number {
+  if (typeof valor === 'number' && Number.isFinite(valor)) {
+    return valor;
+  }
+  if (typeof valor === 'string') {
+    const normalizado = valor.trim().toLowerCase();
+    if (normalizado === 'baixo') return 1;
+    if (normalizado === 'medio' || normalizado === 'médio') return 3;
+    if (normalizado === 'alto') return 5;
+    if (normalizado !== '') {
+      const convertido = Number(normalizado);
+      if (Number.isFinite(convertido)) {
+        return convertido;
+      }
+    }
+  }
+  return 1;
+}
+
+function extrairGatilhosDda(
+  contextoDda: Record<string, unknown> | null | undefined,
+  gatilhosClinicos: unknown
+): string[] {
+  if (Array.isArray(contextoDda?.gatilhos_sensoriais_evitar)) {
+    return contextoDda.gatilhos_sensoriais_evitar as string[];
+  }
+  if (Array.isArray(contextoDda?.gatilhos_a_evitar)) {
+    return contextoDda.gatilhos_a_evitar as string[];
+  }
+  if (Array.isArray(gatilhosClinicos)) {
+    return gatilhosClinicos as string[];
+  }
+  return [];
+}
 
 // ==============================================================================
 // TIPAGENS ESTRITAS (Zero 'any')
@@ -296,12 +331,12 @@ function extrairTentativasGrafico(
   let index = 1;
 
   for (const evt of eventos) {
-    const tipo = evt.tipo_evento?.toLowerCase() || '';
     const idMetrica = evt.dados?.id_metrica || '';
     const valor = evt.dados?.valor;
 
-    const isAcerto = tipo === 'acerto' || idMetrica === 'acerto' || valor === 'acerto' || valor === true;
-    const isErro = tipo === 'erro' || idMetrica === 'erro' || valor === 'erro' || valor === false;
+    const classificacao = classificarAcerto(evt);
+    const isAcerto = classificacao === 'acerto';
+    const isErro = classificacao === 'erro';
     const isTempo = typeof valor === 'number' && (idMetrica === 'tempo_resposta' || idMetrica === 'tempo_reacao');
 
     if (isAcerto || isErro || isTempo) {
@@ -574,15 +609,12 @@ export class SessaoResultadoService {
           dados_ia_json: relatorioRes.dados_ia_json,
         };
       } else {
-        // Tenta síntese canônica via SessaoIaAnaliseService (Card 2.2)
-        const relatorioIaService = SessaoIaAnaliseService.sintetizarRelatorio(sessao, telemetriaConsolidada);
-        // Fallback de retrocompatibilidade com SessaoTokenService
-        const relatorioFallback = SessaoTokenService.gerarRelatorioIA(sessao);
-        // Dá preferência ao mock se modificado em testes específicos
-        const relatorioEfetivo =
-          relatorioFallback && relatorioFallback.resumo.taxa_conclusao !== 85.5
-            ? relatorioFallback
-            : relatorioIaService || relatorioFallback;
+        // Sem relatório gravado: síntese a partir da telemetria real (nunca valores fixos)
+        const relatorioEfetivo = SessaoIaAnaliseService.sintetizarRelatorio(
+          sessao,
+          telemetriaConsolidada,
+          await SessaoIaAnaliseService.contarIntervencoesRegistradas(sessao.id)
+        );
 
         if (relatorioEfetivo) {
           relatorioConsolidado = {
@@ -603,12 +635,11 @@ export class SessaoResultadoService {
       // Extração de Diagnóstico e Gatilhos (e 3FN)
       const diagnosticoBase =
         dadosClinicosRes?.diagnostico_base || 'Não informado';
-      const gatilhosDda: string[] = Array.isArray(sessao.contexto_dda_json?.gatilhos_a_evitar)
-        ? (sessao.contexto_dda_json.gatilhos_a_evitar as string[])
-        : Array.isArray(dadosClinicosRes?.gatilhos_sensoriais)
-          ? (dadosClinicosRes.gatilhos_sensoriais as string[])
-          : [];
-      const nivelEstresse = Number(
+      const gatilhosDda = extrairGatilhosDda(
+        sessao.contexto_dda_json,
+        dadosClinicosRes?.gatilhos_sensoriais
+      );
+      const nivelEstresse = normalizarNivelEstresseNumerico(
         sessao.contexto_dda_json?.nivel_estresse_inicial ?? sessao.contexto_dda_json?.estresse_inicial ?? 1
       );
 

@@ -29,7 +29,7 @@ Database/
 │   ├── 003_initial_schema.sql
 │   └── NNN_descricao.sql
 └── seeds/                # Cargas DML de dados iniciais e homologação
-    ├── 01_seed_jogos.sql
+    ├── 01_seed_jogos.sql # Inclui o jogo de teste "Toque no Alvo" (UUID 66666666-6666-4666-8666-666666666666, manifesto toque-alvo-01), espelhado em Backend/scripts/seed-jogos.ts
     └── NN_seed_*.sql
 ```
 
@@ -96,6 +96,8 @@ FOR EACH ROW EXECUTE FUNCTION public.impedir_hard_delete_clinico();
 
 ## 5. Trilha de Auditoria e Conformidade LGPD (RNF06)
 
+* **Tabela de Auditoria de Sessão (`public.auditoria_sessao`):** Registra de forma imutável eventos do ciclo de vida da sessão (pareamento, encerramento, cancelamento, interrupção por queda e ajustes de dificuldade):
+  * A cada comando `ajustar_dificuldade_dda` aceito no gateway WebSocket, é gravado um registro com `acao: 'intervencao_dda'`, `origem: 'terapeuta_web'` e `detalhes_json: { session_token, parametros, emitido_por }`. Essa contagem alimenta `resumo.intervencoes_dda` no relatório da sessão.
 * **Tabela de Auditoria (`public.auditoria_acesso`):** Registra toda consulta ou modificação em dados pessoais e clínicos do paciente:
   * `terapeuta_id UUID`: Identidade do profissional responsável.
   * `paciente_id UUID`: Paciente cujo prontuário foi acessado.

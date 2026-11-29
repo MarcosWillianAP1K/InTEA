@@ -840,8 +840,8 @@ Cada consulta retorna exatamente **1 jogo**; `total: 1`.
 
 #### Passos
 
-1. Abrir conexão WebSocket no namespace `/sessao` com `role: 'terapeuta'` e entrar na sala da sessão `849-291`.
-2. O jogo remoto envia requisição `POST /api/sessao/parear` com o token e metadados.
+1. Abrir conexão WebSocket no namespace `/sessao` enviando o JWT do terapeuta condutor em `handshake.auth.token` e emitir `entrar_sessao` com `{ "session_token": "849-291" }` (o servidor atribui `role: "terapeuta"` a partir do JWT, ignorando `role` e `terapeuta_id` do payload).
+2. O jogo remoto envia requisição `POST /api/sessao/parear` com o token e metadados (ou conecta no WebSocket sem JWT para receber `role: "dispositivo"`).
 3. Observar a resposta HTTP e a notificação instantânea no canal WebSocket.
 
 #### Resultado Esperado
@@ -1175,7 +1175,7 @@ Cada consulta retorna exatamente **1 jogo**; `total: 1`.
 | :--- | :--- |
 | **Requisito** | RF13 — Controle Clínico; RF21 — Autoria Obrigatória; RNF04 |
 | **Tipo** | Positivo |
-| **Precondição** | Terapeuta (`role: "terapeuta"`) e tablet (`role: "dispositivo"`) na mesma sala WebSocket `session_{token}` |
+| **Precondição** | Terapeuta autenticado via JWT no handshake (papel `terapeuta` atribuído pelo servidor) e dispositivo anônimo (papel `dispositivo`) na mesma sala WebSocket `session_{token}` |
 
 **Entrada — Emissão de `sessao:comando` no WebSocket pelo terapeuta**
 
@@ -1184,25 +1184,25 @@ Cada consulta retorna exatamente **1 jogo**; `total: 1`.
   "session_token": "4M5S-8U7B",
   "tipo_comando": "ajustar_dificuldade_dda",
   "parametros": {
-    "novo_nivel": 3,
-    "reduzir_estimulos": true
+    "nivelDda": 2
   }
 }
 ```
 
 #### Passos
 
-1. Estabelecer canal WebSocket com o terapeuta e o tablet do jogo conectados na sala.
-2. Terapeuta clica em botão de comando no Cockpit (ex.: pausar jogo, retomar, ou ajustar DDA).
-3. Analisar confirmação (Ack) entregue ao terapeuta e recebimento do comando no jogo.
-4. Testar tentativa de envio de comando pelo socket do tablet do paciente.
+1. Estabelecer canal WebSocket com o terapeuta autenticado via JWT no handshake e o dispositivo do jogo (anônimo) na sala.
+2. Terapeuta aciona comando no Cockpit (ex.: `pausar_jogo`, `retomar_jogo` ou `ajustar_dificuldade_dda` com `parametros: { "nivelDda": 2 }`).
+3. Analisar confirmação (Ack) entregue ao terapeuta, o payload recebido no jogo e o registro em `auditoria_sessao`.
+4. Testar tentativa de envio de comando pelo socket do dispositivo, por um observador (`observador_equipe`) e por um socket fora da sala.
 
 #### Resultado Esperado
 
-- Ack imediato entregue ao terapeuta: `{ sucesso: true, comando: "ajustar_dificuldade_dda", timestamp: "..." }`.
-- Tablet do jogo recebe instantaneamente o evento `sessao:comando` com os parâmetros.
-- Se o dispositivo do paciente tentar emitir comando: rejeitado com código `PERMISSAO_NEGADA` (**RF21**).
-- Se o tablet estiver desconectado: ack retorna erro `DISPOSITIVO_OFFLINE`.
+- Ack imediato entregue ao terapeuta: `{ "sucesso": true, "comando": "ajustar_dificuldade_dda", "timestamp": "2026-10-07T23:40:00.000Z" }`.
+- Dispositivo do jogo recebe o evento `sessao:comando` com os parâmetros e `"emitido_por": "terapeuta"` (papel, não socket id).
+- Registro gravado em `auditoria_sessao` com `"acao": "intervencao_dda"`, `"origem": "terapeuta_web"` e `detalhes_json: { session_token, parametros, emitido_por }`.
+- Dispositivo tentando emitir comando recebe `PERMISSAO_NEGADA`; observador (`observador_equipe`) recebe `PERMISSAO_NEGADA` com `codigo_detalhado: "PERMISSAO_NEGADA_OBSERVADOR"`; socket fora da sala recebe `SESSAO_NAO_INGRESSADA`.
+- Se o dispositivo estiver desconectado: ack retorna erro `DISPOSITIVO_OFFLINE`.
 
 **Status:** `[X] Passou` `[ ] Falhou` `[ ] Pendente`
 
@@ -1261,7 +1261,7 @@ Cada consulta retorna exatamente **1 jogo**; `total: 1`.
 
 - No momento do corte: status transiciona para `desconectado_transitorio`, cronômetro regressivo ativado no Cockpit.
 - **Fluxo A:** Evento `dispositivo_reconectado` disparado com `tempo_offline_ms`, retornando a `em_andamento`.
-- **Fluxo B:** Ao expirar 60s, o servidor emite evento `sessao:interrompida_por_queda` (`status_sessao: "interrompida_por_queda"`), permitindo encerramento assistido pelo terapeuta.
+- **Fluxo B:** Ao expirar 60s com a sessão ainda em `em_andamento` ou `pausada`, o servidor grava `interrompida_por_queda` e emite o evento `sessao_interrompida` / `sessao:interrompida` (`status_sessao: "interrompida_por_queda"`). Se a sessão já tiver sido finalizada ou cancelada antes dos 60s, o timer é cancelado e não grava nem notifica queda.
 
 **Status:** `[X] Passou` `[ ] Falhou` `[ ] Pendente`
 
@@ -1295,9 +1295,9 @@ Cada consulta retorna exatamente **1 jogo**; `total: 1`.
 
 - HTTP **200 OK**
 - `data.status_sessao: "finalizada"` e `data.data_hora_fim` carimbado
-- Objeto `data.relatorio` gerado com análises do motor de IA (`analises_ia[]` e `duracao_total_segundos`)
+- Objeto `data.relatorio` sintetizado a partir da telemetria real (`SessaoIaAnaliseService.sintetizarRelatorio`, provisório até a integração com `Agente-InTEA` na Fase 5), trazendo fatos medidos em `analises_ia[]` e `intervencoes_dda` igual ao maior valor entre auditoria (`intervencao_dda`) e eventos DDA da telemetria
 - Registro criado na tabela `relatorio_sessao` (3FN — PK compartilhada `sessao_id`) vinculado ao prontuário médico (em estrito contraste com Modo Livre RN01, onde nenhuma linha é persistida nesta tabela)
-- Notificação `sessao_finalizada` emitida na sala WebSocket para desconexão ordenada do tablet
+- Gateway cancela a janela de queda de 60s e emite `sessao_finalizada` (`{ session_token, status_sessao: "finalizada", finalizado_em }`) na sala WebSocket para encerramento ordenado do dispositivo
 - Evento imutável gravado na trilha de auditoria clínica (`acao: "sessao_finalizada"`) com IP e User-Agent
 - Segunda tentativa de finalização sumariamente rejeitada com HTTP **400 Bad Request** (_"A sessão já se encontra finalizada."_)
 
@@ -1332,7 +1332,8 @@ Authorization: Bearer {token_terapeuta_vinculado}
 - HTTP **200 OK**
 - `data.sessao.status_sessao: "finalizada"`
 - `data.paciente` presente com dados sociodemográficos
-- `data.relatorio` presente, contendo `sessao_id`, parecer em `conteudo` e `dados_ia_json` conforme Contrato 4 (`taxa_conclusao`, `analises_ia[]`, `metricas_agregadas[]`)
+- `data.relatorio` presente, contendo `sessao_id`, parecer em `conteudo` e `dados_ia_json` conforme Contrato 4 (`resumo.taxa_conclusao`, `resumo.intervencoes_dda` apurado pelo máximo entre auditoria `intervencao_dda` e telemetria, `analises_ia[]` com fatos medidos sem julgamento clínico e `metricas_agregadas[]`)
+- Campo `data.metricas_cards.estabilidade_foco` presente no payload e exibido na interface como **"Regularidade de Interação"** (constância do número de eventos por janela de tempo)
 - `data.anotacoes[]` listando anotações clínicas registradas
 
 **Status:** `[X] Passou` `[ ] Falhou` `[ ] Pendente`
@@ -2165,7 +2166,105 @@ WHERE schemaname = 'public';
 
 ---
 
-> **Total atualizado: 64 casos de teste** — 15 Pacientes (CT-P01→P15) · 12 Jogos (CT-J01→J12) · 22 Sessão/Pareamento (CT-S01→S22) · 6 Histórico Longitudinal Sprint 11 (CT-S23→S28) · 6 Anotações e Contexto DDA Sprint 12 (CT-S29→S34) · 3 Segurança, RLS e LGPD Migrations 021–023 (CT-S35→S37)
+### CT-S38 — Sessão Ponta a Ponta com o Simulador (`ScriptJogoTeste-InTEA`)
+
+| Campo | Valor |
+| :--- | :--- |
+| **Requisito** | RF10, RF12, RF13, RF14, RF17, RN02, RN03, RNF04 |
+| **Tipo** | Positivo — integração ponta a ponta (Painel Web + Backend + WebSocket + Simulador) |
+| **Precondição** | Backend e Frontend em execução; seed `Database/seeds/01_seed_jogos.sql` (ou `Backend/scripts/seed-jogos.ts`) aplicado com o jogo **Toque no Alvo** (`id = "66666666-6666-4666-8666-666666666666"`, `id_jogo = "toque-alvo-01"`); terapeuta autenticado com vínculo ativo ao paciente `22222222-2222-2222-2222-222222222222`; repositório `ScriptJogoTeste-InTEA` instalado localmente |
+
+**Entrada 1 — Início de sessão (`POST /api/sessao/iniciar`)**
+
+```json
+{
+  "terapeuta_id": "44444444-4444-4444-4444-444444444444",
+  "jogo_id": "66666666-6666-4666-8666-666666666666",
+  "paciente_id": "22222222-2222-2222-2222-222222222222",
+  "modo_sessao": "sessao_clinica",
+  "codigo_pareamento": "4M5S-8U7B",
+  "contexto_dda_json": {
+    "nivel_estresse_inicial": 3,
+    "gatilhos_sensoriais_evitar": ["Sons Altos"],
+    "objetivo_clinico": "Foco atencional"
+  }
+}
+```
+
+**Entrada 2 — Execução do simulador (`ScriptJogoTeste-InTEA`)**
+
+```bash
+npm run simular -- --pin 4M5S-8U7B --cenario frustracao
+```
+
+*(Substituir `4M5S-8U7B` pelo PIN `XXXX-XXXX` gerado no painel.)*
+
+**Entrada 3 — Comandos clínicos emitidos pelo terapeuta no Cockpit (`sessao:comando`)**
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "tipo_comando": "ajustar_dificuldade_dda",
+  "parametros": {
+    "nivelDda": 2
+  }
+}
+```
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "tipo_comando": "ajustar_dificuldade_dda",
+  "parametros": {
+    "nivelDda": 1
+  }
+}
+```
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "tipo_comando": "pausar_jogo"
+}
+```
+
+```json
+{
+  "session_token": "4M5S-8U7B",
+  "tipo_comando": "retomar_jogo"
+}
+```
+
+**Entrada 4 — Encerramento formal (`PATCH /api/sessao/{sessao_id}/finalizar`)**
+
+```json
+{
+  "anotacoes_clinicas": "Ajuste progressivo do nível DDA para 2 e 1 após aumento de erros no cenário de frustração."
+}
+```
+
+#### Passos
+
+1. No painel web (autenticado com JWT), abrir o jogo **Toque no Alvo**, selecionar o paciente vinculado, iniciar a sessão (nível DDA inicial do painel = `3`) e copiar o PIN `XXXX-XXXX` exibido.
+2. Em um terminal na pasta do `ScriptJogoTeste-InTEA`, executar `npm run simular -- --pin XXXX-XXXX --cenario frustracao` usando o PIN gerado.
+3. Confirmar no Cockpit que o dispositivo aparece conectado e que os eventos de telemetria (`tempo_resposta`, `acerto` com `"sim"`/`"nao"`, `toques_fora_alvo`, `tempo_ocioso`) chegam em tempo real.
+4. No Cockpit, reduzir o nível de dificuldade DDA para **2** e aguardar confirmação no log do simulador (tabela `NIVEIS_DDA`); em seguida reduzir para **1**.
+5. Acionar **Pausar** (`pausar_jogo`), confirmar a pausa no simulador e no cronômetro clínico, e acionar **Retomar** (`retomar_jogo`).
+6. Clicar em **Finalizar Sessão**, preencher a anotação clínica e confirmar.
+7. Inspecionar a saída do terminal do simulador, a tela de resultado no Frontend, o retorno de `GET /api/sessao/{sessao_id}/resultado` e a trilha em `GET /api/auditoria/sessao/{sessao_id}`.
+
+#### Resultado Esperado
+
+- O simulador recebe `sessao_finalizada` com `"status_sessao": "finalizada"` e imprime **"Sessão finalizada pelo terapeuta"**, encerrando o processo sem que o backend grave `interrompida_por_queda` após 60 segundos.
+- A tela de resultado exibe **"Intervenções DDA: 2"** e o indicador **"Regularidade de Interação"** (mapeado do campo `metricas_cards.estabilidade_foco`).
+- `GET /api/sessao/{sessao_id}/resultado` retorna HTTP **200 OK** com `metricas_cards.intervencoes_dda: 2`, `relatorio.dados_ia_json.resumo.intervencoes_dda: 2` e `relatorio.dados_ia_json.analises_ia` contendo apenas fatos medidos, incluindo `"2 ajuste(s) de dificuldade (Ajuste Dinâmico de Dificuldade) registrado(s) na sessão."`.
+- `GET /api/auditoria/sessao/{sessao_id}` retorna HTTP **200 OK** contendo exatamente 2 eventos com `"acao": "intervencao_dda"` e `"origem": "terapeuta_web"`, com `detalhes_json.emitido_por: "terapeuta"` e `detalhes_json.parametros.nivelDda` iguais a `2` e `1`.
+
+**Status:** `[ ] Passou` `[ ] Falhou` `[ ] Pendente`
+
+---
+
+> **Total atualizado: 65 casos de teste** — 15 Pacientes (CT-P01→P15) · 12 Jogos (CT-J01→J12) · 22 Sessão/Pareamento (CT-S01→S22) · 6 Histórico Longitudinal Sprint 11 (CT-S23→S28) · 6 Anotações e Contexto DDA Sprint 12 (CT-S29→S34) · 3 Segurança, RLS e LGPD Migrations 021–023 (CT-S35→S37) · 1 Integração Ponta a Ponta com Simulador Fase 1 (CT-S38)
 
 ---
 
@@ -2184,9 +2283,9 @@ WHERE schemaname = 'public';
 | **HTTP 422** | Violação de regra clínica de tipagem estrita RN02 | CT-J10, CT-J11, CT-S26 |
 | **Banco / SQL** | Validação de restrições DDL 3FN e bloqueio de exclusão física | CT-S19, CT-S21 |
 | **WebSocket** | Streaming de telemetria contínua (`sessao:telemetria` < 100ms) | CT-S08, CT-S09, CT-S10 |
-| **WebSocket** | Canal bidirecional de comandos clínicos (`sessao:comando`) e Acks | CT-S11 |
+| **WebSocket** | Canal bidirecional de comandos clínicos (`sessao:comando`) e Acks | CT-S11, CT-S38 |
 | **WebSocket** | Rate limiting e prevenção de flood (`erro_rate_limit`) | CT-S12 |
 | **WebSocket** | Presença, queda, reconexão de 60s e interrupção (`sessao:alerta_conexao`) | CT-S01, CT-S06, CT-S13 |
-| **WebSocket** | Sinalização de encerramento de sessão (`sessao_finalizada`) | CT-S14 |
+| **WebSocket** | Sinalização de encerramento de sessão (`sessao_finalizada`) | CT-S14, CT-S38 |
 | **Histórico / RN01** | Supressão de Modo Livre em prontuário longitudinal | CT-S28 |
 | **Anotações / Contexto DDA** | Injeção prévia DDA (RN03), autoria compulsória (RF21) e soft delete (RN05) | CT-S29, CT-S30, CT-S31, CT-S32, CT-S33, CT-S34 |

@@ -1,11 +1,22 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { ModalPreSessao } from "../components/ModalPreSessao";
 import { useSessionStore } from "../store/sessionStore";
 import { sessaoService } from "../services/sessao.service";
 import { toast } from "sonner";
 
-// Mock do Sonner
+// Socket simulado: sem isso o modal abre conexão real com VITE_WS_URL e o teste depende de o backend estar desligado.
+vi.mock("socket.io-client", () => ({
+  io: vi.fn(() => ({
+    connected: false,
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn(),
+  })),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     info: vi.fn(),
@@ -14,7 +25,6 @@ vi.mock("sonner", () => ({
   },
 }));
 
-// Mock da clipboard API
 const mockWriteText = vi.fn().mockResolvedValue(undefined);
 Object.defineProperty(navigator, "clipboard", {
   value: {
@@ -24,10 +34,14 @@ Object.defineProperty(navigator, "clipboard", {
   configurable: true,
 });
 
-describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSessao)", () => {
+describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useSessionStore.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("não deve renderizar conteúdo se a configuração da sessão for nula", () => {
@@ -35,7 +49,7 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     expect(container.firstChild).toBeNull();
   });
 
-  it("deve renderizar a tela de configuração pré-sessão com Contexto DDA e Pareamento Remoto", () => {
+  it("deve renderizar a tela de configuração pré-sessão sem mostrar PIN antes de criar a sessão no backend", () => {
     act(() => {
       useSessionStore.getState().abrirModalPreSessao({
         id: "jogo-calmo-1",
@@ -51,7 +65,88 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     expect(screen.getByText("Nível de Estresse Inicial")).toBeDefined();
     expect(screen.getByText("Gatilhos a Evitar")).toBeDefined();
     expect(screen.getByText("Pareamento Remoto")).toBeDefined();
-    expect(screen.getByText("Código de Pareamento")).toBeDefined();
+    expect(screen.queryByTestId("pin-display")).toBeNull();
+    expect(screen.getByTestId("btn-gerar-pareamento")).toBeDefined();
+  });
+
+  it("deve criar a sessão via POST /api/sessao/iniciar antes de exibir o PIN de pareamento", async () => {
+    vi.spyOn(sessaoService, "gerarCodigoPareamento").mockResolvedValue("741-963");
+    const spyIniciar = vi.spyOn(sessaoService, "iniciarSessao").mockResolvedValue({
+      id: "uuid-sessao-criada-1",
+      terapeuta_id: "terapeuta-1",
+      paciente_id: "pac-001",
+      jogo_id: "jogo-1",
+      session_token: "741-963",
+      modo_sessao: "sessao_clinica",
+      status_sessao: "aguardando_pareamento",
+    });
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-1",
+        titulo: "Aventura das Cores",
+      });
+      useSessionStore.getState().selecionarPaciente({
+        id: "pac-001",
+        nome: "Pedro Augusto",
+      });
+    });
+
+    render(<ModalPreSessao />);
+
+    expect(screen.queryByTestId("pin-display")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("btn-gerar-pareamento"));
+    });
+
+    await waitFor(() => {
+      expect(spyIniciar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          jogo_id: "jogo-1",
+          paciente_id: "pac-001",
+          codigo_pareamento: "741-963",
+          status_sessao: "aguardando_pareamento",
+        })
+      );
+    });
+
+    expect(screen.getByTestId("pin-display").textContent).toBe("741-963");
+    expect(useSessionStore.getState().sessaoId).toBe("uuid-sessao-criada-1");
+  });
+
+  it("deve exibir erro amigável ao usuário e não mostrar PIN quando POST /api/sessao/iniciar retornar 409", async () => {
+    vi.spyOn(sessaoService, "gerarCodigoPareamento").mockResolvedValue("741-963");
+    vi.spyOn(sessaoService, "iniciarSessao").mockRejectedValue({
+      status: 409,
+      data: { error: "Já existe uma sessão ativa para este paciente." },
+    });
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-1",
+        titulo: "Aventura das Cores",
+      });
+      useSessionStore.getState().selecionarPaciente({
+        id: "pac-001",
+        nome: "Pedro Augusto",
+      });
+    });
+
+    render(<ModalPreSessao />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("btn-gerar-pareamento"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("erro-pre-sessao").textContent).toBe(
+        "Já existe uma sessão ativa para este paciente."
+      );
+    });
+
+    expect(screen.queryByTestId("pin-display")).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith("Já existe uma sessão ativa para este paciente.");
   });
 
   it("deve permitir alterar o nível de estresse e alternar gatilhos a evitar", () => {
@@ -66,16 +161,12 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
 
     expect(screen.getByTestId("valor-estresse").textContent).toBe("1");
 
-    // Alterna gatilho "Pressão de Tempo"
     const gatilhoPressao = screen.getByRole("button", { name: /Pressão de Tempo/i });
     fireEvent.click(gatilhoPressao);
-
     expect(useSessionStore.getState().config?.gatilhosEvitar).toContain("Pressão de Tempo");
 
-    // Desativa gatilho "Som Alto"
     const gatilhoSom = screen.getByRole("button", { name: /Som Alto/i });
     fireEvent.click(gatilhoSom);
-
     expect(useSessionStore.getState().config?.gatilhosEvitar).not.toContain("Som Alto");
   });
 
@@ -85,6 +176,7 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
         id: "jogo-1",
         titulo: "Aventura das Cores",
       });
+      useSessionStore.getState().setSessaoId("uuid-sessao-1");
       useSessionStore.getState().iniciarPareamento({
         sessionToken: "849 - 291",
         tempoValidadeSegundos: 900,
@@ -104,12 +196,23 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     expect(toast.success).toHaveBeenCalledWith("Código de pareamento copiado!");
   });
 
-  it("deve atualizar reativamente a UI e liberar o botão de iniciar intervenção quando dispositivo conectar", () => {
+  it("deve atualizar reativamente a UI e liberar o botão de iniciar intervenção quando dispositivo conectar", async () => {
+    vi.spyOn(sessaoService, "atualizarStatus").mockResolvedValue({
+      id: "uuid-sessao-1",
+      terapeuta_id: "ter-1",
+      paciente_id: "pac-001",
+      jogo_id: "jogo-1",
+      session_token: "849 - 291",
+      modo_sessao: "sessao_clinica",
+      status_sessao: "em_andamento",
+    });
+
     act(() => {
       useSessionStore.getState().abrirModalPreSessao({
         id: "jogo-1",
         titulo: "Aventura das Cores",
       });
+      useSessionStore.getState().setSessaoId("uuid-sessao-1");
       useSessionStore.getState().iniciarPareamento({
         sessionToken: "849 - 291",
         tempoValidadeSegundos: 900,
@@ -123,7 +226,6 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     });
     expect((botaoIniciar as HTMLButtonElement).disabled).toBe(true);
 
-    // Simula recepção de evento de dispositivo conectado via store
     act(() => {
       useSessionStore.getState().confirmarConexaoDispositivo({
         deviceId: "tablet-samsung-s9",
@@ -134,21 +236,18 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
       });
     });
 
-    // O status muda para pareado
     expect(useSessionStore.getState().status).toBe("pareado");
-
-    // UI atualiza exibindo sucesso
     expect(screen.getByText("Dispositivo Conectado com Sucesso!")).toBeDefined();
-
-    // Botão é liberado
     expect((botaoIniciar as HTMLButtonElement).disabled).toBe(false);
 
-    // Clica para iniciar intervenção
-    fireEvent.click(botaoIniciar);
+    await act(async () => {
+      fireEvent.click(botaoIniciar);
+    });
 
+    expect(sessaoService.atualizarStatus).toHaveBeenCalledWith("uuid-sessao-1", "em_andamento");
     expect(useSessionStore.getState().status).toBe("em_andamento");
     expect(toast.success).toHaveBeenCalledWith(
-      'Intervenção clínica iniciada com "Aventura das Cores"!',
+      'Intervenção clínica iniciada com "Aventura das Cores"!'
     );
   });
 
@@ -175,40 +274,41 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     expect(toast.info).toHaveBeenCalledWith("Configuração de sessão cancelada.");
   });
 
-  it("deve renderizar o seletor dinâmico de pacientes e permitir simular conexão remota", () => {
+  it("deve renderizar o seletor dinâmico de pacientes e permitir simular conexão remota em DEV após gerar PIN", () => {
     act(() => {
       useSessionStore.getState().abrirModalPreSessao({
         id: "jogo-1",
         titulo: "Aventura das Cores",
       });
+      useSessionStore.getState().setSessaoId("uuid-sessao-sim");
+      useSessionStore.getState().iniciarPareamento({
+        sessionToken: "849-291",
+        tempoValidadeSegundos: 900,
+      });
     });
 
     render(<ModalPreSessao />);
 
-    // Seletor de pacientes presente
     expect(screen.getByText("Paciente em Atendimento")).toBeDefined();
     expect(screen.getByTestId("select-paciente-pre-sessao")).toBeDefined();
 
-    // Botão de simular conexão do tablet
     const btnSimular = screen.getByTestId("btn-simular-pareamento");
     expect(btnSimular).toBeDefined();
 
-    // Ao clicar em simular conexão
     fireEvent.click(btnSimular);
 
     expect(useSessionStore.getState().status).toBe("pareado");
     expect(toast.success).toHaveBeenCalledWith(
-      "Dispositivo pareado com sucesso (Simulação)!",
+      "Dispositivo pareado com sucesso (Simulação)!"
     );
 
-    // O botão Iniciar deve ser liberado
     const botaoIniciar = screen.getByRole("button", {
       name: /Confirmar e Iniciar Intervenção/i,
     });
     expect((botaoIniciar as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("deve carregar automaticamente gatilhos e contexto sugerido do paciente via sessaoService (RN03)", async () => {
+  it("deve carregar automaticamente gatilhos e contexto sugerido do paciente via sessaoService", async () => {
     const pacienteId = "paciente-teste-uuid";
     vi.spyOn(sessaoService, "obterContextoSugerido").mockResolvedValue({
       origem: "ultima_sessao",
@@ -240,7 +340,7 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     });
   });
 
-  it("deve suprimir contexto DDA e exibir banner explicativo quando em Modo Livre (RN01)", () => {
+  it("deve suprimir contexto DDA e exibir banner explicativo quando em Modo Livre", () => {
     act(() => {
       useSessionStore.getState().abrirModalPreSessao({
         id: "jogo-1",
@@ -257,7 +357,7 @@ describe("Card 4.4 — Testes de Componentes e Validação no Vitest (ModalPreSe
     expect(screen.getByTestId("banner-modo-livre-dda")).toBeDefined();
     expect(screen.getByText("Partida em Modo Livre (Sem Prontuário)")).toBeDefined();
     expect(
-      screen.getByText(/partidas em modo livre suprimem a injeção de contexto DDA/i),
+      screen.getByText(/partidas em modo livre suprimem a injeção de contexto DDA/i)
     ).toBeDefined();
     expect(screen.queryByTestId("valor-estresse")).toBeNull();
   });

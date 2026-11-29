@@ -1,9 +1,30 @@
 import { useEffect } from "react";
-import { useSessionStore } from "../store/sessionStore";
+import { useSessionStore, NIVEL_DDA_INICIAL } from "../store/sessionStore";
 import { SessionSocketManager } from "@/core/web.socket";
 import type { SessionState } from "../types";
 
 export const SESSION_STORAGE_KEY = "intea_active_session";
+export const CLINICAL_TIMER_STORAGE_PREFIX = "intea_clinical_timer_";
+
+/**
+ * Purges active clinical session persistence and all clinical timer entries from sessionStorage.
+ */
+export function limparPersistenciaSessao(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    const chavesRemover: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) {
+      const chave = window.sessionStorage.key(i);
+      if (chave && chave.startsWith(CLINICAL_TIMER_STORAGE_PREFIX)) {
+        chavesRemover.push(chave);
+      }
+    }
+    chavesRemover.forEach((chave) => window.sessionStorage.removeItem(chave));
+  } catch {
+    // Falha graciosa caso sessionStorage esteja indisponível
+  }
+}
 
 export interface DadosPersistenciaSessao {
   status: SessionState["status"];
@@ -63,7 +84,7 @@ export function useSessionPersistence() {
             config: parsed.config,
             pareamento: parsed.pareamento,
             dataHoraInicio: parsed.dataHoraInicio,
-            nivelDdaAtual: parsed.nivelDdaAtual ?? 1,
+            nivelDdaAtual: parsed.nivelDdaAtual ?? NIVEL_DDA_INICIAL,
             isPausado: parsed.isPausado ?? false,
             sessaoId: parsed.sessaoId ?? null,
             tempoAcumuladoPausaMs: parsed.tempoAcumuladoPausaMs ?? 0,

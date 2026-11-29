@@ -58,7 +58,7 @@ export function ConfiguracaoAparencia() {
           border: "none",
         },
       });
-    } catch (e) {
+    } catch {
       toast.error("Erro ao salvar preferências", {
         style: {
           background: "#D14F4F",
@@ -89,7 +89,11 @@ export function ConfiguracaoAparencia() {
 
           <Select
             defaultValue={settings.theme}
-            onValueChange={(v: string) => handleUpdate("theme", v as any)}
+            onValueChange={(v: string) => {
+              if (v === "Sistema" || v === "light" || v === "dark") {
+                handleUpdate("theme", v);
+              }
+            }}
           >
             <SelectTrigger className="w-48">
               <SelectValue />
@@ -113,61 +117,6 @@ export function ConfiguracaoAparencia() {
             </SelectContent>
           </Select>
         </SettingRow>
-
-        <Separator />
-
-        {/* LANGUAGE
-        <SettingRow>
-          <div>
-            <Label className="text-base font-medium">Idioma</Label>
-            <p className="text-xs text-muted-foreground mt-1">
-              Selecione o idioma da interface
-            </p>
-          </div>
-
-          <Select
-            defaultValue={settings.language}
-            onValueChange={(v) => handleUpdate("language", v as any)}
-          >
-            <SelectTrigger className="w-48">
-              <SelectValue />
-            </SelectTrigger>
-
-            <SelectContent align="end">
-              <SelectItem value="pt">Português</SelectItem>
-              <SelectItem value="en">English</SelectItem>
-              <SelectItem value="es">Español</SelectItem>
-            </SelectContent>
-          </Select>
-        </SettingRow>
-
-        <Separator /> */}
-
-        {/* AUTO DELETE */}
-        {/* <SettingRow>
-          <div>
-            <Label className="text-base font-medium">Deleção de Chat</Label>
-            <p className="text-xs text-muted-foreground mt-1">
-              Chats serão automaticamente deletados após
-            </p>
-          </div>
-
-          <Select
-            defaultValue={settings.autoDelete}
-            onValueChange={(v) => handleUpdate("autoDelete", v as any)}
-          >
-            <SelectTrigger className="w-48">
-              <SelectValue />
-            </SelectTrigger>
-
-            <SelectContent align="end">
-              <SelectItem value="7d">7 dias</SelectItem>
-              <SelectItem value="15d">15 dias</SelectItem>
-              <SelectItem value="30d">30 dias</SelectItem>
-              <SelectItem value="Nunca">Nunca</SelectItem>
-            </SelectContent>
-          </Select>
-        </SettingRow> */}
       </div>
     </div>
   );

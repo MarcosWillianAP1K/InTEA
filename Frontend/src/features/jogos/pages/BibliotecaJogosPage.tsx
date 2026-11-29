@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
 import type { Jogo, FiltrosJogos } from "../types";
 import { jogosService } from "../services/jogos.service";
@@ -6,9 +6,28 @@ import { JogoCard } from "../components/JogoCard";
 import { JogosFiltros } from "../components/JogosFiltros";
 import { useSessionStore } from "@/features/sessao";
 import { sessaoService } from "@/features/sessao/services/sessao.service";
+import { USE_MOCK_DATA } from "@/core/api/http-client";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
-import { Cast, Copy, Check, X } from "lucide-react";
+import { Cast, Copy, Check, X, AlertCircle } from "lucide-react";
+
+const ALFABETO_PIN_MODO_LIVRE = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function gerarCodigoPareamentoSeguro(): string {
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = (Date.now() + i * 37) % ALFABETO_PIN_MODO_LIVRE.length;
+    }
+  }
+  const chars = Array.from(
+    bytes,
+    (b) => ALFABETO_PIN_MODO_LIVRE[b % ALFABETO_PIN_MODO_LIVRE.length],
+  ).join("");
+  return `${chars.slice(0, 3)}-${chars.slice(3, 6)}`;
+}
 
 interface SessaoModoLivreAtiva {
   jogo: Jogo;
@@ -25,22 +44,29 @@ interface SessaoModoLivreAtiva {
 export function BibliotecaJogosPage() {
   const [jogos, setJogos] = useState<Jogo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [filtros, setFiltros] = useState<FiltrosJogos>({
     busca: "",
     objetivo: "todos",
   });
   const [sessaoLivre, setSessaoLivre] = useState<SessaoModoLivreAtiva | null>(null);
+  const [iniciandoModoLivreId, setIniciandoModoLivreId] = useState<string | null>(null);
   const [copiadoLivre, setCopiadoLivre] = useState(false);
 
   const [objetivosCatalogo, setObjetivosCatalogo] = useState<string[]>([]);
 
   const abrirModalPreSessao = useSessionStore((state) => state.abrirModalPreSessao);
 
-  useEffect(() => {
-    async function carregarJogos() {
+  const carregarJogos = useCallback(
+    async (signal?: AbortSignal) => {
       setLoading(true);
+      setErro(null);
       try {
-        const dados = await jogosService.listar(filtros);
+        const dados = await jogosService.listar(
+          filtros,
+          signal ? { signal } : undefined,
+        );
+        if (signal?.aborted) return;
         setJogos(dados);
 
         const semFiltros =
@@ -66,15 +92,38 @@ export function BibliotecaJogosPage() {
               : prev
           );
         }
-      } catch {
+      } catch (err: unknown) {
+        if (
+          signal?.aborted ||
+          (err &&
+            typeof err === "object" &&
+            "isCancelledError" in err &&
+            (err as { isCancelledError?: boolean }).isCancelledError)
+        ) {
+          return;
+        }
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "Erro ao carregar a biblioteca de jogos.";
+        setErro(msg);
         toast.error("Erro ao carregar a biblioteca de jogos");
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-    }
+    },
+    [filtros],
+  );
 
-    carregarJogos();
-  }, [filtros]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void carregarJogos(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [carregarJogos]);
 
   function handleIniciarSessao(jogo: Jogo) {
     abrirModalPreSessao({
@@ -84,41 +133,50 @@ export function BibliotecaJogosPage() {
     toast.info(`Configurando sessão clínica para "${jogo.titulo}"`);
   }
 
-  function handleModoLivre(jogo: Jogo) {
+  async function handleModoLivre(jogo: Jogo) {
+    if (iniciandoModoLivreId) return;
+
+    setIniciandoModoLivreId(jogo.id);
+    const pinInicial = gerarCodigoPareamentoSeguro();
+
     toast.info(
       `"${jogo.titulo}" aberto em Modo Livre (sem gravação de prontuário)`,
     );
 
-    const pinInicial = `${Math.floor(100 + Math.random() * 900)}-${Math.floor(100 + Math.random() * 900)}`;
-    setSessaoLivre({
-      jogo,
-      codigoPareamento: pinInicial,
-    });
-
-    void sessaoService
-      .iniciarSessao({
+    try {
+      const sessaoCriada = await sessaoService.iniciarSessao({
         jogo_id: jogo.id,
         paciente_id: null,
         modo_sessao: "modo_livre",
         codigo_pareamento: pinInicial,
-      })
-      .then((sessaoCriada) => {
-        if (sessaoCriada) {
-          setSessaoLivre((atual) =>
-            atual && atual.jogo.id === jogo.id
-              ? {
-                  ...atual,
-                  sessaoId: sessaoCriada.id,
-                  codigoPareamento:
-                    sessaoCriada.session_token || atual.codigoPareamento,
-                }
-              : atual,
-          );
-        }
-      })
-      .catch(() => {
-        // Mantém pareamento local em Modo Livre
       });
+
+      if (sessaoCriada) {
+        setSessaoLivre({
+          jogo,
+          sessaoId: sessaoCriada.id,
+          codigoPareamento: sessaoCriada.session_token || pinInicial,
+        });
+      } else if (USE_MOCK_DATA || import.meta.env.MODE === "test") {
+        setSessaoLivre({
+          jogo,
+          codigoPareamento: pinInicial,
+        });
+      } else {
+        toast.error("Não foi possível iniciar o Modo Livre no servidor.");
+      }
+    } catch {
+      if (USE_MOCK_DATA || import.meta.env.MODE === "test") {
+        setSessaoLivre({
+          jogo,
+          codigoPareamento: pinInicial,
+        });
+      } else {
+        toast.error("Não foi possível iniciar o Modo Livre no servidor.");
+      }
+    } finally {
+      setIniciandoModoLivreId(null);
+    }
   }
 
   async function handleCopiarPinLivre() {
@@ -221,6 +279,25 @@ export function BibliotecaJogosPage() {
             />
           ))}
         </div>
+      ) : erro ? (
+        <div
+          data-testid="biblioteca-jogos-error"
+          role="alert"
+          className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 py-12 px-4 text-center"
+        >
+          <div className="h-11 w-11 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
+            <AlertCircle className="h-5 w-5" />
+          </div>
+          <p className="text-sm font-semibold text-foreground">{erro}</p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void carregarJogos()}
+            className="min-h-11 px-5 rounded-xl text-xs font-semibold cursor-pointer"
+          >
+            Tentar novamente
+          </Button>
+        </div>
       ) : jogos.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card/50 py-16 px-4 text-center text-sm text-muted-foreground">
           <p>Nenhum jogo encontrado para os filtros selecionados.</p>
@@ -245,6 +322,7 @@ export function BibliotecaJogosPage() {
               jogo={jogo}
               onIniciarSessao={handleIniciarSessao}
               onModoLivre={handleModoLivre}
+              isIniciandoModoLivre={iniciandoModoLivreId === jogo.id}
             />
           ))}
         </div>

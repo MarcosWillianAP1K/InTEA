@@ -29,7 +29,7 @@ const MAPA_NOMES_METRICAS: Record<string, string> = {
   acertos: "Total de Acertos",
   erros: "Total de Erros",
   estabilidade_emocional: "Estabilidade Emocional",
-  estabilidade_foco: "Estabilidade de Foco",
+  estabilidade_foco: "Regularidade de Interação",
   nivel_frustracao: "Nível de Frustração",
   tolerancia_frustracao: "Tolerância à Frustração",
   latencia_foco_ms: "Latência de Foco",
@@ -73,6 +73,33 @@ export function GraficoBarrasCategorico({
 }: GraficoBarrasCategoricoProps) {
   const [pontoAtivo, setPontoAtivo] = React.useState<PontoSerieMetrica | null>(null);
 
+  const pontosValidos = React.useMemo(
+    () => (serie.pontos || []).filter((p) => p.valor !== null && p.valor !== undefined),
+    [serie.pontos]
+  );
+
+  // Identificação das categorias (do manifesto ou deduzidas da série)
+  const categorias = React.useMemo(() => {
+    if (serie.valores && serie.valores.length > 0) {
+      return serie.valores;
+    }
+    const unicas = Array.from(new Set(pontosValidos.map((p) => String(p.valor))));
+    return unicas.length > 0 ? unicas : ["Padrão"];
+  }, [serie.valores, pontosValidos]);
+
+  // Distribuição agregada por categoria
+  const distribuicao = React.useMemo(() => {
+    const mapa: Record<string, number> = {};
+    categorias.forEach((c) => {
+      mapa[c] = 0;
+    });
+    pontosValidos.forEach((p) => {
+      const v = String(p.valor);
+      mapa[v] = (mapa[v] || 0) + 1;
+    });
+    return mapa;
+  }, [categorias, pontosValidos]);
+
   // 1. Loading State (Zero CLS)
   if (isLoading) {
     return (
@@ -101,10 +128,6 @@ export function GraficoBarrasCategorico({
     );
   }
 
-  const pontosValidos = (serie.pontos || []).filter(
-    (p) => p.valor !== null && p.valor !== undefined
-  );
-
   const nomeExibicao = formatarNomeMetricaLegivel(
     titulo || serie.nome_metrica || serie.id_metrica
   );
@@ -129,15 +152,6 @@ export function GraficoBarrasCategorico({
     );
   }
 
-  // Identificação das categorias (do manifesto ou deduzidas da série)
-  const categorias = React.useMemo(() => {
-    if (serie.valores && serie.valores.length > 0) {
-      return serie.valores;
-    }
-    const unicas = Array.from(new Set(pontosValidos.map((p) => String(p.valor))));
-    return unicas.length > 0 ? unicas : ["Padrão"];
-  }, [serie.valores, pontosValidos]);
-
   // Dimensões do SVG
   const svgWidth = 680;
   const svgHeight = 230;
@@ -154,19 +168,6 @@ export function GraficoBarrasCategorico({
   const barWidth = Math.min(48, Math.max(16, barSlotWidth * 0.55));
 
   const totalNiveis = Math.max(1, categorias.length);
-
-  // Distribuição agregada por categoria
-  const distribuicao = React.useMemo(() => {
-    const mapa: Record<string, number> = {};
-    categorias.forEach((c) => {
-      mapa[c] = 0;
-    });
-    pontosValidos.forEach((p) => {
-      const v = String(p.valor);
-      mapa[v] = (mapa[v] || 0) + 1;
-    });
-    return mapa;
-  }, [categorias, pontosValidos]);
 
   const isOrdinal = serie.tipo_metrica === "ordinal";
 

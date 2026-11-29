@@ -63,4 +63,21 @@ describe("JogoCard Component", () => {
 
     expect(onIniciarSessaoMock).toHaveBeenCalledWith(jogoMock);
   });
+
+  it("deve desabilitar botão Modo Livre enquanto isIniciandoModoLivre for true", () => {
+    const onModoLivreMock = vi.fn();
+    render(
+      <JogoCard
+        jogo={jogoMock}
+        onIniciarSessao={vi.fn()}
+        onModoLivre={onModoLivreMock}
+        isIniciandoModoLivre={true}
+      />
+    );
+
+    const botaoModoLivre = screen.getByRole("button", { name: /Modo Livre/i }) as HTMLButtonElement;
+    expect(botaoModoLivre.disabled).toBe(true);
+    fireEvent.click(botaoModoLivre);
+    expect(onModoLivreMock).not.toHaveBeenCalled();
+  });
 });

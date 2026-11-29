@@ -64,6 +64,16 @@ export interface Sessao {
   terapeuta?: TerapeutaResumoPublico | null;
 }
 
+function normalizarLimiteDataInicio(valor: string): string {
+  const limpo = valor.trim();
+  return limpo.includes('T') ? limpo : `${limpo}T00:00:00.000Z`;
+}
+
+function normalizarLimiteDataFim(valor: string): string {
+  const limpo = valor.trim();
+  return limpo.includes('T') ? limpo : `${limpo}T23:59:59.999Z`;
+}
+
 export class SessaoModel {
   /**
    * Persists a new session in the Supabase database.
@@ -296,15 +306,16 @@ export class SessaoModel {
 
       // Filtros temporais
       if (filtros.data) {
+        const diaLimpo = filtros.data.trim().slice(0, 10);
         query = query
-          .gte('data_hora_inicio', `${filtros.data}T00:00:00.000Z`)
-          .lte('data_hora_inicio', `${filtros.data}T23:59:59.999Z`);
+          .gte('data_hora_inicio', `${diaLimpo}T00:00:00.000Z`)
+          .lte('data_hora_inicio', `${diaLimpo}T23:59:59.999Z`);
       } else {
         if (filtros.dataInicio) {
-          query = query.gte('data_hora_inicio', `${filtros.dataInicio}T00:00:00.000Z`);
+          query = query.gte('data_hora_inicio', normalizarLimiteDataInicio(filtros.dataInicio));
         }
         if (filtros.dataFim) {
-          query = query.lte('data_hora_inicio', `${filtros.dataFim}T23:59:59.999Z`);
+          query = query.lte('data_hora_inicio', normalizarLimiteDataFim(filtros.dataFim));
         }
       }
 

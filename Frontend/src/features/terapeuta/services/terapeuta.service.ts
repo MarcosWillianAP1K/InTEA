@@ -46,13 +46,17 @@ export const terapeutaService = {
   /**
    * Retrieves therapist details by UUID.
    */
-  buscarPorId: async (id: string): Promise<Terapeuta | null> => {
+  buscarPorId: async (
+    id: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<Terapeuta | null> => {
     if (!id || !id.trim()) return null;
 
     return await withFallback(
       async () => {
         const resposta = await http.get<TerapeutaRespostaApi>(
           ENDPOINTS.TERAPEUTA.BY_ID(id),
+          ...(options?.signal ? [{ signal: options.signal }] : []),
         );
         return resposta.data?.terapeuta ?? null;
       },

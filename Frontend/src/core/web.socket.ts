@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useSyncExternalStore } from "react";
 import { io, Socket } from "socket.io-client";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
+import { tokenStorage } from "@/core/auth/token-storage";
 
 /**
  * ============================================================================
@@ -8,26 +9,78 @@ import { useAuthStore } from "@/features/autenticacao/store/authStore";
  * ============================================================================
  */
 
+export type RoleSessaoSocket = "terapeuta" | "observador_equipe" | "dispositivo";
+
+export interface SessaoConectadaPayload {
+  status: string;
+  sala: string;
+  session_token: string;
+  role: RoleSessaoSocket;
+}
+
 export interface DispositivoConectadoPayload {
   deviceId: string;
   tipoDispositivo?: "tablet" | "vr" | "desktop" | "mobile" | string;
   modelo?: string;
   bateria?: number;
   latenciaMs?: number;
+  qualidadeSinal?: "excelente" | "bom" | "fraco" | "offline" | string;
   conectadoEm: string; // ISO 8601
   ip?: string;
 }
 
 export interface DispositivoDesconectadoPayload {
+  session_token?: string;
   deviceId?: string;
   motivo: "desconexao_voluntaria" | "timeout" | "queda_rede" | "sessao_encerrada" | string;
-  desconectadoEm: string; // ISO 8601
+  timestamp: string; // ISO 8601
+  ultimo_heartbeat?: number;
+}
+
+export interface DispositivoReconectadoPayload {
+  session_token: string;
+  tempo_offline_ms: number;
+  reconectado_em: string;
+  status_sessao?: string;
+  dispositivo_info?: Record<string, unknown> | null;
+}
+
+export interface AlertaConexaoPayload {
+  session_token: string;
+  motivo: string;
+  status_sessao: string;
+  janela_tolerancia_ms: number;
+  expira_em: string;
+  advertencia: string;
+}
+
+export interface SessaoInterrompidaPayload {
+  session_token: string;
+  motivo: string;
+  status_sessao: string;
+  tempo_offline_total_ms?: number;
+  interrompida_em: string;
+}
+
+export interface SessaoFinalizadaPayload {
+  session_token: string;
+  status_sessao: string;
+  finalizado_em: string;
 }
 
 export interface ErroSessaoPayload {
+  error: string;
   codigo: string;
-  mensagem: string;
   detalhes?: unknown;
+}
+
+export interface RespostaComandoAck {
+  sucesso: boolean;
+  comando?: string;
+  timestamp?: string;
+  erro?: string;
+  codigo?: string;
+  codigo_detalhado?: string;
 }
 
 export type SessionConnectionStatus =
@@ -41,23 +94,19 @@ export type SessionConnectionStatus =
 
 export interface EventoTelemetriaPayload {
   token_sessao?: string;
+  session_token?: string;
   data_hora: string;
-  tipo_evento: string; // Ex: 'interacao_paciente', 'acerto', 'erro', 'metrica'
+  recebido_em?: string;
+  tipo_evento: string;
   dados: {
-    id_metrica?: string;
-    valor?: number | string | boolean;
-    acerto?: boolean;
-    tempo_resposta_ms?: number;
-    engajamento?: number;
-    atencao?: number;
-    estresse?: number;
-    pontuacao?: number;
+    id_metrica: string;
+    valor: number | string | boolean;
     [key: string]: unknown;
   };
 }
 
 export interface ComandoClinicoPayload {
-  tipo: "pausar" | "retomar" | "ajustar_dda" | "finalizar";
+  tipo: "pausar" | "retomar" | "ajustar_dda";
   sessionToken: string;
   parametros?: {
     nivelDda?: number;
@@ -80,17 +129,23 @@ export interface PongPresencaResposta {
 }
 
 export interface ServerToClientEvents {
+  sessao_conectada: (payload: SessaoConectadaPayload) => void;
   dispositivo_conectado: (payload: DispositivoConectadoPayload) => void;
   dispositivo_desconectado: (payload: DispositivoDesconectadoPayload) => void;
+  dispositivo_reconectado: (payload: DispositivoReconectadoPayload) => void;
+  "sessao:alerta_conexao": (payload: AlertaConexaoPayload) => void;
+  sessao_interrompida: (payload: SessaoInterrompidaPayload) => void;
+  "sessao:interrompida": (payload: SessaoInterrompidaPayload) => void;
+  sessao_finalizada: (payload: SessaoFinalizadaPayload) => void;
   erro_sessao: (payload: ErroSessaoPayload) => void;
+  erro_comando: (payload: RespostaComandoAck) => void;
   ping: () => void;
   pong: () => void;
   status_sessao: (status: string) => void;
   telemetria: (payload: EventoTelemetriaPayload) => void;
   "sessao:telemetria": (payload: EventoTelemetriaPayload) => void;
+  telemetria_recebida: (payload: EventoTelemetriaPayload) => void;
   pong_presenca: (payload: PongPresencaResposta) => void;
-  dispositivo_reconectado: (payload: unknown) => void;
-  sessao_finalizada: (payload: { session_token: string; status_sessao: string; finalizado_em: string }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -100,12 +155,58 @@ export interface ClientToServerEvents {
   ping: () => void;
   pong: () => void;
   ping_presenca: (data?: PingPresencaPayload) => void;
-  enviar_comando: (comando: ComandoClinicoPayload) => void;
-  "sessao:comando": (comando: ComandoClinicoPayload) => void;
+  enviar_comando: (
+    comando: ComandoClinicoPayload,
+    ack?: (res: RespostaComandoAck) => void
+  ) => void;
+  "sessao:comando": (
+    comando: ComandoClinicoPayload,
+    ack?: (res: RespostaComandoAck) => void
+  ) => void;
   finalizar_sessao: (dados?: { session_token?: string }) => void;
 }
 
 export type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+const MENSAGENS_ERRO_SESSAO: Record<string, string> = {
+  TOKEN_AUSENTE: "Código de pareamento não informado.",
+  SESSAO_NAO_ENCONTRADA: "Sessão não encontrada. Verifique o código de pareamento.",
+  SESSAO_ENCERRADA: "Esta sessão clínica já foi encerrada.",
+  NAO_AUTORIZADO: "Sua sessão expirou ou não está autorizada. Faça login novamente.",
+  PERMISSAO_NEGADA: "Você não tem permissão para acessar esta sessão.",
+  TOKEN_EXPIRADO: "O código de pareamento expirou. Gere um novo código para continuar.",
+  JOGO_DIVERGENTE: "O jogo conectado no dispositivo não corresponde ao jogo selecionado.",
+  ERRO_INTERNO: "Não foi possível validar a sessão no momento. Tente novamente.",
+};
+
+const MENSAGENS_ERRO_COMANDO: Record<string, string> = {
+  DISPOSITIVO_OFFLINE: "O tablet do paciente está desconectado e não pôde receber o comando.",
+  PERMISSAO_NEGADA: "Somente o terapeuta condutor pode enviar comandos clínicos nesta sessão.",
+  SESSAO_NAO_INGRESSADA: "Conexão com a sala da sessão ainda não estabelecida.",
+  SOCKET_DESCONECTADO: "Sem conexão ativa com o servidor. Verifique sua rede e tente novamente.",
+  TIMEOUT_COMANDO: "O servidor não confirmou o comando a tempo. Tente novamente.",
+  TOKEN_DIVERGENTE: "A sessão ativa diverge da sala conectada.",
+};
+
+/**
+ * Translates structured session error codes into user-friendly clinical UI messages.
+ */
+export function traduzirErroSessao(payload: ErroSessaoPayload): string {
+  if (payload.codigo && MENSAGENS_ERRO_SESSAO[payload.codigo]) {
+    return MENSAGENS_ERRO_SESSAO[payload.codigo];
+  }
+  return "Não foi possível conectar à sessão. Tente novamente.";
+}
+
+/**
+ * Translates clinical command ack error codes into user-friendly UI messages.
+ */
+export function traduzirErroComando(ack: RespostaComandoAck): string {
+  if (ack.codigo && MENSAGENS_ERRO_COMANDO[ack.codigo]) {
+    return MENSAGENS_ERRO_COMANDO[ack.codigo];
+  }
+  return "Não foi possível executar o comando no dispositivo.";
+}
 
 /**
  * Resolves WebSocket server URL from environment variables.
@@ -120,10 +221,46 @@ export function getSocketUrl(): string {
   return "http://localhost:3000";
 }
 
+function normalizarDispositivoInfo(
+  raw: Record<string, unknown> | null | undefined,
+  conectadoEmFallback: string,
+  sessionTokenFallback?: string
+): DispositivoConectadoPayload {
+  const info = raw || {};
+  return {
+    deviceId:
+      (typeof info.device_id === "string" && info.device_id) ||
+      (typeof info.deviceId === "string" && info.deviceId) ||
+      (typeof info.identificador_dispositivo === "string" && info.identificador_dispositivo) ||
+      sessionTokenFallback ||
+      "dispositivo_remoto",
+    tipoDispositivo:
+      (typeof info.tipo === "string" && info.tipo) ||
+      (typeof info.tipo_dispositivo === "string" && info.tipo_dispositivo) ||
+      "tablet",
+    modelo: typeof info.modelo === "string" ? info.modelo : undefined,
+    bateria: typeof info.bateria === "number" ? info.bateria : undefined,
+    latenciaMs:
+      typeof info.latencia_ms === "number"
+        ? info.latencia_ms
+        : typeof info.latenciaMs === "number"
+          ? info.latenciaMs
+          : undefined,
+    qualidadeSinal:
+      typeof info.qualidade_sinal === "string"
+        ? info.qualidade_sinal
+        : typeof info.qualidadeSinal === "string"
+          ? info.qualidadeSinal
+          : undefined,
+    conectadoEm: conectadoEmFallback,
+  };
+}
+
 /**
  * ============================================================================
  * SINGLETON WEBSOCKET CONNECTION MANAGER
- * Handles connection reuse, exponential backoff reconnection, and clean listeners.
+ * Handles connection reuse, dynamic JWT auth callback, exponential backoff
+ * reconnection, server-resolved role tracking, and typed clinical listeners.
  * ============================================================================
  */
 export class SessionSocketManager {
@@ -131,15 +268,26 @@ export class SessionSocketManager {
   private socket: TypedSocket | null = null;
   private currentSessionToken: string | null = null;
   private status: SessionConnectionStatus = "desconectado";
+  private role: RoleSessaoSocket | null = null;
   private dispositivo: DispositivoConectadoPayload | null = null;
   private ultimoErro: ErroSessaoPayload | null = null;
+  private erroAutenticacao = false;
+  private ignorarProximoDisconnect = false;
+  private ultimaAssinaturaTelemetria: string | null = null;
+  private ultimaAssinaturaInterrupcao: string | null = null;
 
   private storeListeners: Set<() => void> = new Set();
   private statusListeners: Set<(status: SessionConnectionStatus) => void> = new Set();
   private listenersMap = {
+    sessao_conectada: new Set<(payload: SessaoConectadaPayload) => void>(),
     dispositivo_conectado: new Set<(payload: DispositivoConectadoPayload) => void>(),
     dispositivo_desconectado: new Set<(payload: DispositivoDesconectadoPayload) => void>(),
+    dispositivo_reconectado: new Set<(payload: DispositivoReconectadoPayload) => void>(),
+    alerta_conexao: new Set<(payload: AlertaConexaoPayload) => void>(),
+    sessao_interrompida: new Set<(payload: SessaoInterrompidaPayload) => void>(),
+    sessao_finalizada: new Set<(payload: SessaoFinalizadaPayload) => void>(),
     erro_sessao: new Set<(payload: ErroSessaoPayload) => void>(),
+    erro_comando: new Set<(payload: RespostaComandoAck) => void>(),
     telemetria: new Set<(payload: EventoTelemetriaPayload) => void>(),
     pong_presenca: new Set<(payload: PongPresencaResposta) => void>(),
   };
@@ -148,8 +296,6 @@ export class SessionSocketManager {
 
   /**
    * Retrieves the singleton instance of the SessionSocketManager.
-   *
-   * @returns Shared instance of SessionSocketManager.
    */
   public static getInstance(): SessionSocketManager {
     if (!SessionSocketManager.instance) {
@@ -160,9 +306,6 @@ export class SessionSocketManager {
 
   /**
    * Subscription callback compatible with React 19 `useSyncExternalStore`.
-   *
-   * @param listener - Store listener invoked when connection status changes.
-   * @returns Unsubscribe cleanup function.
    */
   public subscribe = (listener: () => void): () => void => {
     this.storeListeners.add(listener);
@@ -186,8 +329,6 @@ export class SessionSocketManager {
 
   /**
    * Updates the internal connection status and notifies registered listeners.
-   *
-   * @param newStatus - New connection status of the session.
    */
   private updateStatus(newStatus: SessionConnectionStatus): void {
     if (this.status === newStatus) return;
@@ -203,21 +344,26 @@ export class SessionSocketManager {
   }
 
   /**
-   * Initializes or reuses socket with resilient exponential backoff reconnection.
+   * Initializes or reuses socket with dynamic JWT callback and exponential backoff reconnection.
    */
   public conectar(url?: string): TypedSocket {
     if (this.socket && this.socket.connected) {
       return this.socket;
     }
 
-    const token = useAuthStore.getState().tokens?.access_token;
+    this.erroAutenticacao = false;
 
     if (!this.socket) {
       const serverUrl = url || getSocketUrl();
       this.updateStatus("conectando");
 
       this.socket = io(serverUrl, {
-        auth: { token },
+        auth: (cb) => {
+          const currentToken =
+            tokenStorage.getAccessToken() ||
+            useAuthStore.getState().tokens?.access_token;
+          cb({ token: currentToken });
+        },
         autoConnect: false,
         reconnection: true,
         reconnectionAttempts: 10,
@@ -229,8 +375,6 @@ export class SessionSocketManager {
       }) as TypedSocket;
 
       this.configurarEventosInternos();
-    } else {
-      this.socket.auth = { token };
     }
 
     if (!this.socket.connected) {
@@ -240,6 +384,19 @@ export class SessionSocketManager {
     return this.socket;
   }
 
+  private emitirErroSessaoInterno(payload: ErroSessaoPayload): void {
+    this.ultimoErro = payload;
+    this.updateStatus("erro");
+    this.notifyStore();
+    this.listenersMap.erro_sessao.forEach((cb) => {
+      try {
+        cb(payload);
+      } catch {
+        // Protege o loop de notificação
+      }
+    });
+  }
+
   /**
    * Registers internal Socket.IO event listeners for connection lifecycle, device pairing, telemetry, and session state updates.
    */
@@ -247,6 +404,8 @@ export class SessionSocketManager {
     if (!this.socket) return;
 
     this.socket.on("connect", () => {
+      this.erroAutenticacao = false;
+      this.ultimoErro = null;
       this.updateStatus(this.currentSessionToken ? "aguardando_dispositivo" : "conectado");
       if (this.currentSessionToken) {
         this.socket?.emit("entrar_sala", { sessionToken: this.currentSessionToken });
@@ -255,30 +414,71 @@ export class SessionSocketManager {
 
     this.socket.on("disconnect", (motivo) => {
       this.dispositivo = null;
+      this.role = null;
+      if (this.ignorarProximoDisconnect) {
+        this.ignorarProximoDisconnect = false;
+        this.notifyStore();
+        return;
+      }
       this.updateStatus(motivo === "io client disconnect" ? "desconectado" : "reconectando");
     });
 
-    this.socket.on("connect_error", () => {
+    this.socket.on("connect_error", (err?: Error) => {
+      if (err?.message === "NAO_AUTORIZADO") {
+        this.erroAutenticacao = true;
+        const payloadErro: ErroSessaoPayload = {
+          codigo: "NAO_AUTORIZADO",
+          error: err.message,
+        };
+        this.emitirErroSessaoInterno(payloadErro);
+        if (this.socket) {
+          this.ignorarProximoDisconnect = true;
+          this.socket.disconnect();
+        }
+        return;
+      }
       this.updateStatus("erro");
+    });
+
+    this.socket.on("sessao_conectada", (payload: SessaoConectadaPayload) => {
+      if (payload && typeof payload.role === "string") {
+        this.role = payload.role;
+      }
+      this.ultimoErro = null;
+      this.erroAutenticacao = false;
+      this.notifyStore();
+      this.listenersMap.sessao_conectada.forEach((cb) => {
+        try {
+          cb(payload);
+        } catch {
+          // Protege o loop de notificação
+        }
+      });
     });
 
     this.socket.on("dispositivo_conectado", (rawPayload: unknown) => {
       let payload: DispositivoConectadoPayload;
       const raw = rawPayload as Record<string, unknown> | null;
       if (raw && typeof raw.deviceId === "string" && typeof raw.conectadoEm === "string") {
-        // Preserva o objeto exato para testes unitários com match estrito
-        payload = raw as unknown as DispositivoConectadoPayload;
-      } else if (raw) {
-        // Normaliza contrato do Backend (conectado_em, dispositivo_info, etc.)
-        const info = (raw.dispositivo_info || {}) as Record<string, unknown>;
         payload = {
-          deviceId: (info.device_id as string) || (info.deviceId as string) || (raw.session_token as string) || "dispositivo_remoto",
-          tipoDispositivo: (info.tipo as string) || (info.tipo_dispositivo as string) || "tablet",
-          modelo: (info.modelo as string) || undefined,
-          bateria: typeof info.bateria === "number" ? info.bateria : undefined,
-          latenciaMs: typeof info.latencia_ms === "number" ? info.latencia_ms : undefined,
-          conectadoEm: (raw.conectado_em as string) || new Date().toISOString(),
+          deviceId: raw.deviceId,
+          tipoDispositivo:
+            typeof raw.tipoDispositivo === "string" ? raw.tipoDispositivo : undefined,
+          modelo: typeof raw.modelo === "string" ? raw.modelo : undefined,
+          bateria: typeof raw.bateria === "number" ? raw.bateria : undefined,
+          latenciaMs: typeof raw.latenciaMs === "number" ? raw.latenciaMs : undefined,
+          qualidadeSinal:
+            typeof raw.qualidadeSinal === "string" ? raw.qualidadeSinal : undefined,
+          conectadoEm: raw.conectadoEm,
+          ip: typeof raw.ip === "string" ? raw.ip : undefined,
         };
+      } else if (raw) {
+        const info = (raw.dispositivo_info || {}) as Record<string, unknown>;
+        payload = normalizarDispositivoInfo(
+          info,
+          typeof raw.conectado_em === "string" ? raw.conectado_em : new Date().toISOString(),
+          typeof raw.session_token === "string" ? raw.session_token : undefined
+        );
       } else {
         payload = {
           deviceId: "desconhecido",
@@ -288,6 +488,7 @@ export class SessionSocketManager {
 
       this.dispositivo = payload;
       this.updateStatus("dispositivo_conectado");
+      this.notifyStore();
       this.listenersMap.dispositivo_conectado.forEach((cb) => {
         try {
           cb(payload);
@@ -297,9 +498,25 @@ export class SessionSocketManager {
       });
     });
 
-    this.socket.on("dispositivo_desconectado", (payload) => {
+    this.socket.on("dispositivo_desconectado", (rawPayload: unknown) => {
+      const raw = (rawPayload || {}) as Record<string, unknown>;
+      const payload: DispositivoDesconectadoPayload = {
+        session_token: typeof raw.session_token === "string" ? raw.session_token : undefined,
+        deviceId: typeof raw.deviceId === "string" ? raw.deviceId : undefined,
+        motivo: typeof raw.motivo === "string" ? raw.motivo : "queda_rede",
+        timestamp:
+          typeof raw.timestamp === "string"
+            ? raw.timestamp
+            : typeof raw.desconectadoEm === "string"
+              ? raw.desconectadoEm
+              : new Date().toISOString(),
+        ultimo_heartbeat:
+          typeof raw.ultimo_heartbeat === "number" ? raw.ultimo_heartbeat : undefined,
+      };
+
       this.dispositivo = null;
       this.updateStatus(this.currentSessionToken ? "aguardando_dispositivo" : "conectado");
+      this.notifyStore();
       this.listenersMap.dispositivo_desconectado.forEach((cb) => {
         try {
           cb(payload);
@@ -309,10 +526,78 @@ export class SessionSocketManager {
       });
     });
 
-    this.socket.on("erro_sessao", (payload) => {
-      this.ultimoErro = payload;
-      this.updateStatus("erro");
-      this.listenersMap.erro_sessao.forEach((cb) => {
+    this.socket.on("dispositivo_reconectado", (payload: DispositivoReconectadoPayload) => {
+      const info = (payload?.dispositivo_info || null) as Record<string, unknown> | null;
+      this.dispositivo = normalizarDispositivoInfo(
+        info,
+        payload?.reconectado_em || new Date().toISOString(),
+        payload?.session_token
+      );
+      this.updateStatus("dispositivo_conectado");
+      this.notifyStore();
+      this.listenersMap.dispositivo_reconectado.forEach((cb) => {
+        try {
+          cb(payload);
+        } catch {
+          // Protege o loop de notificação
+        }
+      });
+    });
+
+    this.socket.on("sessao:alerta_conexao", (payload: AlertaConexaoPayload) => {
+      this.listenersMap.alerta_conexao.forEach((cb) => {
+        try {
+          cb(payload);
+        } catch {
+          // Protege o loop de notificação
+        }
+      });
+    });
+
+    const notificarSessaoInterrompida = (payload: SessaoInterrompidaPayload) => {
+      const assinatura = `${payload?.session_token ?? ""}|${payload?.interrompida_em ?? ""}`;
+      if (assinatura !== "|" && assinatura === this.ultimaAssinaturaInterrupcao) {
+        return;
+      }
+      this.ultimaAssinaturaInterrupcao = assinatura;
+      this.dispositivo = null;
+      this.notifyStore();
+      this.listenersMap.sessao_interrompida.forEach((cb) => {
+        try {
+          cb(payload);
+        } catch {
+          // Protege o loop de notificação
+        }
+      });
+    };
+
+    this.socket.on("sessao_interrompida", notificarSessaoInterrompida);
+    this.socket.on("sessao:interrompida", notificarSessaoInterrompida);
+
+    this.socket.on("sessao_finalizada", (payload: SessaoFinalizadaPayload) => {
+      this.dispositivo = null;
+      this.notifyStore();
+      this.listenersMap.sessao_finalizada.forEach((cb) => {
+        try {
+          cb(payload);
+        } catch {
+          // Protege o loop de notificação
+        }
+      });
+    });
+
+    this.socket.on("erro_sessao", (rawPayload: unknown) => {
+      const raw = (rawPayload || {}) as Record<string, unknown>;
+      const payload: ErroSessaoPayload = {
+        codigo: typeof raw.codigo === "string" ? raw.codigo : "ERRO_INTERNO",
+        error: typeof raw.error === "string" ? raw.error : "Erro de sessão",
+        detalhes: raw.detalhes,
+      };
+      this.emitirErroSessaoInterno(payload);
+    });
+
+    this.socket.on("erro_comando", (payload: RespostaComandoAck) => {
+      this.listenersMap.erro_comando.forEach((cb) => {
         try {
           cb(payload);
         } catch {
@@ -322,6 +607,11 @@ export class SessionSocketManager {
     });
 
     const notificarTelemetria = (payload: EventoTelemetriaPayload) => {
+      const assinatura = `${payload?.session_token ?? payload?.token_sessao ?? ""}|${payload?.data_hora ?? ""}|${payload?.recebido_em ?? ""}|${payload?.dados?.id_metrica ?? ""}|${String(payload?.dados?.valor ?? "")}`;
+      if (assinatura === this.ultimaAssinaturaTelemetria) {
+        return;
+      }
+      this.ultimaAssinaturaTelemetria = assinatura;
       this.listenersMap.telemetria.forEach((cb) => {
         try {
           cb(payload);
@@ -333,8 +623,19 @@ export class SessionSocketManager {
 
     this.socket.on("telemetria", notificarTelemetria);
     this.socket.on("sessao:telemetria", notificarTelemetria);
+    this.socket.on("telemetria_recebida", notificarTelemetria);
 
-    this.socket.on("pong_presenca", (payload) => {
+    this.socket.on("pong_presenca", (payload: PongPresencaResposta) => {
+      if (
+        this.dispositivo &&
+        typeof payload?.latencia_estimada_ms === "number"
+      ) {
+        this.dispositivo = {
+          ...this.dispositivo,
+          latenciaMs: payload.latencia_estimada_ms,
+        };
+        this.notifyStore();
+      }
       this.listenersMap.pong_presenca.forEach((cb) => {
         try {
           cb(payload);
@@ -345,12 +646,8 @@ export class SessionSocketManager {
     });
   }
 
-
-
   /**
    * Retrieves the current connection status, taking remote device pairing state into account.
-   *
-   * @returns Current session connection status ('desconectado' | 'conectando' | 'conectado' | 'aguardando_dispositivo' | 'erro').
    */
   public getStatus(): SessionConnectionStatus {
     if (this.status === "conectado" && this.currentSessionToken) {
@@ -360,9 +657,21 @@ export class SessionSocketManager {
   }
 
   /**
+   * Retrieves the server-assigned role for the current session room.
+   */
+  public getRole(): RoleSessaoSocket | null {
+    return this.role;
+  }
+
+  /**
+   * Indicates whether the socket failed authentication (NAO_AUTORIZADO) and halted retries.
+   */
+  public hasAuthError(): boolean {
+    return this.erroAutenticacao;
+  }
+
+  /**
    * Retrieves metadata of the remote paired device for the active session.
-   *
-   * @returns Device metadata payload, or null if no device is currently paired.
    */
   public getDispositivo(): DispositivoConectadoPayload | null {
     return this.dispositivo;
@@ -370,8 +679,6 @@ export class SessionSocketManager {
 
   /**
    * Retrieves the last error payload received from the WebSocket gateway.
-   *
-   * @returns Last session error object, or null if no errors have occurred.
    */
   public getUltimoErro(): ErroSessaoPayload | null {
     return this.ultimoErro;
@@ -379,8 +686,6 @@ export class SessionSocketManager {
 
   /**
    * Retrieves the underlying typed Socket.io client instance.
-   *
-   * @returns Active socket instance, or null if not yet connected.
    */
   public getSocket(): TypedSocket | null {
     return this.socket;
@@ -388,23 +693,30 @@ export class SessionSocketManager {
 
   /**
    * Retrieves the session token currently bound to this socket connection.
-   *
-   * @returns Bound clinical session token, or null if not attached to a session room.
    */
   public getCurrentSessionToken(): string | null {
     return this.currentSessionToken;
   }
 
   /**
-   * Associates socket with a specific session room via session_token.
+   * Associates socket with a specific session room via session_token (PIN).
    */
   public entrarSala(sessionToken: string): void {
+    const mudouSala = this.currentSessionToken !== sessionToken;
+    if (mudouSala) {
+      this.role = null;
+      this.ultimaAssinaturaInterrupcao = null;
+      this.ultimaAssinaturaTelemetria = null;
+    }
     this.currentSessionToken = sessionToken;
     this.conectar();
 
     if (this.socket && this.socket.connected) {
       this.socket.emit("entrar_sala", { sessionToken });
-      this.updateStatus("aguardando_dispositivo");
+      if (this.status !== "dispositivo_conectado" || mudouSala) {
+        this.updateStatus("aguardando_dispositivo");
+      }
+      this.notifyStore();
     }
   }
 
@@ -419,14 +731,19 @@ export class SessionSocketManager {
     if (token === this.currentSessionToken) {
       this.currentSessionToken = null;
       this.dispositivo = null;
+      this.role = null;
+      this.ultimaAssinaturaInterrupcao = null;
+      this.ultimaAssinaturaTelemetria = null;
       if (this.socket?.connected) {
         this.updateStatus("conectado");
+      } else {
+        this.notifyStore();
       }
     }
   }
 
   /**
-   * Completely disconnects socket.
+   * Completely disconnects socket and clears room, device, role, and error state.
    */
   public desconectar(): void {
     if (this.currentSessionToken) {
@@ -436,14 +753,27 @@ export class SessionSocketManager {
       this.socket.disconnect();
       this.socket = null;
     }
+    this.currentSessionToken = null;
     this.dispositivo = null;
+    this.role = null;
     this.ultimoErro = null;
+    this.erroAutenticacao = false;
+    this.ignorarProximoDisconnect = false;
+    this.ultimaAssinaturaTelemetria = null;
+    this.ultimaAssinaturaInterrupcao = null;
     this.updateStatus("desconectado");
+    this.notifyStore();
   }
 
-  /**
-   * Registers listener for connected device, returning unsubscription function.
-   */
+  public onSessaoConectada(
+    handler: (payload: SessaoConectadaPayload) => void
+  ): () => void {
+    this.listenersMap.sessao_conectada.add(handler);
+    return () => {
+      this.listenersMap.sessao_conectada.delete(handler);
+    };
+  }
+
   public onDispositivoConectado(
     handler: (payload: DispositivoConectadoPayload) => void
   ): () => void {
@@ -453,9 +783,6 @@ export class SessionSocketManager {
     };
   }
 
-  /**
-   * Registers listener for disconnected device, returning unsubscription function.
-   */
   public onDispositivoDesconectado(
     handler: (payload: DispositivoDesconectadoPayload) => void
   ): () => void {
@@ -465,9 +792,42 @@ export class SessionSocketManager {
     };
   }
 
-  /**
-   * Registers listener for session error, returning unsubscription function.
-   */
+  public onDispositivoReconectado(
+    handler: (payload: DispositivoReconectadoPayload) => void
+  ): () => void {
+    this.listenersMap.dispositivo_reconectado.add(handler);
+    return () => {
+      this.listenersMap.dispositivo_reconectado.delete(handler);
+    };
+  }
+
+  public onAlertaConexao(
+    handler: (payload: AlertaConexaoPayload) => void
+  ): () => void {
+    this.listenersMap.alerta_conexao.add(handler);
+    return () => {
+      this.listenersMap.alerta_conexao.delete(handler);
+    };
+  }
+
+  public onSessaoInterrompida(
+    handler: (payload: SessaoInterrompidaPayload) => void
+  ): () => void {
+    this.listenersMap.sessao_interrompida.add(handler);
+    return () => {
+      this.listenersMap.sessao_interrompida.delete(handler);
+    };
+  }
+
+  public onSessaoFinalizada(
+    handler: (payload: SessaoFinalizadaPayload) => void
+  ): () => void {
+    this.listenersMap.sessao_finalizada.add(handler);
+    return () => {
+      this.listenersMap.sessao_finalizada.delete(handler);
+    };
+  }
+
   public onErroSessao(handler: (payload: ErroSessaoPayload) => void): () => void {
     this.listenersMap.erro_sessao.add(handler);
     return () => {
@@ -475,9 +835,13 @@ export class SessionSocketManager {
     };
   }
 
-  /**
-   * Registers listener for continuous telemetry event reception.
-   */
+  public onErroComando(handler: (payload: RespostaComandoAck) => void): () => void {
+    this.listenersMap.erro_comando.add(handler);
+    return () => {
+      this.listenersMap.erro_comando.delete(handler);
+    };
+  }
+
   public onTelemetria(handler: (payload: EventoTelemetriaPayload) => void): () => void {
     this.listenersMap.telemetria.add(handler);
     return () => {
@@ -485,9 +849,6 @@ export class SessionSocketManager {
     };
   }
 
-  /**
-   * Registers listener for presence pong and latency.
-   */
   public onPongPresenca(handler: (payload: PongPresencaResposta) => void): () => void {
     this.listenersMap.pong_presenca.add(handler);
     return () => {
@@ -496,14 +857,43 @@ export class SessionSocketManager {
   }
 
   /**
-   * Sends clinical intervention command to remote game via WebSocket.
+   * Sends a clinical intervention command to the remote game via WebSocket and resolves with server ack.
    */
-  public enviarComando(comando: ComandoClinicoPayload): boolean {
+  public enviarComando(
+    comando: ComandoClinicoPayload,
+    timeoutMs = 5000
+  ): Promise<RespostaComandoAck> {
     if (!this.socket || !this.socket.connected) {
-      return false;
+      return Promise.resolve({
+        sucesso: false,
+        codigo: "SOCKET_DESCONECTADO",
+        erro: "Sem conexão ativa com o servidor.",
+      });
     }
-    this.socket.emit("sessao:comando", comando);
-    return true;
+
+    return new Promise<RespostaComandoAck>((resolve) => {
+      let resolvido = false;
+      const timer = setTimeout(() => {
+        if (resolvido) return;
+        resolvido = true;
+        resolve({
+          sucesso: false,
+          codigo: "TIMEOUT_COMANDO",
+          erro: "Tempo esgotado aguardando confirmação do comando.",
+        });
+      }, timeoutMs);
+
+      this.socket?.emit("sessao:comando", comando, (ack?: RespostaComandoAck) => {
+        if (resolvido) return;
+        resolvido = true;
+        clearTimeout(timer);
+        if (ack && typeof ack === "object") {
+          resolve(ack);
+        } else {
+          resolve({ sucesso: true });
+        }
+      });
+    });
   }
 
   /**
@@ -555,15 +945,24 @@ export class SessionSocketManager {
 export interface UseSessionSocketOptions {
   sessionToken?: string | null;
   autoConnect?: boolean;
+  leaveOnUnmount?: boolean;
+  onSessaoConectada?: (payload: SessaoConectadaPayload) => void;
   onDispositivoConectado?: (payload: DispositivoConectadoPayload) => void;
   onDispositivoDesconectado?: (payload: DispositivoDesconectadoPayload) => void;
+  onDispositivoReconectado?: (payload: DispositivoReconectadoPayload) => void;
+  onAlertaConexao?: (payload: AlertaConexaoPayload) => void;
+  onSessaoInterrompida?: (payload: SessaoInterrompidaPayload) => void;
+  onSessaoFinalizada?: (payload: SessaoFinalizadaPayload) => void;
   onErroSessao?: (payload: ErroSessaoPayload) => void;
+  onErroComando?: (payload: RespostaComandoAck) => void;
 }
 
 export interface UseSessionSocketReturn {
   status: SessionConnectionStatus;
+  role: RoleSessaoSocket | null;
   dispositivo: DispositivoConectadoPayload | null;
   ultimoErro: ErroSessaoPayload | null;
+  erroAutenticacao: boolean;
   isConnected: boolean;
   isDeviceConnected: boolean;
   conectar: (token?: string) => void;
@@ -575,17 +974,21 @@ export interface UseSessionSocketReturn {
 /**
  * Reactive React hook for seamless integration with active WebSocket session.
  * Uses React 19 useSyncExternalStore for tearing-free state synchronization.
- *
- * @param options - Optional autoconnect settings and device lifecycle callbacks.
- * @returns Connection status, remote device metadata, and room control methods.
  */
 export function useSessionSocket(options: UseSessionSocketOptions = {}): UseSessionSocketReturn {
   const {
     sessionToken,
     autoConnect = true,
+    leaveOnUnmount = true,
+    onSessaoConectada,
     onDispositivoConectado,
     onDispositivoDesconectado,
+    onDispositivoReconectado,
+    onAlertaConexao,
+    onSessaoInterrompida,
+    onSessaoFinalizada,
     onErroSessao,
+    onErroComando,
   } = options;
 
   const manager = SessionSocketManager.getInstance();
@@ -594,6 +997,12 @@ export function useSessionSocket(options: UseSessionSocketOptions = {}): UseSess
     manager.subscribe,
     () => manager.getStatus(),
     () => "desconectado" as SessionConnectionStatus
+  );
+
+  const role = useSyncExternalStore(
+    manager.subscribe,
+    () => manager.getRole(),
+    () => null
   );
 
   const dispositivo = useSyncExternalStore(
@@ -608,7 +1017,17 @@ export function useSessionSocket(options: UseSessionSocketOptions = {}): UseSess
     () => null
   );
 
-  // Inscrição de callbacks customizados passados por options
+  const erroAutenticacao = useSyncExternalStore(
+    manager.subscribe,
+    () => manager.hasAuthError(),
+    () => false
+  );
+
+  useEffect(() => {
+    if (!onSessaoConectada) return;
+    return manager.onSessaoConectada(onSessaoConectada);
+  }, [manager, onSessaoConectada]);
+
   useEffect(() => {
     if (!onDispositivoConectado) return;
     return manager.onDispositivoConectado(onDispositivoConectado);
@@ -620,9 +1039,34 @@ export function useSessionSocket(options: UseSessionSocketOptions = {}): UseSess
   }, [manager, onDispositivoDesconectado]);
 
   useEffect(() => {
+    if (!onDispositivoReconectado) return;
+    return manager.onDispositivoReconectado(onDispositivoReconectado);
+  }, [manager, onDispositivoReconectado]);
+
+  useEffect(() => {
+    if (!onAlertaConexao) return;
+    return manager.onAlertaConexao(onAlertaConexao);
+  }, [manager, onAlertaConexao]);
+
+  useEffect(() => {
+    if (!onSessaoInterrompida) return;
+    return manager.onSessaoInterrompida(onSessaoInterrompida);
+  }, [manager, onSessaoInterrompida]);
+
+  useEffect(() => {
+    if (!onSessaoFinalizada) return;
+    return manager.onSessaoFinalizada(onSessaoFinalizada);
+  }, [manager, onSessaoFinalizada]);
+
+  useEffect(() => {
     if (!onErroSessao) return;
     return manager.onErroSessao(onErroSessao);
   }, [manager, onErroSessao]);
+
+  useEffect(() => {
+    if (!onErroComando) return;
+    return manager.onErroComando(onErroComando);
+  }, [manager, onErroComando]);
 
   // Gestão de entrada e saída na sala da sessão
   useEffect(() => {
@@ -630,10 +1074,12 @@ export function useSessionSocket(options: UseSessionSocketOptions = {}): UseSess
       manager.entrarSala(sessionToken);
 
       return () => {
-        manager.sairSala(sessionToken);
+        if (leaveOnUnmount) {
+          manager.sairSala(sessionToken);
+        }
       };
     }
-  }, [sessionToken, autoConnect, manager]);
+  }, [sessionToken, autoConnect, leaveOnUnmount, manager]);
 
   const conectar = useCallback(
     (token?: string) => {
@@ -666,8 +1112,10 @@ export function useSessionSocket(options: UseSessionSocketOptions = {}): UseSess
 
   return {
     status,
+    role,
     dispositivo,
     ultimoErro,
+    erroAutenticacao,
     isConnected: status !== "desconectado" && status !== "conectando" && status !== "erro",
     isDeviceConnected: status === "dispositivo_conectado",
     conectar,

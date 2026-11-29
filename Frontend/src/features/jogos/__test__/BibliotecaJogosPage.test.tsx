@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { BibliotecaJogosPage } from "../pages/BibliotecaJogosPage";
 import { jogosService } from "../services/jogos.service";
-import { useSessionStore } from "@/features/sessao";
+import { useSessionStore, sessaoService } from "@/features/sessao";
 import { toast } from "sonner";
 import type { ReactNode } from "react";
 
@@ -26,6 +26,10 @@ describe("Card 4.3 — Integração do Fluxo 'Iniciar Sessão' na Biblioteca de 
   beforeEach(() => {
     vi.clearAllMocks();
     useSessionStore.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("deve carregar e renderizar os cards de jogos disponíveis na biblioteca", async () => {
@@ -149,7 +153,53 @@ describe("Card 4.3 — Integração do Fluxo 'Iniciar Sessão' na Biblioteca de 
     fireEvent.click(btnLimpar);
 
     await waitFor(() => {
-      expect(spyListar).toHaveBeenCalledWith({ busca: "", objetivo: "todos" });
+      expect(spyListar).toHaveBeenCalledWith(
+        { busca: "", objetivo: "todos" },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+  });
+
+  it("deve prevenir duplo clique ao iniciar Modo Livre enquanto a requisição está em andamento", async () => {
+    let resolverRequisicao!: (valor: {
+      id: string;
+      session_token: string;
+    }) => void;
+    const pendente = new Promise<{
+      id: string;
+      session_token: string;
+    }>((resolve) => {
+      resolverRequisicao = resolve;
+    });
+
+    const spyIniciar = vi
+      .spyOn(sessaoService, "iniciarSessao")
+      .mockReturnValue(pendente as ReturnType<typeof sessaoService.iniciarSessao>);
+
+    render(<BibliotecaJogosPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Aventura das Cores")).toBeDefined();
+    });
+
+    const botoesModoLivre = screen.getAllByRole("button", {
+      name: /Modo Livre/i,
+    }) as HTMLButtonElement[];
+
+    fireEvent.click(botoesModoLivre[0]);
+    fireEvent.click(botoesModoLivre[0]);
+
+    expect(spyIniciar).toHaveBeenCalledTimes(1);
+    expect(botoesModoLivre[0].disabled).toBe(true);
+
+    resolverRequisicao({
+      id: "s-livre-99",
+      session_token: "ABC-789",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pin-modo-livre").textContent).toBe("ABC-789");
+      expect(botoesModoLivre[0].disabled).toBe(false);
     });
   });
 });

@@ -68,14 +68,21 @@ describe("Domínio Jogos — jogosService (Clean Architecture)", () => {
       expect(resultado).toEqual(MOCK_JOGO_AVENTURA_CORES);
     });
 
-    it("deve obter o manifesto técnico e clínico via ENDPOINTS.JOGOS.MANIFESTO", async () => {
+    it("deve obter o manifesto técnico e clínico via ENDPOINTS.JOGOS.BY_ID", async () => {
       const getSpy = vi
         .spyOn(http, "get")
-        .mockResolvedValue({ data: MOCK_JOGO_ILHA_SENTIDOS.manifesto });
+        .mockResolvedValue({
+          data: {
+            jogo: {
+              ...MOCK_JOGO_ILHA_SENTIDOS,
+              id: "jogo-4",
+            },
+          },
+        });
 
       const resultado = await jogosService.obterManifesto("jogo-4");
 
-      expect(getSpy).toHaveBeenCalledWith(ENDPOINTS.JOGOS.MANIFESTO("jogo-4"));
+      expect(getSpy).toHaveBeenCalledWith(ENDPOINTS.JOGOS.BY_ID("jogo-4"));
       expect(resultado?.nome).toBe("Ilha dos Sentidos");
       expect(resultado?.metricasSuportadas.length).toBeGreaterThan(0);
     });

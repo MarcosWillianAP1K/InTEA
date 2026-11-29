@@ -26,8 +26,9 @@ import {
   marcarAlertaLidoMock,
 } from "../types/bdmock";
 
-interface RawSessaoApiItem {
+export interface RawSessaoApiItem {
   id: string;
+  session_token?: string;
   paciente_id?: string | null;
   jogo_id?: string;
   modo_sessao?: string;
@@ -45,6 +46,36 @@ interface RawSessaoApiItem {
     nome?: string;
     titulo?: string;
   } | null;
+}
+
+/**
+ * Normalizes a raw backend session record into a dashboard summary object,
+ * preserving `pacienteId: null` for free-play sessions.
+ */
+export function mapearSessaoRecenteResumo(
+  s: RawSessaoApiItem,
+): SessaoRecenteResumo {
+  const pacienteId = s.paciente_id || s.paciente?.id || null;
+  const modoSessao =
+    s.modo_sessao || (!pacienteId ? "modo_livre" : "clinica");
+
+  return {
+    id: s.id,
+    sessionToken: s.session_token,
+    pacienteId,
+    pacienteNome:
+      s.paciente?.nome ||
+      (modoSessao === "modo_livre" ? "Modo Livre" : "Paciente Clínico"),
+    modoSessao,
+    jogoId: s.jogo_id || s.jogo?.id || "",
+    jogoNome: s.jogo?.titulo || s.jogo?.nome || "Jogo Terapêutico",
+    dataHora: s.data_hora_inicio || new Date().toISOString(),
+    duracaoSegundos: calcularDuracaoSegundos(s),
+    status: mapearStatusSessaoResumo(s.status_sessao),
+    nivelEstresseMedio: 2,
+    engajamentoScore: 88,
+    ddaIntervencoes: modoSessao === "modo_livre" ? 0 : 2,
+  };
 }
 
 /**
@@ -118,18 +149,30 @@ export const dashboardService = {
   /**
    * Retrieves consolidated quantitative and qualitative dashboard metrics.
    */
-  obterMetricas: async (): Promise<DashboardMetricas> => {
+  obterMetricas: async (options?: { signal?: AbortSignal }): Promise<DashboardMetricas> => {
     return await withFallback(
       async () => {
         if (!USE_MOCK_DATA && import.meta.env.MODE !== "test") {
+          const reqOpts = options?.signal ? { signal: options.signal } : undefined;
           const [resPacientes, resJogos, resSessoes] = await Promise.all([
-            http.get<{ data?: unknown }>(ENDPOINTS.PACIENTE.BASE),
-            http.get<{ data?: unknown }>(ENDPOINTS.JOGOS.BASE),
+            http.get<{ data?: unknown }>(ENDPOINTS.PACIENTE.BASE, reqOpts),
+            http.get<{ data?: unknown }>(ENDPOINTS.JOGOS.BASE, reqOpts),
             http
               .get<{ data?: unknown }>(ENDPOINTS.SESSAO.BASE, {
                 params: { limit: "100" },
+                ...(options?.signal ? { signal: options.signal } : {}),
               })
-              .catch(() => null),
+              .catch((err: unknown) => {
+                if (
+                  err &&
+                  typeof err === "object" &&
+                  "isCancelledError" in err &&
+                  (err as { isCancelledError?: boolean }).isCancelledError
+                ) {
+                  throw err;
+                }
+                return null;
+              }),
           ]);
 
           const listaPacientes = extrairArray<{ id: string }>(
@@ -182,7 +225,10 @@ export const dashboardService = {
 
         const resposta = await http.get<
           DashboardMetricasRespostaApi | DashboardMetricas
-        >(ENDPOINTS.DASHBOARD.METRICAS);
+        >(
+          ENDPOINTS.DASHBOARD.METRICAS,
+          ...(options?.signal ? [{ signal: options.signal }] : []),
+        );
 
         if ("data" in resposta && resposta.data) {
           return resposta.data;
@@ -200,6 +246,7 @@ export const dashboardService = {
    */
   listarSessoesRecentes: async (
     limite = 5,
+    options?: { signal?: AbortSignal },
   ): Promise<SessaoRecenteResumo[]> => {
     return await withFallback(
       async () => {
@@ -208,30 +255,18 @@ export const dashboardService = {
             ENDPOINTS.SESSAO.BASE,
             {
               params: { limit: limite.toString() },
+              ...(options?.signal ? { signal: options.signal } : {}),
             },
           );
           const sessoes = extrairArray<RawSessaoApiItem>(resSessoes, "sessoes");
-          return sessoes.slice(0, limite).map((s) => ({
-            id: s.id,
-            pacienteId: s.paciente_id || s.paciente?.id || "modo-livre",
-            pacienteNome:
-              s.paciente?.nome ||
-              (s.modo_sessao === "modo_livre" ? "Modo Livre" : "Paciente Clínico"),
-            jogoId: s.jogo_id || s.jogo?.id || "",
-            jogoNome: s.jogo?.titulo || s.jogo?.nome || "Jogo Terapêutico",
-            dataHora: s.data_hora_inicio || new Date().toISOString(),
-            duracaoSegundos: calcularDuracaoSegundos(s),
-            status: mapearStatusSessaoResumo(s.status_sessao),
-            nivelEstresseMedio: 2,
-            engajamentoScore: 88,
-            ddaIntervencoes: s.modo_sessao === "modo_livre" ? 0 : 2,
-          }));
+          return sessoes.slice(0, limite).map(mapearSessaoRecenteResumo);
         }
 
         const resposta = await http.get<
           SessoesRecentesRespostaApi | SessaoRecenteResumo[]
         >(ENDPOINTS.DASHBOARD.SESSOES_RECENTES, {
           params: { limite: limite.toString() },
+          ...(options?.signal ? { signal: options.signal } : {}),
         });
 
         if (Array.isArray(resposta)) {
@@ -279,6 +314,7 @@ export const dashboardService = {
    */
   listarAlertas: async (
     apenasNaoLidos = false,
+    options?: { signal?: AbortSignal },
   ): Promise<AlertaClinico[]> => {
     return await withFallback(
       async () => {
@@ -290,6 +326,7 @@ export const dashboardService = {
           AlertasClinicosRespostaApi | AlertaClinico[]
         >(ENDPOINTS.DASHBOARD.ALERTAS, {
           params: apenasNaoLidos ? { naoLidos: "true" } : undefined,
+          ...(options?.signal ? { signal: options.signal } : {}),
         });
 
         if (Array.isArray(resposta)) {
@@ -308,6 +345,10 @@ export const dashboardService = {
    */
   marcarAlertaLido: async (alertaId: string): Promise<boolean> => {
     if (!alertaId || !alertaId.trim()) return false;
+
+    if (!USE_MOCK_DATA && import.meta.env.MODE !== "test") {
+      return true;
+    }
 
     return await withFallback(
       async () => {

@@ -11,6 +11,7 @@ import type { Request, Response, NextFunction } from 'express';
 
 export const loginMemoryStore = new MemoryStore();
 export const parearMemoryStore = new MemoryStore();
+export const telemetriaMemoryStore = new MemoryStore();
 
 /**
  * Utility to reset in-memory rate limiting counters between automated test runs.
@@ -19,6 +20,7 @@ export const parearMemoryStore = new MemoryStore();
 export function resetarRateLimits(): void {
   loginMemoryStore.resetAll();
   parearMemoryStore.resetAll();
+  telemetriaMemoryStore.resetAll();
 }
 
 /**
@@ -87,6 +89,41 @@ export const parearRateLimiter = rateLimit({
     res.status(429).json({
       error: 'Muitas tentativas de pareamento realizadas a partir deste dispositivo.',
       detalhes: 'Limite de segurança para validação de PIN excedido contra enumeração exaustiva. Aguarde antes de tentar novamente.',
+      retryAfter: tempoRestanteSegundos,
+    });
+  },
+});
+
+/**
+ * Rate limiting middleware for clinical telemetry ingestion endpoints (POST /api/telemetria and /lote).
+ * Abuse Guard: Restricts telemetry ingestion to 120 requests per IP per 1-minute window.
+ */
+export const telemetriaRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minuto
+  max: 120,
+  store: telemetriaMemoryStore,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  validate: {
+    trustProxy: false,
+    xForwardedForHeader: false,
+  },
+  skip: (req: Request) => {
+    return (
+      (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) &&
+      Boolean(req.headers && req.headers['x-skip-rate-limit'])
+    );
+  },
+  handler: (req: Request, res: Response, _next: NextFunction, options) => {
+    const rateLimitInfo = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit;
+    const tempoRestanteSegundos = rateLimitInfo?.resetTime
+      ? Math.max(1, Math.ceil((rateLimitInfo.resetTime.getTime() - Date.now()) / 1000))
+      : Math.ceil(options.windowMs / 1000);
+
+    res.setHeader('Retry-After', String(tempoRestanteSegundos));
+    res.status(429).json({
+      error: 'Limite de taxa excedido para envio de telemetria.',
+      detalhes: 'Muitas requisições de telemetria em curto intervalo. Aguarde antes de tentar novamente.',
       retryAfter: tempoRestanteSegundos,
     });
   },

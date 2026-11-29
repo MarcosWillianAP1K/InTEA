@@ -128,7 +128,7 @@ export function MetricasConsolidadasCards({
 
   const badgeConclusao = getBadgeConclusao(taxaConclusaoValor);
 
-  // Helper para Estabilidade de Foco
+  // Helper para Regularidade de Interação
   const focoValor = metricas.estabilidadeFoco != null ? Number(metricas.estabilidadeFoco) : null;
   const getBadgeFoco = (foco: number | null) => {
     if (foco == null) {
@@ -302,14 +302,14 @@ export function MetricasConsolidadasCards({
         </CardContent>
       </Card>
 
-      {/* CARD 5: Estabilidade de Foco / Atenção */}
+      {/* CARD 5: Regularidade de Interação / Atenção */}
       <Card
         data-testid="card-estabilidade-foco"
         className="rounded-2xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md"
       >
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">Estabilidade de Foco</span>
+            <span className="text-xs font-medium text-muted-foreground">Regularidade de Interação</span>
             <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
               <Zap className="h-4 w-4" />
             </div>

@@ -158,7 +158,7 @@ describe("Frontend: Comparativo Analítico de Sessões (RF15, RF19, RNF07)", () 
       );
 
       expect(screen.getByText("Taxa de Conclusão")).toBeDefined();
-      expect(screen.getByText("Estabilidade de Foco")).toBeDefined();
+      expect(screen.getByText("Regularidade de Interação")).toBeDefined();
       expect(screen.getByText("Tempo Médio de Reação")).toBeDefined();
       expect(screen.getByText("Total de Erros / Frustração")).toBeDefined();
 
