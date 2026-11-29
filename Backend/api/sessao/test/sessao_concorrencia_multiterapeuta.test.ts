@@ -15,6 +15,8 @@ import { SessaoController } from '../controllers/sessao.controller.js';
 import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, Sessao } from '../models/sessao.model.js';
 import { SessaoConcorrenciaService } from '../services/sessao-concorrencia.service.js';
 import { SessaoResultadoService } from '../services/sessao-resultado.service.js';
+import { SessaoIaAnaliseService } from '../services/sessao-ia-analise.service.js';
+import { TelemetriaAgregacaoService } from '../../telemetria/services/telemetria-agregacao.service.js';
 import { RelatorioSessaoModel } from '../models/relatorio.model.js';
 import { SessaoGateway, RespostaComandoAck, EquipePresencaEvento } from '../../../core/websocket/sessao.gateway.js';
 import { AuthenticatedRequest } from '../../../core/middlewares/auth.middleware.js';
@@ -282,6 +284,8 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
   describe('2. Isolamento do Condutor em Mutações Clínicas (RF21)', () => {
     beforeEach(() => {
       vi.spyOn(RelatorioSessaoModel, 'criar').mockResolvedValue({} as any);
+      vi.spyOn(TelemetriaAgregacaoService, 'compilarPorSessaoId').mockResolvedValue(null);
+      vi.spyOn(SessaoIaAnaliseService, 'contarIntervencoesRegistradas').mockResolvedValue(0);
     });
     const sessaoDoTerapeutaA = criarSessaoMock({
       id: UUID_SESSAO_A,

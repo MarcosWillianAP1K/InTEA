@@ -596,10 +596,12 @@ describe('SessaoController.finalizar', () => {
       }))
     );
     const spyCompilar = vi.spyOn(TelemetriaAgregacaoService, 'compilarPorSessaoId').mockResolvedValue(telemetria);
+    const spyIntervencoes = vi.spyOn(SessaoIaAnaliseService, 'contarIntervencoesRegistradas').mockResolvedValue(0);
 
     const { mockReq, mockRes, getStatus, getJson } = criarMocks({}, { id: uuidValido }, { id: '11111111-1111-1111-1111-111111111111' });
     await SessaoController.finalizar(mockReq, mockRes);
     spyCompilar.mockRestore();
+    spyIntervencoes.mockRestore();
 
     SessaoModel.buscarPorId = originalBuscar;
     SessaoModel.finalizarSessao = originalFinalizar;

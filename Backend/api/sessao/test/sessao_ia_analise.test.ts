@@ -228,6 +228,7 @@ describe('Card 2.2 — SessaoIaAnaliseService (Síntese Analítica do Agente de 
   it('processarPorSessaoId: deve buscar no banco, compilar telemetria e sintetizar relatório', async () => {
     vi.spyOn(SessaoModel, 'buscarPorId').mockResolvedValue(sessaoClinicaFinalizada);
     vi.spyOn(TelemetriaAgregacaoService, 'compilarPorSessaoId').mockResolvedValue(telemetriaConsolidadaMock);
+    vi.spyOn(AuditoriaService, 'listarPorSessao').mockResolvedValue([]);
 
     const resultado = await SessaoIaAnaliseService.processarPorSessaoId(sessaoClinicaFinalizada.id);
 
