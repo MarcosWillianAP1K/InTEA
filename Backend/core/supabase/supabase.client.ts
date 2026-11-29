@@ -30,7 +30,9 @@ export const supabase: SupabaseClient = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
   supabaseKey || 'placeholder-key',
   {
-    ...(isPlaceholderUrl ? { global: { fetch: placeholderFetch } } : {}),
+    ...(isPlaceholderUrl
+      ? { global: { fetch: placeholderFetch }, db: { retry: false } }
+      : {}),
     auth: {
       persistSession: false,
       autoRefreshToken: false,
