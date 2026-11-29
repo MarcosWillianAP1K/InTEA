@@ -31,21 +31,21 @@ Hoje o **PIN** é a única "chave" do jogo durante a sessão inteira. Quem soube
 
 ## O que falta
 
-- [ ] **Migration** com:
+- [x] **Migration** com:
   - `sessao.device_token_hash` (credencial do tablet, guardada só como hash);
   - `sessao.dda_travado` (o terapeuta trava o ajuste automático);
   - `jogo.codigo` (identificador único do jogo, igual ao `id_jogo` do manifesto).
 
   Manter o `Database/database.sql` sincronizado.
-- [ ] **`/parear` entrega um `device_token`** e invalida o PIN (passa a ser de uso único). Para de devolver `paciente_id` e `terapeuta_id`, que o jogo não precisa.
-- [ ] **WebSocket do jogo autentica pelo `device_token`**, não só pelo PIN.
-- [ ] **Telemetria em lote** (`sessao:telemetria_lote`):
+- [x] **`/parear` entrega um `device_token`** e invalida o PIN (passa a ser de uso único). Para de devolver `paciente_id` e `terapeuta_id`, que o jogo não precisa.
+- [x] **WebSocket do jogo autentica pelo `device_token`**, não só pelo PIN.
+- [x] **Telemetria em lote** (`sessao:telemetria_lote`):
   - o jogo junta eventos e manda a cada 1–2 s;
   - a confirmação sai **depois** de gravar e diz quais foram aceitos e quais recusados (ex.: 422 do RN02);
   - cada evento tem um `id_evento`, para não duplicar se o jogo reenviar.
-- [ ] **Gatilhos sensoriais como código**, não como texto de tela. Hoje chegam `"Som Alto"` e `"Luz Intensa"`, e o jogo e o agente precisam de `som_agudo` e `luz_piscante`.
-- [ ] **Documentar o protocolo** em `docs/api-pacientes-jogos.md` e atualizar `docs/ModelosDeContratos/*.json` com os mesmos nomes de campo do código.
-- [ ] Atualizar o simulador para o protocolo novo.
+- [x] **Gatilhos sensoriais como código**, não como texto de tela. Hoje chegam `"Som Alto"` e `"Luz Intensa"`, e o jogo e o agente precisam de códigos (`som_alto`, `luz_piscante`...). Decidido: "Som Alto" vira `som_alto`; "som agudo" é mais específico e fica como texto livre.
+- [x] **Documentar o protocolo** em `docs/api-pacientes-jogos.md` e atualizar `docs/ModelosDeContratos/*.json` com os mesmos nomes de campo do código.
+- [x] Atualizar o simulador para o protocolo novo.
 
 ## Como saber que terminou
 
