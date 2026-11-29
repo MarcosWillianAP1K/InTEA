@@ -428,7 +428,7 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
         <FormularioContextoDDA
           nivelEstresse={1}
           onNivelEstresseChange={onNivelEstresseChange}
-          gatilhosAtivos={["Som Alto"]}
+          gatilhosAtivos={["som_alto"]}
           onToggleGatilho={onToggleGatilho}
           objetivoClinico="Foco Atencional"
           onObjetivoClinicoChange={onObjetivoClinicoChange}
@@ -448,7 +448,7 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
       // Gatilhos a evitar
       const chipSom = screen.getByRole("button", { name: /Som Alto/i });
       fireEvent.click(chipSom);
-      expect(onToggleGatilho).toHaveBeenCalledWith("Som Alto");
+      expect(onToggleGatilho).toHaveBeenCalledWith("som_alto");
 
       // Objetivo clínico
       const selectObjetivo = screen.getByTestId("select-objetivo-clinico");

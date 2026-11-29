@@ -9,12 +9,15 @@ import { supabase } from '../../../core/supabase/supabase.client.js';
 import { validarUUID } from '../../../core/utils/validators.js';
 import { PacienteServiceError } from '../../paciente/services/paciente.service.js';
 import { RelatorioIAContrato } from '../models/relatorio.model.js';
+import { classificarGatilhos, CODIGOS_GATILHO, GATILHOS_SENSORIAIS, type CodigoGatilho } from '../models/gatilho-sensorial.js';
 
 export type NivelEstresseCanonico = 'baixo' | 'medio' | 'alto';
 
 export interface ContextoPacienteContrato2 {
   nivel_estresse_inicial: NivelEstresseCanonico;
-  gatilhos_sensoriais_evitar: string[];
+  gatilhos_sensoriais_evitar: CodigoGatilho[];
+  /** Gatilhos da anamnese sem código no catálogo: o terapeuta e o agente leem, o jogo ignora. */
+  gatilhos_texto_livre?: string[];
   objetivo_clinico: string;
 }
 
@@ -255,10 +258,12 @@ export class SessaoContextoDdaService {
       SessaoContextoDdaService.obterGatilhosPaciente(pacienteId),
       SessaoContextoDdaService.obterObjetivoPadraoJogo(jogoId),
     ]);
+    const { codigos, textoLivre } = classificarGatilhos(gatilhos);
 
     return {
       nivel_estresse_inicial: 'baixo',
-      gatilhos_sensoriais_evitar: gatilhos,
+      gatilhos_sensoriais_evitar: codigos,
+      ...(textoLivre.length > 0 ? { gatilhos_texto_livre: textoLivre } : {}),
       objetivo_clinico: objetivo,
     };
   }
@@ -307,12 +312,17 @@ export class SessaoContextoDdaService {
     const valorEstresse = entrada.nivel_estresse_inicial ?? entrada.estresse_inicial;
     const nivel_estresse_inicial = SessaoContextoDdaService.validarENormalizarEstresse(valorEstresse);
 
+    // O formulário só manda códigos do catálogo; texto desconhecido ali é erro de quem chama.
     const valorGatilhos = entrada.gatilhos_sensoriais_evitar ?? entrada.gatilhos_a_evitar;
-    let gatilhos_sensoriais_evitar = SessaoContextoDdaService.validarGatilhos(valorGatilhos);
-
-    if (gatilhos_sensoriais_evitar.length === 0) {
-      gatilhos_sensoriais_evitar = await SessaoContextoDdaService.obterGatilhosPaciente(pacienteId);
+    const informados = classificarGatilhos(SessaoContextoDdaService.validarGatilhos(valorGatilhos));
+    if (informados.textoLivre.length > 0) {
+      throw new Error(
+        `Gatilho sensorial desconhecido: ${informados.textoLivre.join(', ')}. Códigos aceitos: ${CODIGOS_GATILHO.join(', ')}.`
+      );
     }
+    // Da ficha do paciente vêm os códigos (se o terapeuta não marcou nenhum) e o texto livre, que não pode sumir.
+    const doPaciente = classificarGatilhos(await SessaoContextoDdaService.obterGatilhosPaciente(pacienteId));
+    const gatilhos_sensoriais_evitar = informados.codigos.length > 0 ? informados.codigos : doPaciente.codigos;
 
     let objetivo_clinico = typeof entrada.objetivo_clinico === 'string'
       ? entrada.objetivo_clinico.trim()
@@ -325,6 +335,7 @@ export class SessaoContextoDdaService {
     return {
       nivel_estresse_inicial,
       gatilhos_sensoriais_evitar,
+      ...(doPaciente.textoLivre.length > 0 ? { gatilhos_texto_livre: doPaciente.textoLivre } : {}),
       objetivo_clinico,
     };
   }
@@ -517,15 +528,15 @@ export class SessaoContextoDdaService {
     const conjuntoGatilhos = new Set<string>(anamnese.gatilhos_estaticos);
 
     if (sobrecargaSonora || altaIntervencaoDDA) {
-      conjuntoGatilhos.add('Sons Altos ou Repentinos');
+      conjuntoGatilhos.add(GATILHOS_SENSORIAIS.som_alto);
     }
 
     if (sobrecargaVisual || altaIntervencaoDDA) {
-      conjuntoGatilhos.add('Luzes Fortes ou Piscantes');
+      conjuntoGatilhos.add(GATILHOS_SENSORIAIS.luz_piscante);
     }
 
     if (taxaConclusao < 60) {
-      conjuntoGatilhos.add('Pressão de Tempo / Contagem Regressiva');
+      conjuntoGatilhos.add(GATILHOS_SENSORIAIS.pressao_tempo);
     }
 
     const gatilhosRecomendados = Array.from(conjuntoGatilhos);
@@ -592,7 +603,8 @@ export class SessaoContextoDdaService {
       ultima_sessao: ultimaSessaoInfo,
       sugestao_ia: sugestaoIa,
       nivel_estresse_sugerido: estresseCanonico,
-      gatilhos_sensoriais_cadastrados: sugestaoIa.gatilhos_recomendados,
+      // Códigos para o formulário marcar as opções; o texto da anamnese segue em dados_anamnese
+      gatilhos_sensoriais_cadastrados: classificarGatilhos(sugestaoIa.gatilhos_recomendados).codigos,
       objetivo_clinico_sugerido: 'foco_atencional',
       origem: ultimaSessaoInfo ? 'ultima_sessao' : 'anamnese_padrao',
     };

@@ -6,8 +6,8 @@ import {
   EventoSessaoInterrompida
 } from './sessao.reconnection.js';
 import { SocketRateLimiter } from './socket.limiter.js';
-import { SessaoModel, STATUS_SESSAO, type Sessao } from '../../api/sessao/models/sessao.model.js';
-import { MAX_TIPO_EVENTO_LENGTH } from '../../api/telemetria/models/telemetria.model.js';
+import { SessaoModel, STATUS_SESSAO, type Sessao, jogoConfereComSessao } from '../../api/sessao/models/sessao.model.js';
+import { MAX_TIPO_EVENTO_LENGTH, type RecusaEventoTelemetria, type ResultadoLoteTelemetria } from '../../api/telemetria/models/telemetria.model.js';
 import { PacienteModel } from '../../api/paciente/models/paciente.model.js';
 import { eventBus } from '../events/event-bus.js';
 import { AuditoriaService } from '../../api/auditoria/services/auditoria.service.js';
@@ -142,6 +142,22 @@ export type TelemetriaPersistenciaCallback = (
   evento: TelemetriaEventoNormalizado
 ) => Promise<void> | void;
 
+export type EventoLoteNormalizado = TelemetriaEventoNormalizado & { id_evento: string };
+
+export type TelemetriaLotePersistenciaCallback = (
+  sessionToken: string,
+  eventos: EventoLoteNormalizado[]
+) => Promise<ResultadoLoteTelemetria>;
+
+export interface RespostaTelemetriaLote extends ResultadoLoteTelemetria {
+  sucesso: boolean;
+  erro?: string;
+  codigo?: string;
+}
+
+const MAX_EVENTOS_POR_LOTE = 100;
+const MAX_ID_EVENTO_LENGTH = 64;
+
 export type TipoComandoClinico =
   | 'pausar_jogo'
   | 'retomar_jogo'
@@ -190,6 +206,7 @@ export class SessaoGateway {
   // O event bus é global; registra uma vez e sempre usa a instância atual (os testes recriam o gateway).
   private static ouvindoEncerramento = false;
   private static telemetriaCallback?: TelemetriaPersistenciaCallback;
+  private static telemetriaLoteCallback?: TelemetriaLotePersistenciaCallback;
   private io: SocketIOServer;
   private sessaoNamespace: Namespace;
   private presencas: Map<string, DispositivoPresenca> = new Map();
@@ -345,7 +362,7 @@ export class SessaoGateway {
   private configurarSocket(socket: Socket): void {
     // 0. Middleware de contenção de flood e rate limiting (Card 2.4)
     socket.use(([event, ...args], next) => {
-      if (event === 'sessao:telemetria' || event === 'telemetria') {
+      if (event === 'sessao:telemetria' || event === 'telemetria' || event === 'sessao:telemetria_lote') {
         const limite = this.rateLimiter.verificarLimite(socket.id, event);
         if (!limite.permitido) {
           socket.emit('erro_rate_limit', {
@@ -427,6 +444,10 @@ export class SessaoGateway {
     socket.on('telemetria', (payload: unknown, ack?: (resposta: unknown) => void) => {
       this.lidarTelemetria(socket, payload, ack);
     });
+    // Protocolo da Fase 2: lote com confirmação depois de gravar
+    socket.on('sessao:telemetria_lote', (payload: unknown, ack?: (resposta: RespostaTelemetriaLote) => void) => {
+      void this.lidarTelemetriaLote(socket, payload, ack);
+    });
 
     // 5. Canal de Comandos do Terapeuta para o Jogo Remoto (Card 2.2 - sessao:comando)
     socket.on('sessao:comando', (payload: unknown, ack?: (res: RespostaComandoAck) => void) => {
@@ -486,14 +507,22 @@ export class SessaoGateway {
       if (payload.role && payload.role !== 'dispositivo') {
         return recusar('Não autorizado: entrar como terapeuta ou observador exige JWT no handshake.', 'NAO_AUTORIZADO');
       }
-      const expirada =
-        sessaoBanco.status_sessao === STATUS_SESSAO.AGUARDANDO_PAREAMENTO &&
-        !!sessaoBanco.expira_em &&
-        Date.now() > new Date(sessaoBanco.expira_em).getTime();
-      if (expirada) {
-        return recusar('Token de pareamento expirado. Solicite um novo código ao terapeuta.', 'TOKEN_EXPIRADO');
+      // O PIN só localiza a sala; quem prova ser o tablet pareado é o device_token do /parear.
+      const deviceToken = (socket.handshake?.auth as { device_token?: unknown } | undefined)?.device_token;
+      if (typeof deviceToken !== 'string' || deviceToken.trim() === '') {
+        return recusar('Credencial ausente: envie o device_token recebido no /parear em handshake.auth.device_token.', 'DEVICE_TOKEN_AUSENTE');
       }
-      if (payload.jogo_id && payload.jogo_id !== sessaoBanco.jogo_id) {
+      let credencialValida: boolean;
+      try {
+        credencialValida = await SessaoModel.validarDeviceToken(sessaoBanco.id, deviceToken.trim());
+      } catch (err) {
+        console.error('[SessaoGateway] Erro ao validar device_token:', err);
+        return recusar('Erro interno ao validar a credencial do dispositivo.', 'ERRO_INTERNO');
+      }
+      if (!credencialValida) {
+        return recusar('device_token inválido para esta sessão.', 'DEVICE_TOKEN_INVALIDO');
+      }
+      if (payload.jogo_id && !jogoConfereComSessao(sessaoBanco, payload.jogo_id)) {
         return recusar('O jogo conectado não corresponde ao jogo selecionado pelo terapeuta para esta sessão.', 'JOGO_DIVERGENTE');
       }
       role = 'dispositivo';
@@ -964,20 +993,7 @@ export class SessaoGateway {
     }
 
     const evento = validacao.eventoNormalizado;
-    const sala = `session_${evento.session_token}`;
-
-    // Roteia instantaneamente (<100ms) para todos os outros clientes na sala da sessão
-    socket.to(sala).emit('sessao:telemetria', evento);
-    socket.to(sala).emit('telemetria_recebida', evento);
-
-    // Emite também no outro namespace para que ouvintes em / ou /sessao recebam
-    if (socket.nsp?.name === '/sessao') {
-      this.emitirGlobal(sala, 'sessao:telemetria', evento);
-      this.emitirGlobal(sala, 'telemetria_recebida', evento);
-    } else {
-      this.sessaoNamespace.to(sala).emit('sessao:telemetria', evento);
-      this.sessaoNamespace.to(sala).emit('telemetria_recebida', evento);
-    }
+    this.difundirTelemetria(socket, evento);
 
     // Retorna confirmação (ack) imediata ao transmissor se solicitada
     if (typeof ack === 'function') {
@@ -997,6 +1013,110 @@ export class SessaoGateway {
         console.error('[SessaoGateway] Erro no callback de persistência de telemetria:', err);
       }
     }
+  }
+
+  /** Repassa o evento ao painel (sala da sessão) nos dois namespaces. */
+  private difundirTelemetria(socket: Socket, evento: TelemetriaEventoNormalizado): void {
+    const sala = `session_${evento.session_token}`;
+    socket.to(sala).emit('sessao:telemetria', evento);
+    socket.to(sala).emit('telemetria_recebida', evento);
+    if (socket.nsp?.name === '/sessao') {
+      this.emitirGlobal(sala, 'sessao:telemetria', evento);
+      this.emitirGlobal(sala, 'telemetria_recebida', evento);
+    } else {
+      this.sessaoNamespace.to(sala).emit('sessao:telemetria', evento);
+      this.sessaoNamespace.to(sala).emit('telemetria_recebida', evento);
+    }
+  }
+
+  static registrarCallbackTelemetriaLote(callback: TelemetriaLotePersistenciaCallback): void {
+    SessaoGateway.telemetriaLoteCallback = callback;
+  }
+
+  static removerCallbackTelemetriaLote(): void {
+    SessaoGateway.telemetriaLoteCallback = undefined;
+  }
+
+  /**
+   * `sessao:telemetria_lote`: valida cada evento, grava e só então confirma,
+   * dizendo quais id_evento foram aceitos e quais recusados (com o código do motivo).
+   */
+  public async lidarTelemetriaLote(
+    socket: Socket,
+    payloadRaw: unknown,
+    ack?: (resposta: RespostaTelemetriaLote) => void
+  ): Promise<void> {
+    const responder = (resposta: RespostaTelemetriaLote): void => {
+      if (typeof ack === 'function') ack(resposta);
+    };
+    const sessionToken = socket.data.sessionToken as string | undefined;
+    if (socket.data.role !== 'dispositivo' || !sessionToken) {
+      responder({
+        sucesso: false, aceitos: [], recusados: [], codigo: 'PERMISSAO_NEGADA',
+        erro: 'Somente o dispositivo do jogo, já dentro da sala da sessão, pode enviar telemetria.',
+      });
+      return;
+    }
+
+    const eventosRaw = (payloadRaw && typeof payloadRaw === 'object' ? (payloadRaw as { eventos?: unknown }).eventos : undefined);
+    if (!Array.isArray(eventosRaw) || eventosRaw.length === 0 || eventosRaw.length > MAX_EVENTOS_POR_LOTE) {
+      responder({
+        sucesso: false, aceitos: [], recusados: [], codigo: 'LOTE_INVALIDO',
+        erro: `O campo "eventos" deve ser uma lista com 1 a ${MAX_EVENTOS_POR_LOTE} itens.`,
+      });
+      return;
+    }
+
+    const recusados: RecusaEventoTelemetria[] = [];
+    const validos: EventoLoteNormalizado[] = [];
+    const vistos = new Set<string>();
+    for (const raw of eventosRaw) {
+      const idBruto = raw && typeof raw === 'object' ? (raw as { id_evento?: unknown }).id_evento : undefined;
+      const idEvento = typeof idBruto === 'string' ? idBruto.trim() : '';
+      if (!idEvento || idEvento.length > MAX_ID_EVENTO_LENGTH) {
+        recusados.push({
+          id_evento: idEvento, codigo: 'ID_EVENTO_INVALIDO',
+          motivo: `"id_evento" é obrigatório e deve ter até ${MAX_ID_EVENTO_LENGTH} caracteres.`,
+        });
+        continue;
+      }
+      if (vistos.has(idEvento)) continue; // repetido no mesmo lote: o primeiro já representa o evento
+      vistos.add(idEvento);
+      const validacao = this.validarPayloadTelemetria(socket, raw);
+      if (!validacao.valido || !validacao.eventoNormalizado) {
+        recusados.push({
+          id_evento: idEvento, codigo: validacao.codigo || 'PAYLOAD_INVALIDO',
+          motivo: validacao.erro || 'Evento de telemetria inválido.',
+        });
+        continue;
+      }
+      validos.push({ ...validacao.eventoNormalizado, id_evento: idEvento });
+    }
+
+    let resultado: ResultadoLoteTelemetria = { aceitos: [], recusados: [] };
+    if (validos.length > 0) {
+      const recusarValidos = (codigo: string, motivo: string): ResultadoLoteTelemetria => ({
+        aceitos: [], recusados: validos.map((e) => ({ id_evento: e.id_evento, codigo, motivo })),
+      });
+      if (!SessaoGateway.telemetriaLoteCallback) {
+        resultado = recusarValidos('ERRO_PERSISTENCIA', 'Persistência de telemetria indisponível; reenvie.');
+      } else {
+        try {
+          resultado = await SessaoGateway.telemetriaLoteCallback(sessionToken, validos);
+        } catch (err) {
+          console.error('[SessaoGateway] Erro ao persistir lote de telemetria:', err);
+          resultado = recusarValidos('ERRO_PERSISTENCIA', 'Falha ao gravar; reenvie com o mesmo id_evento.');
+        }
+      }
+    }
+
+    const aceitos = new Set(resultado.aceitos);
+    for (const evento of validos) {
+      if (aceitos.has(evento.id_evento)) this.difundirTelemetria(socket, evento);
+    }
+
+    const todosRecusados = [...recusados, ...resultado.recusados];
+    responder({ sucesso: todosRecusados.length === 0, aceitos: resultado.aceitos, recusados: todosRecusados });
   }
 
   /**

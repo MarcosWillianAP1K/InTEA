@@ -139,6 +139,7 @@ describe('Card 2.4 - Rate Limiting e Prevenção de Flood no WebSocket', () => {
 
     beforeEach(() => {
       vi.restoreAllMocks();
+      vi.spyOn(SessaoModel, 'validarDeviceToken').mockImplementation(async (_sessaoId: string, t: string) => t === 'device-token-teste');
       vi.spyOn(SessaoModel, 'buscarPorToken').mockImplementation(async (token: string) => {
         const clean = token.trim().toUpperCase();
         if (clean === '849-291' || clean === '849291') {
@@ -166,7 +167,7 @@ describe('Card 2.4 - Rate Limiting e Prevenção de Flood no WebSocket', () => {
         const socket = ioc(serverUrl, {
           transports: ['websocket'],
           forceNew: true,
-          ...(token ? { auth: { token } } : {}),
+          auth: token ? { token } : { device_token: 'device-token-teste' },
         });
         socket.on('connect', () => resolve(socket));
         socket.on('connect_error', (err) => reject(err));

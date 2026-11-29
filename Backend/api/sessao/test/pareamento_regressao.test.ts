@@ -99,6 +99,7 @@ describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(SessaoModel, 'validarDeviceToken').mockImplementation(async (_sessaoId: string, t: string) => t === 'device-token-teste');
     SessaoGateway.obterInstancia().resetarPresencas();
 
     vi.spyOn(supabase.auth, 'getUser').mockImplementation(async (jwt?: string) => {
@@ -136,7 +137,7 @@ describe('Card 2.4 - Testes E2E de Pareamento Remoto e Não-Regressão (CT-S01 a
       const socket = ioc(serverUrl, {
         transports: ['websocket'],
         forceNew: true,
-        ...(token ? { auth: { token } } : {}),
+        auth: token ? { token } : { device_token: 'device-token-teste' },
       });
       socket.on('connect', () => resolve(socket));
       socket.on('connect_error', (err) => reject(err));

@@ -184,7 +184,7 @@ export function ModalPreSessao() {
           gatilhosEvitar:
             sugerido.gatilhos_a_evitar && sugerido.gatilhos_a_evitar.length > 0
               ? sugerido.gatilhos_a_evitar
-              : config?.gatilhosEvitar || ["Som Alto", "Luz Intensa"],
+              : config?.gatilhosEvitar || ["som_alto", "luz_piscante"],
           nivelEstresseInicial:
             sugerido.estresse_inicial ?? config?.nivelEstresseInicial ?? 1,
           objetivoClinico:
@@ -203,7 +203,7 @@ export function ModalPreSessao() {
 
   const pinExibido = pareamento?.sessionToken || null;
   const nivelEstresse = config?.nivelEstresseInicial ?? 1;
-  const gatilhosAtivos = config?.gatilhosEvitar ?? ["Som Alto", "Luz Intensa"];
+  const gatilhosAtivos = config?.gatilhosEvitar ?? ["som_alto", "luz_piscante"];
 
   function handleToggleGatilho(gatilho: string) {
     const novos = gatilhosAtivos.includes(gatilho)

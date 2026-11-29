@@ -54,6 +54,14 @@ SessaoGateway.registrarCallbackTelemetria(async (sessionToken, evento) => {
   }
 });
 
+// Lote do jogo (Fase 2): o ack só sai depois desta gravação
+SessaoGateway.registrarCallbackTelemetriaLote((sessionToken, eventos) =>
+  TelemetriaService.persistirLoteIdempotente(
+    sessionToken,
+    eventos.map((e) => ({ id_evento: e.id_evento, tipo_evento: e.tipo_evento, dados: e.dados, data_hora: e.data_hora }))
+  )
+);
+
 // Swagger UI — documentação interativa em /api/docs
 const swaggerSpec = swaggerJsdoc({
   definition: {

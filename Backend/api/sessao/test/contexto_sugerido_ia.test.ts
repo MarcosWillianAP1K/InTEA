@@ -361,8 +361,8 @@ describe('SessaoContextoDdaService — Contexto DDA Sugerido por IA Pré-Sessão
       // Verificações da calibração sugerida pela IA
       expect(resultado.sugestao_ia.nivel_estresse_sugerido).toBe(3);
       expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Ambientes Agitados');
-      expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Sons Altos ou Repentinos');
-      expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Luzes Fortes ou Piscantes');
+      expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Som Alto');
+      expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Luz Intensa');
       expect(resultado.sugestao_ia.justificativa_baseada_ultima_sessao).toContain('4 intervenções');
       expect(resultado.sugestao_ia.justificativa_baseada_ultima_sessao).toContain('nível 3');
     });
@@ -447,7 +447,7 @@ describe('SessaoContextoDdaService — Contexto DDA Sugerido por IA Pré-Sessão
 
       const resultado = await SessaoContextoDdaService.obterContextoSugerido(PACIENTE_ID);
 
-      expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Pressão de Tempo / Contagem Regressiva');
+      expect(resultado.sugestao_ia.gatilhos_recomendados).toContain('Pressão de Tempo');
       expect(resultado.sugestao_ia.nivel_estresse_sugerido).toBe(3);
     });
 

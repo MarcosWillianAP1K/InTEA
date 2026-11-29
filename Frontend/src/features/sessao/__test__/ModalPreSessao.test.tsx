@@ -163,11 +163,11 @@ describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () =>
 
     const gatilhoPressao = screen.getByRole("button", { name: /Pressão de Tempo/i });
     fireEvent.click(gatilhoPressao);
-    expect(useSessionStore.getState().config?.gatilhosEvitar).toContain("Pressão de Tempo");
+    expect(useSessionStore.getState().config?.gatilhosEvitar).toContain("pressao_tempo");
 
     const gatilhoSom = screen.getByRole("button", { name: /Som Alto/i });
     fireEvent.click(gatilhoSom);
-    expect(useSessionStore.getState().config?.gatilhosEvitar).not.toContain("Som Alto");
+    expect(useSessionStore.getState().config?.gatilhosEvitar).not.toContain("som_alto");
   });
 
   it("deve permitir copiar o PIN de pareamento para o clipboard com feedback", async () => {
