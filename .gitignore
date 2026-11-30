@@ -51,6 +51,9 @@ BRAIN_PROJECT/
 AGENTS.md
 CLAUDE.md
 .agents/referencia/
+.claude
+.gemini
+.agents
 
 # MkDocs build output
 site/
