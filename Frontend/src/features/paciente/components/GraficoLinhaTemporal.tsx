@@ -2,7 +2,14 @@ import * as React from "react";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
 import { Activity } from "lucide-react";
+import type { AgregacaoMetrica } from "../../jogos/types/jogos.types";
 import type { SerieMetricaJogo, PontoSerieMetrica } from "../types/historico.types";
+
+const ROTULO_AGREGACAO: Partial<Record<AgregacaoMetrica, string>> = {
+  media: "média",
+  soma: "total na sessão",
+  ultimo: "último valor",
+};
 
 export interface GraficoLinhaTemporalProps {
   serie: SerieMetricaJogo;
@@ -125,14 +132,26 @@ export function GraficoLinhaTemporal({
   const chartWidth = svgWidth - padLeft - padRight;
   const chartHeight = svgHeight - padTop - padBottom;
 
+  const valorAlvo = serie.valor_alvo?.trim();
+  const isContagemComAlvo =
+    serie.agregacao === "contagem_por_valor" && Boolean(valorAlvo);
+
   const valores = pontosValidos.map((p) => Number(p.valor));
   const rawMin = Math.min(...valores);
   const rawMax = Math.max(...valores);
 
-  // Margem no eixo Y para curvas não colarem nas bordas
+  // Margem no eixo Y para curvas não colarem nas bordas (ou escala fixa 0-100 para % de alvo)
   const delta = rawMax - rawMin;
-  const minValor = delta === 0 ? Math.max(0, rawMin - 10) : Math.max(0, rawMin - delta * 0.15);
-  const maxValor = delta === 0 ? rawMax + 10 : rawMax + delta * 0.15;
+  const minValor = isContagemComAlvo
+    ? 0
+    : delta === 0
+      ? Math.max(0, rawMin - 10)
+      : Math.max(0, rawMin - delta * 0.15);
+  const maxValor = isContagemComAlvo
+    ? 100
+    : delta === 0
+      ? rawMax + 10
+      : rawMax + delta * 0.15;
   const rangeY = maxValor - minValor || 1;
 
   const stepX =
@@ -145,7 +164,8 @@ export function GraficoLinhaTemporal({
       pontosValidos.length === 1
         ? padLeft + chartWidth / 2
         : padLeft + idx * stepX;
-    const y = padTop + chartHeight - ((val - minValor) / rangeY) * chartHeight;
+    const valPlot = isContagemComAlvo ? Math.min(100, Math.max(0, val)) : val;
+    const y = padTop + chartHeight - ((valPlot - minValor) / rangeY) * chartHeight;
     return { x, y };
   };
 
@@ -163,8 +183,9 @@ export function GraficoLinhaTemporal({
       ? `${pathLine} L ${coords[coords.length - 1].x.toFixed(1)} ${padTop + chartHeight} L ${coords[0].x.toFixed(1)} ${padTop + chartHeight} Z`
       : "";
 
-  // Linhas de Grade no Eixo Y (4 linhas)
-  const ticksY = [0, 0.33, 0.66, 1].map((pct) => {
+  // Linhas de Grade no Eixo Y
+  const fracoesTicks = isContagemComAlvo ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.33, 0.66, 1];
+  const ticksY = fracoesTicks.map((pct) => {
     const val = minValor + pct * (maxValor - minValor);
     const y = padTop + chartHeight - pct * chartHeight;
     return { val, y };
@@ -172,9 +193,24 @@ export function GraficoLinhaTemporal({
 
   // Média da série
   const mediaVal = valores.reduce((acc, v) => acc + v, 0) / valores.length;
-  const yMedia = padTop + chartHeight - ((mediaVal - minValor) / rangeY) * chartHeight;
+  const mediaPlot = isContagemComAlvo ? Math.min(100, Math.max(0, mediaVal)) : mediaVal;
+  const yMedia = padTop + chartHeight - ((mediaPlot - minValor) / rangeY) * chartHeight;
 
-  const unidade = serie.unidade ? ` ${serie.unidade}` : "";
+  const unidadeEfetiva = isContagemComAlvo ? "%" : serie.unidade?.trim();
+  const unidade = unidadeEfetiva
+    ? unidadeEfetiva === "%"
+      ? "%"
+      : ` ${unidadeEfetiva}`
+    : "";
+
+  const rotuloAgregacao = serie.agregacao ? ROTULO_AGREGACAO[serie.agregacao] : undefined;
+  const rotuloBadge = isContagemComAlvo
+    ? `% de "${valorAlvo}"`
+    : rotuloAgregacao
+      ? unidadeEfetiva
+        ? `${rotuloAgregacao} · ${unidadeEfetiva}`
+        : rotuloAgregacao
+      : "Numérica";
 
   return (
     <div
@@ -187,7 +223,7 @@ export function GraficoLinhaTemporal({
           <div className="flex items-center gap-2">
             <h4 className="text-sm font-bold text-foreground">{nomeExibicao}</h4>
             <Badge variant="outline" className="text-2xs font-medium text-muted-foreground">
-              Numérica
+              {rotuloBadge}
             </Badge>
           </div>
           {serie.descricao && (
@@ -248,7 +284,7 @@ export function GraficoLinhaTemporal({
                 textAnchor="end"
                 className="fill-muted-foreground text-2xs font-mono select-none"
               >
-                {tick.val.toFixed(0)}
+                {tick.val.toFixed(0)}{isContagemComAlvo ? "%" : ""}
               </text>
             </g>
           ))}

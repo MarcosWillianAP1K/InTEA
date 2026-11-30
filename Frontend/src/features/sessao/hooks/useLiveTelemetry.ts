@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { SessionSocketManager, type EventoTelemetriaPayload } from "@/core/web.socket";
+import type { MetricaManifesto } from "@/features/jogos/types/jogos.types";
 import type { MetricasTelemetria, PontoHistoricoTelemetria } from "../types";
 
 export interface UseLiveTelemetryOptions {
@@ -7,6 +8,78 @@ export interface UseLiveTelemetryOptions {
   maxPontosHistorico?: number;
   initialMetricas?: Partial<MetricasTelemetria>;
   inicioSessaoIso?: string | null;
+  metricasManifesto?: MetricaManifesto[];
+}
+
+interface ClassificacaoManifesto {
+  usarManifesto: boolean;
+  metricaAcerto: {
+    idMetrica: string;
+    valorAlvo: string;
+    valores: string[];
+  } | null;
+  metricaTempo: {
+    idMetrica: string;
+    unidade: "segundos" | "ms";
+  } | null;
+}
+
+function resolverClassificacaoManifesto(
+  metricasManifesto?: MetricaManifesto[]
+): ClassificacaoManifesto {
+  if (!metricasManifesto || metricasManifesto.length === 0) {
+    return {
+      usarManifesto: false,
+      metricaAcerto: null,
+      metricaTempo: null,
+    };
+  }
+
+  let metricaAcerto: ClassificacaoManifesto["metricaAcerto"] = null;
+  let metricaTempo: ClassificacaoManifesto["metricaTempo"] = null;
+
+  for (const metrica of metricasManifesto) {
+    const idNormalizado = metrica.id_metrica?.trim().toLowerCase();
+    const tipoNormalizado = metrica.tipo_metrica?.trim().toLowerCase();
+    if (!idNormalizado || !tipoNormalizado) continue;
+
+    if (
+      !metricaAcerto &&
+      tipoNormalizado === "categorica" &&
+      metrica.agregacao === "contagem_por_valor" &&
+      typeof metrica.valor_alvo === "string" &&
+      metrica.valor_alvo.length > 0
+    ) {
+      metricaAcerto = {
+        idMetrica: idNormalizado,
+        valorAlvo: metrica.valor_alvo,
+        valores: Array.isArray(metrica.valores) ? metrica.valores : [],
+      };
+    }
+
+    const unidadeNormalizada = metrica.unidade?.trim().toLowerCase();
+    if (
+      !metricaTempo &&
+      tipoNormalizado === "numerica" &&
+      metrica.agregacao === "media" &&
+      (unidadeNormalizada === "segundos" || unidadeNormalizada === "ms")
+    ) {
+      metricaTempo = {
+        idMetrica: idNormalizado,
+        unidade: unidadeNormalizada,
+      };
+    }
+
+    if (metricaAcerto && metricaTempo) {
+      break;
+    }
+  }
+
+  return {
+    usarManifesto: true,
+    metricaAcerto,
+    metricaTempo,
+  };
 }
 
 interface EstadoInternoTelemetria {
@@ -59,7 +132,13 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
     maxPontosHistorico = 20,
     initialMetricas,
     inicioSessaoIso,
+    metricasManifesto,
   } = options;
+
+  const classificacaoManifesto = useMemo(
+    () => resolverClassificacaoManifesto(metricasManifesto),
+    [metricasManifesto]
+  );
 
   const [estado, setEstado] = useState<EstadoInternoTelemetria>(() =>
     criarEstadoInicial(initialMetricas)
@@ -108,33 +187,62 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
       );
       const tempoFormatado = formatarMinSeg(segundoAtual);
 
-      const isAcerto =
-        (idMetrica === "acerto" &&
-          (valor === true || valor === 1 || valor === "true" || valor === "sim")) ||
-        (idMetrica === "acertos" && typeof valor === "number" && valor > 0);
-
-      // "sim"/"nao": acerto declarado como categórica no manifesto (ex.: Toque no Alvo).
-      const isErro =
-        (idMetrica === "acerto" &&
-          (valor === false || valor === 0 || valor === "false" || valor === "nao")) ||
-        (idMetrica === "erro" &&
-          (valor === true || valor === 1 || valor === "true")) ||
-        (idMetrica === "erros" && typeof valor === "number" && valor > 0);
-
+      let isAcerto = false;
+      let isErro = false;
       let tempoRespostaMs: number | undefined;
-      if (
-        (idMetrica === "tempo_resposta" ||
-          idMetrica === "tempo_resposta_ms" ||
-          idMetrica === "tempo_reacao" ||
-          idMetrica === "tempo_reacao_ms") &&
-        typeof valor === "number" &&
-        Number.isFinite(valor) &&
-        valor > 0
-      ) {
-        if (idMetrica.endsWith("_ms")) {
-          tempoRespostaMs = valor;
-        } else {
-          tempoRespostaMs = valor > 100 ? valor : valor * 1000;
+
+      if (classificacaoManifesto.usarManifesto) {
+        const { metricaAcerto, metricaTempo } = classificacaoManifesto;
+
+        if (metricaAcerto && idMetrica === metricaAcerto.idMetrica) {
+          if (valor === metricaAcerto.valorAlvo) {
+            isAcerto = true;
+          } else if (
+            typeof valor === "string" &&
+            metricaAcerto.valores.includes(valor)
+          ) {
+            isErro = true;
+          }
+        }
+
+        if (
+          metricaTempo &&
+          idMetrica === metricaTempo.idMetrica &&
+          typeof valor === "number" &&
+          Number.isFinite(valor) &&
+          valor > 0
+        ) {
+          tempoRespostaMs =
+            metricaTempo.unidade === "segundos" ? valor * 1000 : valor;
+        }
+      } else {
+        isAcerto =
+          (idMetrica === "acerto" &&
+            (valor === true || valor === 1 || valor === "true" || valor === "sim")) ||
+          (idMetrica === "acertos" && typeof valor === "number" && valor > 0);
+
+        // "sim"/"nao": acerto declarado como categórica no manifesto (ex.: Toque no Alvo).
+        isErro =
+          (idMetrica === "acerto" &&
+            (valor === false || valor === 0 || valor === "false" || valor === "nao")) ||
+          (idMetrica === "erro" &&
+            (valor === true || valor === 1 || valor === "true")) ||
+          (idMetrica === "erros" && typeof valor === "number" && valor > 0);
+
+        if (
+          (idMetrica === "tempo_resposta" ||
+            idMetrica === "tempo_resposta_ms" ||
+            idMetrica === "tempo_reacao" ||
+            idMetrica === "tempo_reacao_ms") &&
+          typeof valor === "number" &&
+          Number.isFinite(valor) &&
+          valor > 0
+        ) {
+          if (idMetrica.endsWith("_ms")) {
+            tempoRespostaMs = valor;
+          } else {
+            tempoRespostaMs = valor > 100 ? valor : valor * 1000;
+          }
         }
       }
 
@@ -161,10 +269,20 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
 
       setEstado((prev) => {
         const novosAcertos = isAcerto
-          ? prev.metricas.acertos + (idMetrica === "acertos" && typeof valor === "number" ? valor : 1)
+          ? prev.metricas.acertos +
+            (!classificacaoManifesto.usarManifesto &&
+            idMetrica === "acertos" &&
+            typeof valor === "number"
+              ? valor
+              : 1)
           : prev.metricas.acertos;
         const novosErros = isErro
-          ? prev.metricas.erros + (idMetrica === "erros" && typeof valor === "number" ? valor : 1)
+          ? prev.metricas.erros +
+            (!classificacaoManifesto.usarManifesto &&
+            idMetrica === "erros" &&
+            typeof valor === "number"
+              ? valor
+              : 1)
           : prev.metricas.erros;
 
         const novaSomaTempos =
@@ -220,7 +338,7 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
         return novoHistorico;
       });
     },
-    [maxPontosHistorico]
+    [classificacaoManifesto, maxPontosHistorico]
   );
 
   useEffect(() => {

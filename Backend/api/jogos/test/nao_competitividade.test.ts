@@ -18,12 +18,12 @@ describe('Diretriz Clínica de Não-Competitividade (Validação no Manifesto e 
     metricas_suportadas: [
       {
         id_metrica: 'tempo_foco',
-        tipo_metrica: 'numerica',
+        tipo_metrica: 'numerica', agregacao: 'media' as const,
         unidade: 'segundos'
       },
       {
         id_metrica: 'estabilidade_emocional',
-        tipo_metrica: 'categorica',
+        tipo_metrica: 'categorica', agregacao: 'contagem_por_valor' as const,
         valores: ['calmo', 'em_regulacao', 'agitado']
       }
     ]
@@ -123,7 +123,7 @@ describe('Diretriz Clínica de Não-Competitividade (Validação no Manifesto e 
           ...manifestoBaseValido.metricas_suportadas,
           {
             id_metrica: 'posicao_ranking_geral',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media' as const,
             unidade: 'posicao'
           }
         ]
@@ -284,7 +284,7 @@ describe('Diretriz Clínica de Não-Competitividade (Validação no Manifesto e 
           metricas_suportadas: [
             {
               id_metrica: 'engajamento_positivo',
-              tipo_metrica: 'numerica',
+              tipo_metrica: 'numerica', agregacao: 'media' as const,
               unidade: 'pontos'
             }
           ]

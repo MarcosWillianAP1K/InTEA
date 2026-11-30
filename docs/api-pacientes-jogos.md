@@ -895,18 +895,21 @@ Todas as respostas seguem formatos previsíveis:
             {
               "nome": "tempo_reacao_ms",
               "tipo_metrica": "numerica",
+              "agregacao": "media",
               "unidade": "ms",
               "rotulo": "Tempo Médio de Reação"
             },
             {
               "nome": "nivel_frustracao",
               "tipo_metrica": "ordinal",
+              "agregacao": "ultimo",
               "unidade": "escala_1_5",
               "rotulo": "Índice de Frustração Estimado"
             },
             {
               "nome": "concluiu_meta_diaria",
               "tipo_metrica": "booleana",
+              "agregacao": "ultimo",
               "rotulo": "Meta Terapêutica Cumprida"
             }
           ],
@@ -942,6 +945,8 @@ Todas as respostas seguem formatos previsíveis:
       }
     }
     ```
+
+  - **Nota sobre séries de `GET /api/paciente/:id/historico/jogo/:jogoId`:** cada item de `series_temporais` inclui `agregacao` (`media` | `soma` | `ultimo` | `contagem_por_valor`) e, quando declarado no manifesto, `valor_alvo`. Em `contagem_por_valor` com `valor_alvo`, cada ponto da série representa o percentual (`%`) do valor alvo na sessão.
 
   - **Status `400 Bad Request` (Parâmetros inválidos ou datas invertidas):**
 
@@ -1043,11 +1048,13 @@ Todas as respostas seguem formatos previsíveis:
             {
               "id_metrica": "tempo_resposta",
               "tipo_metrica": "numerica",
+              "agregacao": "media",
               "unidade": "segundos"
             },
             {
               "id_metrica": "nivel_frustracao",
               "tipo_metrica": "categorica",
+              "agregacao": "contagem_por_valor",
               "valores": ["baixo", "medio", "alto"]
             }
           ]
@@ -1079,7 +1086,7 @@ Todas as respostas seguem formatos previsíveis:
   - Cria um novo jogo no catálogo clínico.
   - O identificador técnico (`id_jogo`) é gerado automaticamente a partir do `nome` (em minúsculas, substituindo espaços e pontuações por hífens).
   - O campo `status` operacional pode ser informado (`ativo`, `desativado`, `manutencao`, `em_breve`), tendo como padrão `'ativo'`.
-  - As métricas passam por validação formal de integridade contra o Contrato 1 (**RN02** e **RNF02**).
+  - As métricas passam por validação formal de integridade contra o Contrato 1 (**RN02** e **RNF02**), exigindo `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` (`numerica`: `media | soma | ultimo`; `categorica`: `contagem_por_valor | ultimo`). O campo opcional `valor_alvo` (string) é aceito apenas com `contagem_por_valor` e deve constar em `valores`.
 
 - **Exemplo de Request Body:**
 
@@ -1094,11 +1101,13 @@ Todas as respostas seguem formatos previsíveis:
       {
         "id_metrica": "tempo_decisao",
         "tipo_metrica": "numerica",
+        "agregacao": "media",
         "unidade": "segundos"
       },
       {
         "id_metrica": "expressao_identificada",
         "tipo_metrica": "categorica",
+        "agregacao": "contagem_por_valor",
         "valores": ["alegria", "tristeza", "raiva", "neutro"]
       }
     ]
@@ -1122,11 +1131,13 @@ Todas as respostas seguem formatos previsíveis:
           {
             "id_metrica": "tempo_decisao",
             "tipo_metrica": "numerica",
+            "agregacao": "media",
             "unidade": "segundos"
           },
           {
             "id_metrica": "expressao_identificada",
             "tipo_metrica": "categorica",
+            "agregacao": "contagem_por_valor",
             "valores": ["alegria", "tristeza", "raiva", "neutro"]
           }
         ]
@@ -1135,7 +1146,8 @@ Todas as respostas seguem formatos previsíveis:
     }
     ```
 
-  - **Status `400 Bad Request`:**
+  - **Status `400 Bad Request` / `422 Unprocessable Entity`:**
+    Retornado quando há campos ausentes ou erro de validação do `ManifestoValidator` (ex.: `agregacao` ausente/incompatível com `tipo_metrica`, ou `valor_alvo` usado fora de `contagem_por_valor` ou ausente em `valores`).
 
     ```json
     {
@@ -1178,11 +1190,13 @@ Todas as respostas seguem formatos previsíveis:
           {
             "id_metrica": "tempo_resposta",
             "tipo_metrica": "numerica",
+            "agregacao": "media",
             "unidade": "segundos"
           },
           {
             "id_metrica": "nivel_frustracao",
             "tipo_metrica": "categorica",
+            "agregacao": "contagem_por_valor",
             "valores": ["baixo", "medio", "alto"]
           }
         ]
@@ -1325,7 +1339,7 @@ Todas as respostas seguem formatos previsíveis:
 - **Headers Requeridos:** `Content-Type: application/json`
 - **Descrição Técnica:**
   - Submete um arquivo ou payload de manifesto para validação formal prévia à homologação no catálogo.
-  - Valida presença de `id_jogo`, `nome`, `versao`, `metricas_suportadas` e tipagem estrita de cada métrica (`numerica` ou `categorica`).
+  - Valida presença de `id_jogo`, `nome`, `versao`, `metricas_suportadas`, tipagem estrita de cada métrica (`numerica` ou `categorica`), `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` e `valor_alvo` opcional (somente com `contagem_por_valor`, devendo existir em `valores`).
 - **Exemplo de Request Body Válido:**
 
   ```json
@@ -1338,12 +1352,15 @@ Todas as respostas seguem formatos previsíveis:
       {
         "id_metrica": "acertos_consecutivos",
         "tipo_metrica": "numerica",
+        "agregacao": "media",
         "unidade": "pontos"
       },
       {
         "id_metrica": "resposta_vocal",
         "tipo_metrica": "categorica",
-        "valores": ["imitou", "apontou", "nao_respondeu"]
+        "agregacao": "contagem_por_valor",
+        "valores": ["imitou", "apontou", "nao_respondeu"],
+        "valor_alvo": "imitou"
       }
     ]
   }
@@ -1363,19 +1380,22 @@ Todas as respostas seguem formatos previsíveis:
           {
             "id_metrica": "acertos_consecutivos",
             "tipo_metrica": "numerica",
+            "agregacao": "media",
             "unidade": "pontos"
           },
           {
             "id_metrica": "resposta_vocal",
             "tipo_metrica": "categorica",
-            "valores": ["imitou", "apontou", "nao_respondeu"]
+            "agregacao": "contagem_por_valor",
+            "valores": ["imitou", "apontou", "nao_respondeu"],
+            "valor_alvo": "imitou"
           }
         ]
       }
     }
     ```
 
-  - **Status `400 Bad Request` (Manifesto Inválido / Métricas Sem Tipo):**
+  - **Status `400 Bad Request` / `422 Unprocessable Entity` (Manifesto Inválido / Métricas Sem Tipo ou Agregação Inválida):**
 
     ```json
     {

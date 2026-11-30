@@ -32,7 +32,7 @@ flowchart LR
 * **Finalidade:** Metadados do jogo, objetivos clínicos e declaração formal dos tipos de métricas geradas.
 * **Emissor:** Desenvolvedor do Jogo / Jogo Externo $\rightarrow$ **Receptor:** InTEA Backend.
 * **Canal:** Arquivo estático persistido no banco de dados (`jogo.manifesto_json`) e consumido em `GET /api/jogos/:id`.
-* **Regra de Negócio Crítica (**RN02**):** É **estritamente obrigatório** declarar o `tipo_metrica` para cada item em `metricas_suportadas`. Manifestos sem essa informação são rejeitados com `422 Unprocessable Entity`.
+* **Regra de Negócio Crítica (**RN02**):** É **estritamente obrigatório** declarar `tipo_metrica` e `agregacao` (`media` | `soma` | `ultimo` | `contagem_por_valor`) para cada item em `metricas_suportadas`, respeitando a compatibilidade (`numerica`: `media | soma | ultimo`; `categorica`: `contagem_por_valor | ultimo`). Manifestos sem essas informações ou incompatíveis são rejeitados (`400 Bad Request` / `422 Unprocessable Entity`).
 
 ### Esquema do JSON do Manifesto:
 ```json
@@ -44,11 +44,13 @@ flowchart LR
     {
       "id_metrica": "tempo_resposta",
       "tipo_metrica": "numerica",
+      "agregacao": "media",
       "unidade": "segundos"
     },
     {
       "id_metrica": "nivel_frustracao",
       "tipo_metrica": "categorica",
+      "agregacao": "contagem_por_valor",
       "valores": ["baixo", "medio", "alto"]
     }
   ]
@@ -64,10 +66,12 @@ flowchart LR
 | `metricas_suportadas` | `array` | Sim | Lista de métricas geradas durante a intervenção. |
 | `id_metrica` | `string` | Sim | Chave interna da métrica (ex.: `tempo_resposta`). |
 | `tipo_metrica` | `string` | Sim | Domínio obrigatório: `numerica`, `categorica`, `ordinal` ou `booleana`. |
+| `agregacao` | `string` | Sim | Regra de consolidação da sessão: `media`, `soma`, `ultimo` ou `contagem_por_valor` (`numerica` aceita `media \| soma \| ultimo`; `categorica` aceita `contagem_por_valor \| ultimo`). |
 | `unidade` | `string` | Não | Unidade física de medida (segundos, ms, pontos). |
 | `valores` | `array` | Condicional | Lista finita de rótulos permitidos quando `tipo_metrica == "categorica"`. |
+| `valor_alvo` | `string` | Não | Opcional; aceito apenas com `contagem_por_valor` e deve existir em `valores`. Indica o valor cuja proporção é o indicador da sessão (ex.: `"sim"` em `acerto`). |
 
-> **Exemplo Real no Seed (`Toque no Alvo`):** O jogo de teste cadastrado em `Database/seeds/01_seed_jogos.sql` (UUID fixo `66666666-6666-4666-8666-666666666666`, espelhado em `Backend/scripts/seed-jogos.ts`) declara `id_jogo: "toque-alvo-01"` com as métricas `tempo_resposta` (`numerica`, `segundos`), `acerto` (`categorica`, `["sim", "nao"]`), `toques_fora_alvo` (`numerica`) e `tempo_ocioso` (`numerica`, `segundos`).
+> **Exemplo Real no Seed (`Toque no Alvo`):** O jogo de teste cadastrado em `Database/seeds/01_seed_jogos.sql` (UUID fixo `66666666-6666-4666-8666-666666666666`, espelhado em `Backend/scripts/seed-jogos.ts`) declara `id_jogo: "toque-alvo-01"` com as métricas `tempo_resposta` (`numerica`, `agregacao: "media"`, `segundos`), `acerto` (`categorica`, `agregacao: "contagem_por_valor"`, `["sim", "nao"]`, `valor_alvo: "sim"`), `toques_fora_alvo` (`numerica`, `agregacao: "soma"`) e `tempo_ocioso` (`numerica`, `agregacao: "soma"`, `segundos`).
 
 ---
 
@@ -232,7 +236,7 @@ flowchart TD
 | `resumo.taxa_conclusao` | `number` | Sim | Indicador percentual consolidado a partir da telemetria real da sessão. |
 | `resumo.intervencoes_dda` | `number` | Sim | Maior valor entre os ajustes `intervencao_dda` gravados em `auditoria_sessao` e eventos DDA da telemetria. |
 | `analises_ia` | `array[string]` | Sim | Lista de fatos medidos na sessão (síntese provisória até a integração com `Agente-InTEA` na Fase 5). |
-| `metricas_agregadas` | `array[object]`| Sim | Resumo consolidado de cada métrica coletada na sessão. |
+| `metricas_agregadas` | `array[object]`| Sim | Resumo consolidado de cada métrica coletada na sessão. Cada item traz `agregacao` e `valor_principal` (carregado em `valor_dominante` no Contrato 4 da IA), além de `soma` e `ultimo_valor` (numéricas) ou `percentual_por_valor`, `ultimo_valor`, `valor_alvo?` e `percentual_alvo?` (categóricas). |
 
 ---
 

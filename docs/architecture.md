@@ -74,7 +74,7 @@ Dois serviços auxiliares vivem em repositórios separados (ainda sem Git remoto
 - **Segredos protegidos:** chaves privadas e credenciais jamais devem ser commitadas. Utilize sempre `.env` e `.env.example`.
 - **Invariantes Clínicos Invioláveis (RN01 a RN05):**
   - **RN01 (Modo Livre sem Persistência):** partidas em modo livre possuem `paciente_id = NULL`, não gravam telemetria em prontuário e não geram relatório clínico.
-  - **RN02 (Tipagem Estrita de Métricas):** toda métrica deve ter `tipo_metrica` explícito no manifesto; métricas sem tipo ou incompatíveis são rejeitadas com `422 Unprocessable Entity`.
+  - **RN02 (Tipagem Estrita de Métricas):** toda métrica deve ter `tipo_metrica` e `agregacao` explícitos no manifesto (`media | soma | ultimo | contagem_por_valor`, compatíveis com o tipo); métricas sem tipo, sem agregação ou incompatíveis são rejeitadas (`400`/`422`).
   - **RN03 (Contexto DDA Pré-Sessão):** o contexto de estresse inicial e gatilhos a evitar é injetado antes do primeiro evento de telemetria.
   - **RN04 (Visibilidade por Vínculo Institucional):** acesso a prontuários exige vínculo ativo em `terapeuta_paciente` e mesma clínica (`clinica_id`), retornando `403 Forbidden` em acessos indevidos.
   - **RN05 (Inalterabilidade do Histórico Clínico e Retenção Legal):** proibido `hard delete` em registros clínicos (`paciente`, `anotacao_clinica`, `sessao`, `relatorio_sessao`). A exclusão física é bloqueada no banco de dados por triggers `BEFORE DELETE` (`impedir_delete_fisico_prontuario` e `impedir_modificacao_relatorio_sessao` — Migration 022), assegurando a política de retenção mínima de 20 anos (Lei 13.787/2018 Art. 6º). Permitido exclusivamente `soft delete` (`status_ativo = false` ou `soft_delete = true`).
@@ -548,7 +548,7 @@ flowchart TD
         Level1["CardsEngajamentoGeral.tsx\n(Taxa de Conclusão %, Horas Jogadas, Interrupções)"]
         Selector["SeletorJogoHistorico.tsx\n(Isolamento por Jogo)"]
         Level2["GraficoEvolucaoJogo.tsx\n(Séries do Jogo Selecionado)"]
-        Polymorphic["GraficoPolimorficoMetrica.tsx\n(Dispatch por tipo_metrica)"]
+        Polymorphic["GraficoPolimorficoMetrica.tsx\n(Dispatch por tipo_metrica e agregacao)"]
         Line["GraficoLinhaTemporal (numerica)"]
         Bar["GraficoBarrasCategorico (categorica/ordinal)"]
         Bool["IndicadorBooleanoMetrica (booleana)"]
@@ -592,7 +592,7 @@ flowchart TD
 
 2. **Nível 2 — Séries Temporais Especializadas por Jogo:**
    - Métricas clínicas finas (ex: tempo de reação em ms, acurácia, tônus, frustração) consultadas exclusivamente mediante seleção de um `jogo_id`.
-   - O backend cruza os relatórios anteriores com o `manifesto_json` do jogo correspondente. Caso alguma métrica não possua `tipo_metrica` válido, a requisição é rejeitada com código **`422 Unprocessable Entity`** (**RN02**).
+   - O backend cruza os relatórios anteriores com o `manifesto_json` do jogo correspondente, aplicando a `agregacao` (e eventual `valor_alvo`) declarada para cada métrica. Caso alguma métrica não possua `tipo_metrica` válido, a requisição é rejeitada com código **`422 Unprocessable Entity`** (**RN02**).
    - O frontend renderiza visualizações puras em SVG escalável através de `GraficoPolimorficoMetrica`, sem dependência de bibliotecas pesadas de terceiros (zero Chart.js / zero Recharts), garantindo alvos de toque de 44x44px (**RNF07**) e aderência a temas claro e escuro via Tailwind CSS.
 
 ---

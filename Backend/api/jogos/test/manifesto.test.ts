@@ -11,12 +11,12 @@ describe('Leitura e Validação do Manifesto de Jogos (RNF02)', () => {
     metricas_suportadas: [
       {
         id_metrica: 'tempo_resposta',
-        tipo_metrica: 'numerica',
+        tipo_metrica: 'numerica', agregacao: 'media',
         unidade: 'segundos'
       },
       {
         id_metrica: 'nivel_frustracao',
-        tipo_metrica: 'categorica',
+        tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
         valores: ['baixo', 'medio', 'alto']
       }
     ]
@@ -68,7 +68,7 @@ describe('Leitura e Validação do Manifesto de Jogos (RNF02)', () => {
     it('deve validar detalhadamente cada item do array de métricas', () => {
       const metricaSemId = {
         ...manifestoValido,
-        metricas_suportadas: [{ tipo_metrica: 'numerica', unidade: 'segundos' }]
+        metricas_suportadas: [{ tipo_metrica: 'numerica', agregacao: 'media', unidade: 'segundos' }]
       };
       const resSemId = ManifestoValidator.validar(metricaSemId);
       expect(resSemId.valido).toBe(false);
@@ -84,7 +84,7 @@ describe('Leitura e Validação do Manifesto de Jogos (RNF02)', () => {
 
       const categoricaSemValores = {
         ...manifestoValido,
-        metricas_suportadas: [{ id_metrica: 'cat1', tipo_metrica: 'categorica' }]
+        metricas_suportadas: [{ id_metrica: 'cat1', tipo_metrica: 'categorica', agregacao: 'contagem_por_valor' }]
       };
       const resCatSemValores = ManifestoValidator.validar(categoricaSemValores);
       expect(resCatSemValores.valido).toBe(false);

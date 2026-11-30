@@ -115,6 +115,7 @@ jogosRoutes.get('/', JogoController.listar);
  *                   required:
  *                     - id_metrica
  *                     - tipo_metrica
+ *                     - agregacao
  *                   properties:
  *                     id_metrica:
  *                       type: string
@@ -123,9 +124,16 @@ jogosRoutes.get('/', JogoController.listar);
  *                       type: string
  *                       enum: [numerica, categorica]
  *                       example: "numerica"
+ *                     agregacao:
+ *                       type: string
+ *                       enum: [media, soma, ultimo, contagem_por_valor]
+ *                       example: "media"
  *                     unidade:
  *                       type: string
  *                       example: "segundos"
+ *                     valor_alvo:
+ *                       type: string
+ *                       example: "sim"
  *     responses:
  *       201:
  *         description: Jogo cadastrado com sucesso
@@ -148,6 +156,7 @@ jogosRoutes.get('/', JogoController.listar);
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_memorizacao"
  *                       tipo_metrica: "numerica"
+ *                       agregacao: "media"
  *                       unidade: "segundos"
  *                   validacao:
  *                     valido: true
@@ -208,6 +217,7 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                   required:
  *                     - id_metrica
  *                     - tipo_metrica
+ *                     - agregacao
  *                   properties:
  *                     id_metrica:
  *                       type: string
@@ -216,6 +226,10 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                       type: string
  *                       enum: [numerica, categorica]
  *                       example: "numerica"
+ *                     agregacao:
+ *                       type: string
+ *                       enum: [media, soma, ultimo, contagem_por_valor]
+ *                       example: "media"
  *                     unidade:
  *                       type: string
  *                       example: "segundos"
@@ -224,6 +238,9 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                       items:
  *                         type: string
  *                       example: ["baixo", "medio", "alto"]
+ *                     valor_alvo:
+ *                       type: string
+ *                       example: "sim"
  *     responses:
  *       200:
  *         description: Manifesto válido e em conformidade
@@ -239,6 +256,7 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_resposta"
  *                       tipo_metrica: "numerica"
+ *                       agregacao: "media"
  *                       unidade: "segundos"
  *                 validacao:
  *                   valido: true
@@ -304,9 +322,11 @@ jogosRoutes.post('/validar-manifesto', authMiddleware, JogoController.validarMan
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_resposta"
  *                       tipo_metrica: "numerica"
+ *                       agregacao: "media"
  *                       unidade: "segundos"
  *                     - id_metrica: "nivel_frustracao"
  *                       tipo_metrica: "categorica"
+ *                       agregacao: "contagem_por_valor"
  *                       valores: ["baixo", "medio", "alto"]
  *                   validacao:
  *                     valido: true

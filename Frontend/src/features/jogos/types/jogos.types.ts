@@ -25,11 +25,17 @@ export interface MetricaSuportada {
   valores?: string[];
 }
 
+/** Como os eventos de uma métrica viram o valor da sessão (igual ao backend). */
+export type AgregacaoMetrica = "media" | "soma" | "ultimo" | "contagem_por_valor";
+
 export interface MetricaManifesto {
   id_metrica: string;
   tipo_metrica: "numerica" | "categorica" | string;
   unidade?: string;
   valores?: string[];
+  agregacao?: AgregacaoMetrica;
+  /** Só em contagem_por_valor: valor cuja proporção é o indicador da sessão (ex.: "sim"). */
+  valor_alvo?: string;
   nome?: string;
   tipo?: TipoMetrica;
   descricao?: string;

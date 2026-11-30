@@ -72,7 +72,7 @@ describe('JogoService — Camada de Domínio, Manifesto e Regras Clínicas', () 
           nome: 'Labirinto Sensorial',
           versao: '1.0.0',
           metricas_suportadas: [
-            { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'ms' },
+            { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', agregacao: 'media', unidade: 'ms' },
           ],
         },
       });
@@ -83,7 +83,7 @@ describe('JogoService — Camada de Domínio, Manifesto e Regras Clínicas', () 
         versao: '1.0.0',
         status_jogo: 'ativo',
         metricas_suportadas: [
-          { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'ms' },
+          { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', agregacao: 'media', unidade: 'ms' },
         ],
       });
 
@@ -104,7 +104,7 @@ describe('JogoService — Camada de Domínio, Manifesto e Regras Clínicas', () 
           nome: 'Jogo RN02',
           versao: '1.0.0',
           metricas_suportadas: [
-            { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'ms' },
+            { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', agregacao: 'media', unidade: 'ms' },
           ],
         },
       });

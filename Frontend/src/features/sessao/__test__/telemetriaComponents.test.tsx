@@ -4,6 +4,7 @@ import { TelemetriaCards } from "../components/telemetria/TelemetriaCards";
 import { TelemetriaChart } from "../components/telemetria/TelemetriaChart";
 import { TabletDiagnosticCard } from "../components/telemetria/TabletDiagnosticCard";
 import { useLiveTelemetry } from "../hooks/useLiveTelemetry";
+import type { MetricaManifesto } from "@/features/jogos/types/jogos.types";
 import type { MetricasTelemetria, PontoHistoricoTelemetria } from "../types";
 
 describe("Testes de Componentes e Hook de Telemetria", () => {
@@ -245,6 +246,125 @@ describe("Testes de Componentes e Hook de Telemetria", () => {
         "01:20",
       ]);
       expect(result.current.historico.map((p) => p.segundo)).toEqual([10, 65, 80]);
+    });
+
+    it("deve classificar acertos, erros e tempo em segundos pelo manifesto sem depender de heurística", () => {
+      const metricasManifesto: MetricaManifesto[] = [
+        {
+          id_metrica: "tempo_resposta",
+          tipo_metrica: "numerica",
+          unidade: "segundos",
+          agregacao: "media",
+        },
+        {
+          id_metrica: "acerto",
+          tipo_metrica: "categorica",
+          valores: ["sim", "nao"],
+          agregacao: "contagem_por_valor",
+          valor_alvo: "sim",
+        },
+      ];
+
+      const { result } = renderHook(() =>
+        useLiveTelemetry({
+          habilitado: false,
+          inicioSessaoIso: "2026-11-28T19:00:00.000Z",
+          metricasManifesto,
+        })
+      );
+
+      act(() => {
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:05.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "acerto", valor: "sim" },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:06.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "acerto", valor: "nao" },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:07.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "acerto", valor: "invalido" },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:08.000Z",
+          tipo_evento: "metrica",
+          dados: { id_metrica: "tempo_resposta", valor: 1.5 },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:09.000Z",
+          tipo_evento: "metrica",
+          dados: { id_metrica: "tempo_resposta", valor: 120 },
+        });
+      });
+
+      expect(result.current.metricas.acertos).toBe(1);
+      expect(result.current.metricas.erros).toBe(1);
+      // (1.5 * 1000 + 120 * 1000) / 2 = 60750 ms (sem heurística valor > 100)
+      expect(result.current.metricas.tempoMedioRespostaMs).toBe(60750);
+    });
+
+    it("deve reconhecer métrica com nome arbitrário (alvo_atingido) guiado apenas pelo manifesto", () => {
+      const metricasManifesto: MetricaManifesto[] = [
+        {
+          id_metrica: "alvo_atingido",
+          tipo_metrica: "categorica",
+          valores: ["atingiu", "errou"],
+          agregacao: "contagem_por_valor",
+          valor_alvo: "atingiu",
+        },
+        {
+          id_metrica: "latencia_toque",
+          tipo_metrica: "numerica",
+          unidade: "ms",
+          agregacao: "media",
+        },
+      ];
+
+      const { result } = renderHook(() =>
+        useLiveTelemetry({
+          habilitado: false,
+          inicioSessaoIso: "2026-11-28T19:00:00.000Z",
+          metricasManifesto,
+        })
+      );
+
+      act(() => {
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:02.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "alvo_atingido", valor: "atingiu" },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:04.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "alvo_atingido", valor: "atingiu" },
+        });
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:06.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "alvo_atingido", valor: "errou" },
+        });
+        // Nome antigo não deve ser contado quando o manifesto define outra métrica
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:07.000Z",
+          tipo_evento: "interacao_paciente",
+          dados: { id_metrica: "acerto", valor: "sim" },
+        });
+        // Valor < 100 em ms não deve ser multiplicado por 1000
+        result.current.processarEvento({
+          data_hora: "2026-11-28T19:00:08.000Z",
+          tipo_evento: "metrica",
+          dados: { id_metrica: "latencia_toque", valor: 80 },
+        });
+      });
+
+      expect(result.current.metricas.acertos).toBe(2);
+      expect(result.current.metricas.erros).toBe(1);
+      expect(result.current.metricas.tempoMedioRespostaMs).toBe(80);
     });
   });
 });

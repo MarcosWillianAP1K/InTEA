@@ -142,7 +142,7 @@ describe('Catálogo de Jogos (RF09)', () => {
           metricas_suportadas: [
             {
               id_metrica: 'tempo_memorizacao',
-              tipo_metrica: 'numerica',
+              tipo_metrica: 'numerica', agregacao: 'media',
               unidade: 'segundos'
             }
           ]
@@ -368,7 +368,7 @@ describe('Catálogo de Jogos (RF09)', () => {
           nome: 'Jogo Para Deletar',
           versao: '1.0.0',
           metricas_suportadas: [
-            { id_metrica: 'm1', tipo_metrica: 'numerica' }
+            { id_metrica: 'm1', tipo_metrica: 'numerica', agregacao: 'media' }
           ]
         }
       });
@@ -494,7 +494,7 @@ describe('Catálogo de Jogos (RF09)', () => {
           versao: '1.0.0',
           objetivo_clinico: 'foco_atencional',
           metricas_suportadas: [
-            { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 's' }
+            { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', agregacao: 'media', unidade: 's' }
           ]
         }
       } as unknown as Request;

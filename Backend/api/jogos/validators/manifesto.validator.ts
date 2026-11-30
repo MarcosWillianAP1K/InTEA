@@ -1,4 +1,4 @@
-import { ManifestoJogo, MetricaManifesto } from '../models/jogo.model.js';
+import { AGREGACOES_POR_TIPO, ManifestoJogo, MetricaManifesto } from '../models/jogo.model.js';
 
 export interface ResultadoValidacaoManifesto {
   valido: boolean;
@@ -234,6 +234,27 @@ export class ManifestoValidator {
               if (temValorInvalido) {
                 erros.push(`Métrica categórica ${idLabel}: todos os itens do array 'valores' devem ser strings não vazias.`);
               }
+            }
+          }
+
+          // 6.4. Agregação obrigatória e compatível com o tipo (RN02: sem regra implícita por nome ou tipo)
+          const agregacoesPermitidas: readonly string[] = AGREGACOES_POR_TIPO[tipoMetrica as 'numerica' | 'categorica'];
+          const agregacao = typeof metrica.agregacao === 'string' ? metrica.agregacao : undefined;
+          if (!agregacao) {
+            erros.push(`Métrica ${idLabel}: 'agregacao' é obrigatória. Para '${tipoMetrica}' use: ${agregacoesPermitidas.map(a => `'${a}'`).join(', ')}.`);
+          } else if (!agregacoesPermitidas.includes(agregacao)) {
+            erros.push(`Métrica ${idLabel}: agregação '${agregacao}' incompatível com o tipo '${tipoMetrica}'. Permitidas: ${agregacoesPermitidas.map(a => `'${a}'`).join(', ')}.`);
+          }
+
+          if (metrica.valor_alvo !== undefined) {
+            if (agregacao !== 'contagem_por_valor') {
+              erros.push(`Métrica ${idLabel}: 'valor_alvo' só é aceito com agregação 'contagem_por_valor'.`);
+            } else if (
+              typeof metrica.valor_alvo !== 'string' ||
+              !Array.isArray(metrica.valores) ||
+              !metrica.valores.includes(metrica.valor_alvo)
+            ) {
+              erros.push(`Métrica ${idLabel}: 'valor_alvo' deve ser um dos itens de 'valores'.`);
             }
           }
         }

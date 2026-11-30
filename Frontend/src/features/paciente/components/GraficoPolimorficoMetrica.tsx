@@ -164,8 +164,12 @@ export function GraficoPolimorficoMetrica({
     );
   }
 
+  const isContagemComAlvo =
+    serie.agregacao === "contagem_por_valor" &&
+    Boolean(serie.valor_alvo?.trim());
+
   // 4. Renderização Polimórfica Conforme Tipagem Estrita Homologada
-  if (isNumerica) {
+  if (isNumerica || isContagemComAlvo) {
     return (
       <GraficoLinhaTemporal
         serie={serie}

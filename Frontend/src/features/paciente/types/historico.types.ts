@@ -3,6 +3,8 @@
 // TypeScript Estrito: Sem o uso de `any`
 // ============================================================================
 
+import type { AgregacaoMetrica } from "../../jogos/types/jogos.types";
+
 export type TipoMetricaCanonica = "numerica" | "categorica" | "ordinal" | "booleana";
 
 export const TIPOS_METRICA_VALIDOS = [
@@ -47,6 +49,9 @@ export interface SerieMetricaJogo {
   tipo_metrica: TipoMetricaCanonica | string; // Permite string para permitir validação estrita e rejeição
   unidade?: string;
   valores?: string[]; // Categorias ou níveis ordinais possíveis
+  /** Como o ponto de cada sessão foi calculado; com contagem_por_valor + valor_alvo o ponto é o % do alvo. */
+  agregacao?: AgregacaoMetrica;
+  valor_alvo?: string;
   pontos: PontoSerieMetrica[];
   descricao?: string;
   meta?: {
@@ -65,6 +70,8 @@ export interface MetricaManifestoJogo {
   tipo_metrica: string;
   unidade?: string;
   valores?: string[];
+  agregacao?: AgregacaoMetrica;
+  valor_alvo?: string;
   nome?: string;
   descricao?: string;
 }

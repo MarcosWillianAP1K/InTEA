@@ -177,6 +177,7 @@ describe('Card 2.3 — SessaoExportarService.gerarLaudoExportacao (Regras de Neg
       {
         id_metrica: 'tempo_resposta',
         tipo_metrica: 'numerica',
+        agregacao: 'media',
         unidade: 'segundos',
         total_amostras: 20,
         media: 2.1,
@@ -184,6 +185,9 @@ describe('Card 2.3 — SessaoExportarService.gerarLaudoExportacao (Regras de Neg
         minimo: 1.0,
         maximo: 3.8,
         desvio_padrao: 0.5,
+        soma: 42,
+        ultimo_valor: 2.0,
+        valor_principal: 2.1,
         tendencia: 'estavel',
       },
     ],

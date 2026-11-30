@@ -13,12 +13,12 @@ describe('Validação Estrita de Tipagem de Métricas (RN02 / RNF04)', () => {
     metricas_suportadas: [
       {
         id_metrica: 'tempo_reacao',
-        tipo_metrica: 'numerica',
+        tipo_metrica: 'numerica', agregacao: 'media',
         unidade: 'segundos'
       },
       {
         id_metrica: 'estado_emocional',
-        tipo_metrica: 'categorica',
+        tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
         valores: ['calmo', 'agitado', 'frustrado']
       }
     ]
@@ -53,7 +53,7 @@ describe('Validação Estrita de Tipagem de Métricas (RN02 / RNF04)', () => {
       const manifestoComMetricaSemTipo = {
         ...manifestoTeste,
         metricas_suportadas: [
-          { id_metrica: 'tempo_reacao', tipo_metrica: 'numerica' },
+          { id_metrica: 'tempo_reacao', tipo_metrica: 'numerica', agregacao: 'media' },
           { id_metrica: 'metrica_indefinida' } // Sem tipo!
         ]
       };

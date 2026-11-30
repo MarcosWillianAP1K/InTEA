@@ -34,8 +34,8 @@ const JOGOS_SEED = [
       versao: '1.2.0',
       objetivo_clinico: 'foco_atencional',
       metricas_suportadas: [
-        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos' },
-        { id_metrica: 'nivel_frustracao', tipo_metrica: 'categorica', valores: ['baixo', 'medio', 'alto'] }
+        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
+        { id_metrica: 'nivel_frustracao', tipo_metrica: 'categorica', valores: ['baixo', 'medio', 'alto'], agregacao: 'contagem_por_valor' }
       ]
     }
   },
@@ -49,8 +49,8 @@ const JOGOS_SEED = [
       versao: '2.0.0',
       objetivo_clinico: 'regulacao_emocional',
       metricas_suportadas: [
-        { id_metrica: 'tempo_fixacao', tipo_metrica: 'numerica', unidade: 'segundos' },
-        { id_metrica: 'estabilidade_toque', tipo_metrica: 'categorica', valores: ['estavel', 'instavel'] }
+        { id_metrica: 'tempo_fixacao', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
+        { id_metrica: 'estabilidade_toque', tipo_metrica: 'categorica', valores: ['estavel', 'instavel'], agregacao: 'contagem_por_valor' }
       ]
     }
   },
@@ -64,8 +64,8 @@ const JOGOS_SEED = [
       versao: '1.0.0',
       objetivo_clinico: 'desenvolvimento_linguagem',
       metricas_suportadas: [
-        { id_metrica: 'precisao_auditiva', tipo_metrica: 'numerica', unidade: 'percentual' },
-        { id_metrica: 'tolerancia_sonora', tipo_metrica: 'categorica', valores: ['baixa', 'moderada', 'boa'] }
+        { id_metrica: 'precisao_auditiva', tipo_metrica: 'numerica', unidade: 'percentual', agregacao: 'media' },
+        { id_metrica: 'tolerancia_sonora', tipo_metrica: 'categorica', valores: ['baixa', 'moderada', 'boa'], agregacao: 'contagem_por_valor' }
       ]
     }
   },
@@ -83,9 +83,9 @@ const JOGOS_SEED = [
       adaptativo: true,
       mecanicas: ['dessensibilizacao_sistematica', 'estimulo_positivo', 'adaptativo'],
       metricas_suportadas: [
-        { id_metrica: 'tempo_tolerancia', tipo_metrica: 'numerica', unidade: 'segundos' },
-        { id_metrica: 'nivel_ansiedade', tipo_metrica: 'categorica', valores: ['baixo', 'moderado', 'alto'] },
-        { id_metrica: 'conclusao_etapas', tipo_metrica: 'numerica', unidade: 'etapas' }
+        { id_metrica: 'tempo_tolerancia', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
+        { id_metrica: 'nivel_ansiedade', tipo_metrica: 'categorica', valores: ['baixo', 'moderado', 'alto'], agregacao: 'contagem_por_valor' },
+        { id_metrica: 'conclusao_etapas', tipo_metrica: 'numerica', unidade: 'etapas', agregacao: 'ultimo' }
       ]
     }
   },
@@ -103,9 +103,9 @@ const JOGOS_SEED = [
       adaptativo: true,
       mecanicas: ['planejamento_executivo', 'estimulo_positivo', 'adaptativo'],
       metricas_suportadas: [
-        { id_metrica: 'itens_coletados', tipo_metrica: 'numerica', unidade: 'itens' },
-        { id_metrica: 'tolerancia_estimulos', tipo_metrica: 'categorica', valores: ['baixa', 'moderada', 'alta'] },
-        { id_metrica: 'tempo_fila_espera', tipo_metrica: 'numerica', unidade: 'segundos' }
+        { id_metrica: 'itens_coletados', tipo_metrica: 'numerica', unidade: 'itens', agregacao: 'ultimo' },
+        { id_metrica: 'tolerancia_estimulos', tipo_metrica: 'categorica', valores: ['baixa', 'moderada', 'alta'], agregacao: 'contagem_por_valor' },
+        { id_metrica: 'tempo_fila_espera', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' }
       ]
     }
   },
@@ -119,10 +119,10 @@ const JOGOS_SEED = [
       versao: '0.1.0',
       objetivo_clinico: 'foco_atencional',
       metricas_suportadas: [
-        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos' },
-        { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'] },
-        { id_metrica: 'toques_fora_alvo', tipo_metrica: 'numerica', unidade: 'contagem_por_janela' },
-        { id_metrica: 'tempo_ocioso', tipo_metrica: 'numerica', unidade: 'segundos' }
+        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
+        { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'], agregacao: 'contagem_por_valor', valor_alvo: 'sim' },
+        { id_metrica: 'toques_fora_alvo', tipo_metrica: 'numerica', unidade: 'contagem_por_janela', agregacao: 'soma' },
+        { id_metrica: 'tempo_ocioso', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'soma' }
       ]
     }
   }

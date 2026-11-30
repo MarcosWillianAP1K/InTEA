@@ -27,6 +27,7 @@ import { TabletDiagnosticCard } from "@/features/sessao/components/telemetria/Ta
 import { sessaoService } from "@/features/sessao/services/sessao.service";
 import { pacienteService } from "@/features/paciente/services/paciente.service";
 import { jogosService } from "@/features/jogos/services/jogos.service";
+import type { Jogo, MetricaManifesto } from "@/features/jogos/types/jogos.types";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { toast } from "sonner";
@@ -42,6 +43,13 @@ import {
 // PAGE: CockpitSessaoPage (Clinical Session Monitoring)
 // Route: /sessao/:id/monitoramento
 // ============================================================================
+
+function extrairMetricasManifesto(jogo: Jogo | null): MetricaManifesto[] | undefined {
+  const metricas =
+    jogo?.manifesto_json?.metricas_suportadas ??
+    jogo?.manifesto?.metricas_suportadas;
+  return Array.isArray(metricas) && metricas.length > 0 ? metricas : undefined;
+}
 
 /**
  * Live clinical session monitoring cockpit supporting real-time telemetry charts,
@@ -81,7 +89,12 @@ export function CockpitSessaoPage() {
   const [terapeutaCondutorId, setTerapeutaCondutorId] = useState<string | null>(null);
   const [terapeutaCondutorNome, setTerapeutaCondutorNome] = useState<string | null>(null);
   const [reconectandoDispositivo, setReconectandoDispositivo] = useState(false);
+  const [metricasManifesto, setMetricasManifesto] = useState<
+    MetricaManifesto[] | undefined
+  >(undefined);
   const finalizandoLocalmenteRef = useRef(false);
+  const jogoManifestoCarregadoRef = useRef<string | null>(null);
+  const jogoId = config?.jogoId || null;
 
   // Separação estrita: PIN para WebSocket, UUID para REST e rotas
   const pinSessao = pareamento?.sessionToken || null;
@@ -271,7 +284,13 @@ export function CockpitSessaoPage() {
           if (!tituloJogoSessao && sessaoEncontrada.jogo_id) {
             try {
               const game = await jogosService.buscarPorId(sessaoEncontrada.jogo_id);
-              if (game) tituloJogoSessao = game.nome;
+              if (game) {
+                tituloJogoSessao = game.nome || game.titulo;
+                if (ativo) {
+                  jogoManifestoCarregadoRef.current = sessaoEncontrada.jogo_id;
+                  setMetricasManifesto(extrairMetricasManifesto(game));
+                }
+              }
             } catch {
               // fallback gracioso
             }
@@ -336,10 +355,48 @@ export function CockpitSessaoPage() {
     };
   }, [paramSessaoId, restaurarSessao, navigate]);
 
+  // Carrega o manifesto do jogo para classificação orientada por agregação
+  useEffect(() => {
+    let ativo = true;
+
+    if (!jogoId) {
+      jogoManifestoCarregadoRef.current = null;
+      setMetricasManifesto(undefined);
+      return () => {
+        ativo = false;
+      };
+    }
+
+    if (jogoManifestoCarregadoRef.current === jogoId) {
+      return () => {
+        ativo = false;
+      };
+    }
+
+    async function carregarManifestoJogo(id: string) {
+      try {
+        const jogo = await jogosService.buscarPorId(id);
+        if (!ativo) return;
+        jogoManifestoCarregadoRef.current = id;
+        setMetricasManifesto(extrairMetricasManifesto(jogo));
+      } catch {
+        if (!ativo) return;
+        setMetricasManifesto(undefined);
+      }
+    }
+
+    void carregarManifestoJogo(jogoId);
+
+    return () => {
+      ativo = false;
+    };
+  }, [jogoId]);
+
   // 3. Telemetria em tempo real
   const { metricas, historico } = useLiveTelemetry({
     habilitado: status === "em_andamento",
     inicioSessaoIso: dataHoraInicio,
+    metricasManifesto,
   });
 
   // 4. Modais (Encerramento e Anotações Clínicas em Tempo Real)

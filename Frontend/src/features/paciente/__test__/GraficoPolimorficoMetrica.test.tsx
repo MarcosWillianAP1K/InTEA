@@ -224,6 +224,62 @@ describe("Sprint 11 — Componentes de Engajamento Global e Gráficos de Métric
       expect(screen.getByTestId("grafico-barras-nivel_atencao")).toBeDefined();
     });
 
+    it("deve renderizar série categórica com contagem_por_valor + valor_alvo como linha em % na escala 0–100", () => {
+      const serieContagemAlvo: SerieMetricaJogo = {
+        id_metrica: "acerto",
+        nome_metrica: "Acerto no Alvo",
+        tipo_metrica: "categorica",
+        valores: ["sim", "nao"],
+        agregacao: "contagem_por_valor",
+        valor_alvo: "sim",
+        pontos: [
+          { sessao_id: "s1", data_hora: "2026-11-01T10:00:00Z", valor: 60 },
+          { sessao_id: "s2", data_hora: "2026-11-05T10:00:00Z", valor: 85 },
+        ],
+      };
+
+      render(<GraficoPolimorficoMetrica serie={serieContagemAlvo} />);
+
+      expect(screen.getByTestId("grafico-linha-acerto")).toBeDefined();
+      expect(screen.queryByTestId("grafico-barras-acerto")).toBeNull();
+      expect(screen.getByText('% de "sim"')).toBeDefined();
+      expect(screen.getByText("0%")).toBeDefined();
+      expect(screen.getByText("100%")).toBeDefined();
+      expect(screen.getByText("60.0%")).toBeDefined();
+      expect(screen.getAllByText("85.0%").length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("deve exibir rótulo de agregação junto da unidade em séries numéricas", () => {
+      const serieSoma: SerieMetricaJogo = {
+        id_metrica: "tempo_ocioso",
+        nome_metrica: "Tempo Ocioso",
+        tipo_metrica: "numerica",
+        unidade: "segundos",
+        agregacao: "soma",
+        pontos: [
+          { sessao_id: "s1", data_hora: "2026-11-01T10:00:00Z", valor: 12 },
+          { sessao_id: "s2", data_hora: "2026-11-05T10:00:00Z", valor: 8 },
+        ],
+      };
+
+      const { rerender } = render(<GraficoPolimorficoMetrica serie={serieSoma} />);
+      expect(screen.getByText("total na sessão · segundos")).toBeDefined();
+
+      rerender(
+        <GraficoPolimorficoMetrica
+          serie={{ ...serieSoma, id_metrica: "tempo_resposta", agregacao: "media" }}
+        />
+      );
+      expect(screen.getByText("média · segundos")).toBeDefined();
+
+      rerender(
+        <GraficoPolimorficoMetrica
+          serie={{ ...serieSoma, id_metrica: "nivel_final", unidade: undefined, agregacao: "ultimo" }}
+        />
+      );
+      expect(screen.getByText("último valor")).toBeDefined();
+    });
+
     it("deve selecionar GraficoBarrasCategorico para tipo_metrica === 'ordinal'", () => {
       render(<GraficoPolimorficoMetrica serie={MOCK_SERIE_ORDINAL} />);
       expect(screen.getByTestId("grafico-barras-estagio_desafio")).toBeDefined();
