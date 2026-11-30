@@ -1,7 +1,8 @@
 # Fase 3 — Jogo Unity "Toque no Alvo"
 
 **Objetivo:** construir a prova de conceito real do TCC: um jogo 2D simples na Unity que manda telemetria ao InTEA e obedece aos ajustes de dificuldade.
-**Situação:** 🔴 não começou. O jogo já existe no catálogo do InTEA, com o manifesto pronto.
+**Andamento detalhado e próximos passos:** [Fase-3-progresso.md](Fase-3-progresso.md)
+**Situação:** 🟡 em andamento. Projeto Unity criado (`Toque_no_Alvo-InTEA`), loop do jogo sem rede pronto e conexão com o InTEA testada de ponta a ponta (pareamento, sala, lote com ack). Falta ligar a rede ao jogo, as telas e o modo livre.
 
 ## Decisões tomadas
 
@@ -21,12 +22,14 @@ Alvos (círculos coloridos) aparecem na tela e a criança toca neles. No Windows
 
 **Métricas (manifesto já cadastrado em `Database/seeds/01_seed_jogos.sql`):**
 
-| Métrica | Tipo | Valores |
-|---|---|---|
-| `tempo_resposta` | numérica | segundos |
-| `acerto` | categórica | `sim` / `nao` |
-| `toques_fora_alvo` | numérica | contagem por janela |
-| `tempo_ocioso` | numérica | segundos |
+| Métrica | Tipo | Valores | Agregação | O que a sessão mostra |
+|---|---|---|---|---|
+| `tempo_resposta` | numérica | segundos | `media` | tempo médio por alvo |
+| `acerto` | categórica | `sim` / `nao` | `contagem_por_valor`, `valor_alvo: "sim"` | quantos acertos e erros, e a % de acerto |
+| `toques_fora_alvo` | numérica | contagem por janela | `soma` | total de toques fora na sessão |
+| `tempo_ocioso` | numérica | segundos | `soma` | total de segundos parado |
+
+Cada evento é uma ocorrência nova (`id_evento` próprio e `data_hora`); por isso acertos se somam. Um reenvio do mesmo evento usa o mesmo `id_evento` e o backend descarta a cópia. Quem diz como somar cada métrica é o campo `agregacao` do manifesto (migration `028_agregacao_metricas_manifesto.sql`), não o nome da métrica.
 
 **Tabela de níveis** (a mesma do simulador, em `ScriptJogoTeste-InTEA/src/cenarios.ts`):
 
