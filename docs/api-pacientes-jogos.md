@@ -2822,7 +2822,7 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 | Evento | Direção | Emissor | Finalidade Técnica | Requisito / Regra |
 | :--- | :---: | :---: | :--- | :--- |
 | `entrar_sessao` / `entrar_sala` | C → S | Terapeuta / Observador / Jogo | Ingressa na sala da sessão; servidor valida JWT ou `device_token` e atribui o papel | **RF10**, **RN04** |
-| `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala com `role` atribuído pelo servidor | **RF10** |
+| `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala com `role` atribuído pelo servidor e `status_sessao` atual (o jogo que reconecta sabe se já pode mandar telemetria) | **RF10** |
 | `contexto_dda_inicial` | S → C | Backend | Entrega o contexto DDA inicial ao dispositivo ao entrar na sala, antes do primeiro evento de telemetria | **RN03** |
 | `erro_sessao` | S → C | Backend | Recusa de entrada na sala (`{ error, codigo }`) | **RF10**, **RN04** |
 | `dispositivo_conectado` | S → Sala | Backend | Notifica ao Cockpit do terapeuta que o tablet concluiu o handshake | **RF10** |
@@ -2836,6 +2836,7 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 | `dispositivo_reconectado` | S → Sala | Backend | Restauração confirmada com cálculo de `tempo_offline_ms` | **RNF04** |
 | `sessao_interrompida` / `sessao:interrompida` | S → Sala | Backend | Disparado após 60s de queda apenas se a sessão ainda estiver `em_andamento` ou `pausada` | **RNF04** |
 | `finalizar_sessao` | C → S | Terapeuta na sala | Sinaliza término da sessão usando o `session_token` da sala | **RF13** |
+| `status_sessao_atualizado` | S → Sala | Backend | Emitido por `PATCH /api/sessao/:id/status` via event bus (`{ session_token, status_sessao, status_anterior, atualizado_em }`). O jogo só manda telemetria com `em_andamento` ou `pausada`; este evento avisa o início, a pausa e a retomada | **RF12**, **RF13** |
 | `sessao_finalizada` | S → Sala | Backend | Emitido também por `PATCH /finalizar` e `DELETE /cancelar` via event bus (`{ session_token, status_sessao, finalizado_em }`), cancelando a janela de queda | **RF13** |
 
 ---

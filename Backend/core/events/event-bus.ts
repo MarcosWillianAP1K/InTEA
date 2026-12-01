@@ -53,6 +53,10 @@ export interface EventosDoSistema {
     ip: string | null;
     userAgent: string | null;
   };
+  'sessao:status_atualizado': {
+    sessao: Sessao;
+    statusAnterior: string;
+  };
   'sessao:pareada': {
     sessao: Sessao;
     terapeutaId: string;

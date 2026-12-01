@@ -987,6 +987,11 @@ export class SessaoController {
           ip,
           userAgent,
         });
+        // O jogo só pode mandar telemetria em andamento/pausada; avisa a sala de cada mudança.
+        eventBus.emitir('sessao:status_atualizado', {
+          sessao: sessaoAtualizada,
+          statusAnterior: sessaoExistente.status_sessao,
+        });
       }
 
       if (!sessaoAtualizada) {
