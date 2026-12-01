@@ -108,6 +108,18 @@ jogosRoutes.get('/', JogoController.listar);
  *               objetivo_clinico:
  *                 type: string
  *                 example: "desenvolvimento_linguagem"
+ *               objetivos_clinicos:
+ *                 type: array
+ *                 description: Códigos dos objetivos que o jogo atende (catálogo em api/jogos/models/objetivo-clinico.ts).
+ *                 items:
+ *                   type: string
+ *                 example: ["desenvolvimento_linguagem"]
+ *               gatilhos_suportados:
+ *                 type: array
+ *                 description: Códigos dos gatilhos sensoriais que o jogo sabe suprimir; vazio se não ajusta estímulos.
+ *                 items:
+ *                   type: string
+ *                 example: ["som_alto"]
  *               metricas_suportadas:
  *                 type: array
  *                 items:
@@ -153,6 +165,8 @@ jogosRoutes.get('/', JogoController.listar);
  *                   nome: "Super Memória Musical"
  *                   versao: "1.0.0"
  *                   objetivo_clinico: "desenvolvimento_linguagem"
+ *                   objetivos_clinicos: ["desenvolvimento_linguagem"]
+ *                   gatilhos_suportados: ["som_alto"]
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_memorizacao"
  *                       tipo_metrica: "numerica"
@@ -210,6 +224,18 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *               objetivo_clinico:
  *                 type: string
  *                 example: "foco_atencional"
+ *               objetivos_clinicos:
+ *                 type: array
+ *                 description: Códigos dos objetivos que o jogo atende (catálogo em api/jogos/models/objetivo-clinico.ts).
+ *                 items:
+ *                   type: string
+ *                 example: ["foco_atencional"]
+ *               gatilhos_suportados:
+ *                 type: array
+ *                 description: Códigos dos gatilhos sensoriais que o jogo sabe suprimir; vazio se não ajusta estímulos.
+ *                 items:
+ *                   type: string
+ *                 example: ["som_alto"]
  *               metricas_suportadas:
  *                 type: array
  *                 items:
@@ -253,6 +279,8 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                   nome: "Aventura das Cores"
  *                   versao: "1.2.0"
  *                   objetivo_clinico: "foco_atencional"
+ *                   objetivos_clinicos: ["foco_atencional"]
+ *                   gatilhos_suportados: ["som_alto"]
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_resposta"
  *                       tipo_metrica: "numerica"

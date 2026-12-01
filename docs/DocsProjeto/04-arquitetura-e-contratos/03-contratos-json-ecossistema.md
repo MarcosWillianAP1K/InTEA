@@ -40,6 +40,9 @@ flowchart LR
   "id_jogo": "game-core-01",
   "nome": "Aventura Cognitiva",
   "versao": "1.0.0",
+  "objetivo_clinico": "foco_atencional",
+  "objetivos_clinicos": ["foco_atencional", "coordenacao_motora"],
+  "gatilhos_suportados": ["som_alto", "luz_piscante"],
   "metricas_suportadas": [
     {
       "id_metrica": "tempo_resposta",
@@ -63,6 +66,9 @@ flowchart LR
 | `id_jogo` | `string` | Sim | Identificador único alfanumérico do jogo homologado. |
 | `nome` | `string` | Sim | Nome comercial/clínico exibido no catálogo de jogos (**RF09**). |
 | `versao` | `string` | Sim | Versão semântica (SemVer) da compilação do jogo. |
+| `objetivos_clinicos` | `array[string]` | Sim | Códigos dos objetivos que o jogo atende (`foco_atencional`, `regulacao_emocional`, `coordenacao_motora`, `interacao_social`, `desenvolvimento_linguagem`, `simulacao_rotina`, `atividades_vida_diaria`, `integracao_sensorial`). A pré-sessão só oferece estes. Catálogo: `Backend/api/jogos/models/objetivo-clinico.ts`. |
+| `objetivo_clinico` | `string` | Não | Objetivo principal (padrão da sessão); precisa estar em `objetivos_clinicos`. |
+| `gatilhos_suportados` | `array[string]` | Sim | Códigos dos gatilhos sensoriais que o jogo sabe suprimir (`som_alto`, `luz_piscante`, `pressao_tempo`, `mudanca_brusca`, `estimulo_visual_excessivo`, `vibracao`); vazio se o jogo não ajusta estímulos. A pré-sessão só oferece estes e o backend recusa com `422` gatilho ou objetivo fora do manifesto. |
 | `metricas_suportadas` | `array` | Sim | Lista de métricas geradas durante a intervenção. |
 | `id_metrica` | `string` | Sim | Chave interna da métrica (ex.: `tempo_resposta`). |
 | `tipo_metrica` | `string` | Sim | Domínio obrigatório: `numerica`, `categorica`, `ordinal` ou `booleana`. |
@@ -71,7 +77,7 @@ flowchart LR
 | `valores` | `array` | Condicional | Lista finita de rótulos permitidos quando `tipo_metrica == "categorica"`. |
 | `valor_alvo` | `string` | Não | Opcional; aceito apenas com `contagem_por_valor` e deve existir em `valores`. Indica o valor cuja proporção é o indicador da sessão (ex.: `"sim"` em `acerto`). |
 
-> **Exemplo Real no Seed (`Toque no Alvo`):** O jogo de teste cadastrado em `Database/seeds/01_seed_jogos.sql` (UUID fixo `66666666-6666-4666-8666-666666666666`, espelhado em `Backend/scripts/seed-jogos.ts`) declara `id_jogo: "toque-alvo-01"` com as métricas `tempo_resposta` (`numerica`, `agregacao: "media"`, `segundos`), `acerto` (`categorica`, `agregacao: "contagem_por_valor"`, `["sim", "nao"]`, `valor_alvo: "sim"`), `toques_fora_alvo` (`numerica`, `agregacao: "soma"`) e `tempo_ocioso` (`numerica`, `agregacao: "soma"`, `segundos`).
+> **Exemplo Real no Seed (`Toque no Alvo`):** O jogo de teste cadastrado em `Database/seeds/01_seed_jogos.sql` (UUID fixo `66666666-6666-4666-8666-666666666666`, espelhado em `Backend/scripts/seed-jogos.ts`) declara `id_jogo: "toque-alvo-01"`, `objetivos_clinicos: ["foco_atencional", "coordenacao_motora"]`, `gatilhos_suportados: ["som_alto", "luz_piscante"]` e as métricas `tempo_resposta` (`numerica`, `agregacao: "media"`, `segundos`), `acerto` (`categorica`, `agregacao: "contagem_por_valor"`, `["sim", "nao"]`, `valor_alvo: "sim"`), `toques_fora_alvo` (`numerica`, `agregacao: "soma"`) e `tempo_ocioso` (`numerica`, `agregacao: "soma"`, `segundos`).
 
 ---
 

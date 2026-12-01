@@ -48,7 +48,12 @@ export interface ManifestoJogo {
   id_jogo: string;
   nome: string;
   versao: string;
+  /** Objetivo principal; precisa estar em objetivos_clinicos. */
   objetivo_clinico?: string;
+  /** Códigos de OBJETIVOS_CLINICOS que o jogo atende (o terapeuta escolhe entre eles). */
+  objetivos_clinicos?: string[];
+  /** Códigos de GATILHOS_SENSORIAIS que o jogo sabe suprimir; vazio se não ajusta estímulos. */
+  gatilhos_suportados?: string[];
   metricas_suportadas: MetricaManifesto[];
   mecanicas?: string[];
   modo_jogo?: string;
@@ -113,6 +118,8 @@ export class JogoModel {
         nome: 'Aventura das Cores',
         versao: '1.2.0',
         objetivo_clinico: 'foco_atencional',
+        objetivos_clinicos: ['foco_atencional'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'foco_atencional',
         cooperativo: true,
         adaptativo: true,
@@ -142,6 +149,8 @@ export class JogoModel {
         nome: 'Formas Calmas',
         versao: '2.0.0',
         objetivo_clinico: 'regulacao_emocional',
+        objetivos_clinicos: ['regulacao_emocional'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'autorregulacao',
         cooperativo: true,
         adaptativo: true,
@@ -171,6 +180,8 @@ export class JogoModel {
         nome: 'Som dos Animais',
         versao: '1.0.0',
         objetivo_clinico: 'desenvolvimento_linguagem',
+        objetivos_clinicos: ['desenvolvimento_linguagem'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'desenvolvimento_linguagem',
         cooperativo: true,
         adaptativo: true,
@@ -200,6 +211,8 @@ export class JogoModel {
         nome: 'Visita ao Dentista',
         versao: '1.0.0',
         objetivo_clinico: 'simulacao_rotina',
+        objetivos_clinicos: ['simulacao_rotina'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'atividades_vida_diaria',
         cooperativo: true,
         adaptativo: true,
@@ -234,6 +247,8 @@ export class JogoModel {
         nome: 'Ida ao Supermercado / Atacadão',
         versao: '1.0.0',
         objetivo_clinico: 'simulacao_rotina',
+        objetivos_clinicos: ['simulacao_rotina'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'atividades_vida_diaria',
         cooperativo: true,
         adaptativo: true,

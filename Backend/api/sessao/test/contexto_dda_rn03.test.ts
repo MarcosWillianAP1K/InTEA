@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Request, Response } from 'express';
-import { SessaoContextoDdaService, type ContextoPacienteContrato2 } from '../services/sessao-contexto-dda.service.js';
+import { SessaoContextoDdaService, ContextoDdaIncompativelError, type ContextoPacienteContrato2 } from '../services/sessao-contexto-dda.service.js';
 import { SessaoController } from '../controllers/sessao.controller.js';
 import { SessaoModel, STATUS_SESSAO, MODO_SESSAO, type Sessao } from '../models/sessao.model.js';
 import type { AuthenticatedRequest } from '../../../core/middlewares/auth.middleware.js';
@@ -150,6 +150,65 @@ describe('SessaoContextoDdaService — Validação e Normalização (Contrato 2 
         gatilhos_sensoriais_evitar: ['luz_piscante', 'som_alto'],
         objetivo_clinico: 'coordenacao_motora',
       });
+    });
+  });
+
+  describe('validarEFormatarContexto (gatilhos e objetivos declarados no manifesto)', () => {
+    const capacidadesToqueNoAlvo = {
+      objetivos: ['foco_atencional', 'coordenacao_motora'],
+      gatilhos: ['som_alto', 'luz_piscante'],
+    };
+
+    it('recusa com ContextoDdaIncompativelError o gatilho que o jogo não suporta', async () => {
+      vi.spyOn(SessaoContextoDdaService, 'obterCapacidadesJogo').mockResolvedValue(capacidadesToqueNoAlvo);
+      await expect(SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, gatilhos_sensoriais_evitar: ['vibracao'], objetivo_clinico: 'foco_atencional' },
+        pacienteId, jogoId, MODO_SESSAO.SESSAO_CLINICA
+      )).rejects.toBeInstanceOf(ContextoDdaIncompativelError);
+    });
+
+    it('recusa o objetivo que o jogo não atende e converte o rótulo antigo em código', async () => {
+      vi.spyOn(SessaoContextoDdaService, 'obterCapacidadesJogo').mockResolvedValue(capacidadesToqueNoAlvo);
+      vi.spyOn(SessaoContextoDdaService, 'obterGatilhosPaciente').mockResolvedValue([]);
+
+      await expect(SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, objetivo_clinico: 'Regulação Emocional' },
+        pacienteId, jogoId, MODO_SESSAO.SESSAO_CLINICA
+      )).rejects.toBeInstanceOf(ContextoDdaIncompativelError);
+
+      const res = await SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, objetivo_clinico: 'Foco Atencional' },
+        pacienteId, jogoId, MODO_SESSAO.SESSAO_CLINICA
+      );
+      expect(res?.objetivo_clinico).toBe('foco_atencional');
+    });
+
+    it('da ficha do paciente mantém só os gatilhos que o jogo suporta (e o texto livre)', async () => {
+      vi.spyOn(SessaoContextoDdaService, 'obterCapacidadesJogo').mockResolvedValue(capacidadesToqueNoAlvo);
+      vi.spyOn(SessaoContextoDdaService, 'obterGatilhosPaciente').mockResolvedValue(['vibracao', 'som_alto', 'Som agudo de apito']);
+
+      const res = await SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, objetivo_clinico: 'coordenacao_motora' },
+        pacienteId, jogoId, MODO_SESSAO.SESSAO_CLINICA
+      );
+      expect(res?.gatilhos_sensoriais_evitar).toEqual(['som_alto']);
+      expect(res?.gatilhos_texto_livre).toEqual(['Som agudo de apito']);
+
+      vi.spyOn(SessaoContextoDdaService, 'obterObjetivoPadraoJogo').mockResolvedValue('foco_atencional');
+      const fallback = await SessaoContextoDdaService.validarEFormatarContexto(
+        { usar_fallback_padrao: true }, pacienteId, jogoId, MODO_SESSAO.SESSAO_CLINICA
+      );
+      expect(fallback?.gatilhos_sensoriais_evitar).toEqual(['som_alto']);
+    });
+
+    it('sem os campos no manifesto (antes da migration 029) não filtra nada', async () => {
+      vi.spyOn(SessaoContextoDdaService, 'obterCapacidadesJogo').mockResolvedValue(null);
+      const res = await SessaoContextoDdaService.validarEFormatarContexto(
+        { nivel_estresse_inicial: 2, gatilhos_sensoriais_evitar: ['vibracao'], objetivo_clinico: 'interacao_social' },
+        pacienteId, jogoId, MODO_SESSAO.SESSAO_CLINICA
+      );
+      expect(res?.gatilhos_sensoriais_evitar).toEqual(['vibracao']);
+      expect(res?.objetivo_clinico).toBe('interacao_social');
     });
   });
 

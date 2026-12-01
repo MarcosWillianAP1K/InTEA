@@ -139,6 +139,8 @@ describe('Catálogo de Jogos (RF09)', () => {
           descricao: 'Estimula memória de trabalho e discriminação auditiva.',
           versao: '1.0.0',
           objetivo_clinico: 'desenvolvimento_linguagem',
+          objetivos_clinicos: ['desenvolvimento_linguagem'],
+          gatilhos_suportados: [],
           metricas_suportadas: [
             {
               id_metrica: 'tempo_memorizacao',

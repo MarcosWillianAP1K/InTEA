@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   Dialog,
@@ -18,14 +18,21 @@ import {
 import { Button } from "@/shared/components/ui/button";
 import { useSessionStore } from "@/features/sessao/store/sessionStore";
 import { useSessionSync } from "@/features/sessao/hooks/useSessionSync";
+import type { ConfiguracaoSessao } from "@/features/sessao/types";
 import { usePacienteStore } from "@/features/paciente/store/paciente.store";
 import { sessaoService } from "@/features/sessao/services/sessao.service";
 import { jogosService } from "@/features/jogos/services/jogos.service";
+import type { ManifestoJogo } from "@/features/jogos/types/jogos.types";
 import { SessionSocketManager } from "@/core/web.socket";
-import { FormularioContextoDDA } from "./FormularioContextoDDA";
+import {
+  FormularioContextoDDA,
+  CODIGOS_GATILHOS_CATALOGADOS,
+  CODIGOS_OBJETIVOS_CATALOGADOS,
+} from "./FormularioContextoDDA";
 import { Badge } from "@/shared/components/ui/badge";
 import { toast } from "sonner";
 import {
+  AlertCircle,
   Brain,
   Cast,
   Loader2,
@@ -36,6 +43,67 @@ import {
   User,
   Gamepad2,
 } from "lucide-react";
+
+const OBJETIVO_CLINICO_FALLBACK = "foco_atencional";
+
+interface CapacidadesJogo {
+  gatilhosDisponiveis: string[];
+  objetivosDisponiveis: string[];
+  objetivoPrincipal?: string;
+  restringeGatilhos: boolean;
+  restringeObjetivos: boolean;
+}
+
+const CAPACIDADES_PADRAO: CapacidadesJogo = {
+  gatilhosDisponiveis: [...CODIGOS_GATILHOS_CATALOGADOS],
+  objetivosDisponiveis: [...CODIGOS_OBJETIVOS_CATALOGADOS],
+  objetivoPrincipal: OBJETIVO_CLINICO_FALLBACK,
+  restringeGatilhos: false,
+  restringeObjetivos: false,
+};
+
+function extrairCapacidadesManifesto(manifesto: ManifestoJogo | null): CapacidadesJogo {
+  if (!manifesto) {
+    return CAPACIDADES_PADRAO;
+  }
+
+  const temObjetivos =
+    Array.isArray(manifesto.objetivos_clinicos) && manifesto.objetivos_clinicos.length > 0;
+  const temCampoGatilhos = Array.isArray(manifesto.gatilhos_suportados);
+  const pareceJogoAntigoDoBackend =
+    Array.isArray(manifesto.objetivos_clinicos) &&
+    manifesto.objetivos_clinicos.length === 0 &&
+    Array.isArray(manifesto.gatilhos_suportados) &&
+    manifesto.gatilhos_suportados.length === 0;
+
+  if (pareceJogoAntigoDoBackend) {
+    return {
+      ...CAPACIDADES_PADRAO,
+      objetivoPrincipal: manifesto.objetivo_clinico || OBJETIVO_CLINICO_FALLBACK,
+    };
+  }
+
+  const objetivosDisponiveis = temObjetivos
+    ? [...(manifesto.objetivos_clinicos ?? [])]
+    : [...CODIGOS_OBJETIVOS_CATALOGADOS];
+
+  const gatilhosDisponiveis = temCampoGatilhos
+    ? [...(manifesto.gatilhos_suportados ?? [])]
+    : [...CODIGOS_GATILHOS_CATALOGADOS];
+
+  const objetivoPrincipal =
+    manifesto.objetivo_clinico && objetivosDisponiveis.includes(manifesto.objetivo_clinico)
+      ? manifesto.objetivo_clinico
+      : objetivosDisponiveis[0] || OBJETIVO_CLINICO_FALLBACK;
+
+  return {
+    gatilhosDisponiveis,
+    objetivosDisponiveis,
+    objetivoPrincipal,
+    restringeGatilhos: temCampoGatilhos,
+    restringeObjetivos: temObjetivos,
+  };
+}
 
 function NavigateExec({ to }: { to: string }) {
   const navigate = useNavigate();
@@ -115,6 +183,10 @@ export function ModalPreSessao() {
   const listaPacientes = Object.values(patients);
 
   const [jogosDisponiveis, setJogosDisponiveis] = useState<Array<{ id: string; titulo: string }>>([]);
+  const [capacidades, setCapacidades] = useState<CapacidadesJogo>(CAPACIDADES_PADRAO);
+  const capacidadesRef = useRef<CapacidadesJogo>(CAPACIDADES_PADRAO);
+  const [carregandoCapacidades, setCarregandoCapacidades] = useState(false);
+  const [erroManifesto, setErroManifesto] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [criandoSessao, setCriandoSessao] = useState(false);
   const [iniciando, setIniciando] = useState(false);
@@ -127,7 +199,7 @@ export function ModalPreSessao() {
     }
   }, [isModalAberto, fetchPatients]);
 
-  // Carrega catálogo de jogos para permitir troca ou seleção inicial
+  // Carrega catálogo de jogos ativos para permitir troca ou seleção inicial
   useEffect(() => {
     if (isModalAberto) {
       let isMounted = true;
@@ -135,7 +207,12 @@ export function ModalPreSessao() {
         .listar()
         .then((res) => {
           if (!isMounted) return;
-          const formatados = (res || []).map((j) => ({
+          const ativos = (res || []).filter((j) => {
+            const raw = j as { status_jogo?: string; status?: string };
+            const statusJogo = raw.status_jogo ?? raw.status;
+            return !statusJogo || statusJogo === "ativo";
+          });
+          const formatados = ativos.map((j) => ({
             id: String(j.id),
             titulo: j.titulo || j.nome || "Jogo",
           }));
@@ -150,6 +227,84 @@ export function ModalPreSessao() {
       };
     }
   }, [isModalAberto, config?.jogoId, selecionarJogo]);
+
+  // Carrega capacidades declaradas no manifesto do jogo selecionado e reconcilia a seleção atual
+  useEffect(() => {
+    const jogoId = config?.jogoId;
+    if (!isModalAberto || !jogoId) {
+      setCapacidades(CAPACIDADES_PADRAO);
+      capacidadesRef.current = CAPACIDADES_PADRAO;
+      setCarregandoCapacidades(false);
+      setErroManifesto(null);
+      return;
+    }
+
+    let ativo = true;
+    setCarregandoCapacidades(true);
+    setErroManifesto(null);
+
+    void jogosService
+      .obterManifesto(jogoId)
+      .then((manifesto) => {
+        if (!ativo) return;
+        const novas = extrairCapacidadesManifesto(manifesto);
+        setCapacidades(novas);
+        capacidadesRef.current = novas;
+
+        const configAtual = useSessionStore.getState().config;
+        if (!configAtual) return;
+
+        const patch: Partial<ConfiguracaoSessao> = {};
+
+        if (novas.restringeGatilhos) {
+          const gatilhosAtuais = configAtual.gatilhosEvitar ?? [];
+          const gatilhosValidos = gatilhosAtuais.filter((g) =>
+            novas.gatilhosDisponiveis.includes(g),
+          );
+          if (
+            gatilhosValidos.length !== gatilhosAtuais.length ||
+            gatilhosValidos.some((g, i) => g !== gatilhosAtuais[i])
+          ) {
+            patch.gatilhosEvitar = gatilhosValidos;
+          }
+        }
+
+        if (novas.restringeObjetivos) {
+          const objetivoAtual = configAtual.objetivoClinico;
+          if (!objetivoAtual || !novas.objetivosDisponiveis.includes(objetivoAtual)) {
+            const substituto =
+              novas.objetivoPrincipal &&
+              novas.objetivosDisponiveis.includes(novas.objetivoPrincipal)
+                ? novas.objetivoPrincipal
+                : novas.objetivosDisponiveis[0] || OBJETIVO_CLINICO_FALLBACK;
+            if (substituto !== objetivoAtual) {
+              patch.objetivoClinico = substituto;
+            }
+          }
+        }
+
+        if (Object.keys(patch).length > 0) {
+          configurarParametros(patch);
+        }
+      })
+      .catch(() => {
+        if (!ativo) return;
+        setCapacidades(CAPACIDADES_PADRAO);
+        capacidadesRef.current = CAPACIDADES_PADRAO;
+        setErroManifesto(
+          "Não foi possível carregar as capacidades do jogo. Exibindo o catálogo completo.",
+        );
+      })
+      .finally(() => {
+        if (ativo) {
+          setCarregandoCapacidades(false);
+        }
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [isModalAberto, config?.jogoId, configurarParametros]);
 
   // Inicializa paciente padrão a partir da store de pacientes caso não esteja definido
   useEffect(() => {
@@ -180,15 +335,44 @@ export function ModalPreSessao() {
         const sugerido = await sessaoService.obterContextoSugerido(idPaciente);
         if (!isMounted || !sugerido) return;
 
+        const caps = capacidadesRef.current;
+        const configAtual = useSessionStore.getState().config;
+
+        const gatilhosBase =
+          sugerido.gatilhos_a_evitar && sugerido.gatilhos_a_evitar.length > 0
+            ? sugerido.gatilhos_a_evitar
+            : configAtual?.gatilhosEvitar || ["som_alto", "luz_piscante"];
+
+        const gatilhosFiltrados = caps.restringeGatilhos
+          ? gatilhosBase.filter((g) => caps.gatilhosDisponiveis.includes(g))
+          : gatilhosBase;
+
+        const objetivoAtual = configAtual?.objetivoClinico;
+        const objetivoPadraoJogo =
+          caps.objetivoPrincipal || caps.objetivosDisponiveis[0] || OBJETIVO_CLINICO_FALLBACK;
+
+        let objetivoFinal: string;
+        if (caps.restringeObjetivos) {
+          if (
+            sugerido.objetivo_terapeutico &&
+            caps.objetivosDisponiveis.includes(sugerido.objetivo_terapeutico)
+          ) {
+            objetivoFinal = sugerido.objetivo_terapeutico;
+          } else if (objetivoAtual && caps.objetivosDisponiveis.includes(objetivoAtual)) {
+            objetivoFinal = objetivoAtual;
+          } else {
+            objetivoFinal = objetivoPadraoJogo;
+          }
+        } else {
+          objetivoFinal =
+            sugerido.objetivo_terapeutico || objetivoAtual || OBJETIVO_CLINICO_FALLBACK;
+        }
+
         configurarParametros({
-          gatilhosEvitar:
-            sugerido.gatilhos_a_evitar && sugerido.gatilhos_a_evitar.length > 0
-              ? sugerido.gatilhos_a_evitar
-              : config?.gatilhosEvitar || ["som_alto", "luz_piscante"],
+          gatilhosEvitar: gatilhosFiltrados,
           nivelEstresseInicial:
-            sugerido.estresse_inicial ?? config?.nivelEstresseInicial ?? 1,
-          objetivoClinico:
-            sugerido.objetivo_terapeutico || config?.objetivoClinico || "Foco Atencional",
+            sugerido.estresse_inicial ?? configAtual?.nivelEstresseInicial ?? 1,
+          objetivoClinico: objetivoFinal,
         });
       } catch {
         // Preserva os parâmetros já configurados localmente
@@ -264,6 +448,11 @@ export function ModalPreSessao() {
     limparErro();
 
     try {
+      const objetivoPadrao =
+        capacidades.objetivoPrincipal ||
+        capacidades.objetivosDisponiveis[0] ||
+        OBJETIVO_CLINICO_FALLBACK;
+      const objetivoEnviado = config.objetivoClinico || objetivoPadrao;
       const codigoGerado = await sessaoService.gerarCodigoPareamento();
       const sessaoCriada = await sessaoService.iniciarSessao({
         jogo_id: jogoId,
@@ -272,14 +461,14 @@ export function ModalPreSessao() {
         codigo_pareamento: codigoGerado,
         nivel_estresse_inicial: isModoLivre ? undefined : (config.nivelEstresseInicial ?? 1),
         gatilhos_sensoriais_evitar: isModoLivre ? [] : (config.gatilhosEvitar ?? []),
-        objetivo_clinico: isModoLivre ? undefined : (config.objetivoClinico || "Foco Atencional"),
+        objetivo_clinico: isModoLivre ? undefined : objetivoEnviado,
         usar_fallback_padrao: isModoLivre ? undefined : Boolean(config.usarFallbackPadrao),
         contexto_dda_json: isModoLivre
           ? undefined
           : {
               estresse_inicial: config.nivelEstresseInicial ?? 1,
               gatilhos_a_evitar: config.gatilhosEvitar ?? [],
-              objetivo_clinico: config.objetivoClinico || "Foco Atencional",
+              objetivo_clinico: objetivoEnviado,
               usar_fallback_padrao: Boolean(config.usarFallbackPadrao),
             },
         status_sessao: "aguardando_pareamento",
@@ -342,6 +531,11 @@ export function ModalPreSessao() {
 
       if (!idSessaoFinal) {
         const isModoLivre = !pacienteId || pacienteId === "modo-livre";
+        const objetivoPadrao =
+          capacidades.objetivoPrincipal ||
+          capacidades.objetivosDisponiveis[0] ||
+          OBJETIVO_CLINICO_FALLBACK;
+        const objetivoEnviado = config.objetivoClinico || objetivoPadrao;
         const sessaoCriada = await sessaoService.iniciarSessao({
           jogo_id: config.jogoId,
           paciente_id: isModoLivre ? null : pacienteId,
@@ -349,14 +543,14 @@ export function ModalPreSessao() {
           codigo_pareamento: pareamento.sessionToken,
           nivel_estresse_inicial: isModoLivre ? undefined : (config.nivelEstresseInicial ?? 1),
           gatilhos_sensoriais_evitar: isModoLivre ? [] : (config.gatilhosEvitar ?? []),
-          objetivo_clinico: isModoLivre ? undefined : (config.objetivoClinico || "Foco Atencional"),
+          objetivo_clinico: isModoLivre ? undefined : objetivoEnviado,
           usar_fallback_padrao: isModoLivre ? undefined : Boolean(config.usarFallbackPadrao),
           contexto_dda_json: isModoLivre
             ? undefined
             : {
                 estresse_inicial: config.nivelEstresseInicial ?? 1,
                 gatilhos_a_evitar: config.gatilhosEvitar ?? [],
-                objetivo_clinico: config.objetivoClinico || "Foco Atencional",
+                objetivo_clinico: objetivoEnviado,
                 usar_fallback_padrao: Boolean(config.usarFallbackPadrao),
               },
           dispositivo_info: pareamento.dispositivo
@@ -561,16 +755,37 @@ export function ModalPreSessao() {
                     </p>
                   </div>
                 ) : (
-                  <FormularioContextoDDA
-                    nivelEstresse={nivelEstresse}
-                    onNivelEstresseChange={handleNivelEstresseChange}
-                    gatilhosAtivos={gatilhosAtivos}
-                    onToggleGatilho={handleToggleGatilho}
-                    objetivoClinico={config.objetivoClinico || "Foco Atencional"}
-                    onObjetivoClinicoChange={(obj) => configurarParametros({ objetivoClinico: obj })}
-                    usarFallback={Boolean(config.usarFallbackPadrao)}
-                    onToggleFallback={(usar) => configurarParametros({ usarFallbackPadrao: usar })}
-                  />
+                  <div className="flex flex-col gap-2.5">
+                    {erroManifesto && (
+                      <div
+                        role="status"
+                        data-testid="aviso-erro-manifesto"
+                        className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground"
+                      >
+                        <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+                        <span className="wrap-break-word">{erroManifesto}</span>
+                      </div>
+                    )}
+                    <FormularioContextoDDA
+                      nivelEstresse={nivelEstresse}
+                      onNivelEstresseChange={handleNivelEstresseChange}
+                      gatilhosAtivos={gatilhosAtivos}
+                      onToggleGatilho={handleToggleGatilho}
+                      objetivoClinico={
+                        config.objetivoClinico ||
+                        capacidades.objetivoPrincipal ||
+                        capacidades.objetivosDisponiveis[0] ||
+                        OBJETIVO_CLINICO_FALLBACK
+                      }
+                      onObjetivoClinicoChange={(obj) => configurarParametros({ objetivoClinico: obj })}
+                      gatilhosDisponiveis={capacidades.gatilhosDisponiveis}
+                      objetivosDisponiveis={capacidades.objetivosDisponiveis}
+                      nomeJogo={config.jogoTitulo}
+                      carregandoCapacidades={carregandoCapacidades}
+                      usarFallback={Boolean(config.usarFallbackPadrao)}
+                      onToggleFallback={(usar) => configurarParametros({ usarFallbackPadrao: usar })}
+                    />
+                  </div>
                 )}
               </div>
 

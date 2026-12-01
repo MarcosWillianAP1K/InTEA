@@ -71,6 +71,27 @@ interface RawJogoPayload extends Partial<Jogo> {
   manifesto_json?: Jogo["manifesto_json"];
 }
 
+function normalizarManifesto(manifesto: ManifestoJogo): ManifestoJogo {
+  if (manifesto.metricasSuportadas) {
+    return manifesto;
+  }
+
+  const metricasSuportadas: MetricaSuportada[] = (manifesto.metricas_suportadas ?? []).map((m) => ({
+    id_metrica: m.id_metrica,
+    nome: m.nome || m.id_metrica,
+    tipo: (m.tipo_metrica || m.tipo || "numerica") as TipoMetrica,
+    tipo_metrica: m.tipo_metrica || m.tipo,
+    unidade: m.unidade,
+    valores: m.valores,
+    descricao: m.descricao || m.nome || m.id_metrica,
+  }));
+
+  return {
+    ...manifesto,
+    metricasSuportadas,
+  };
+}
+
 function normalizarJogoSeNecessario(jogo: RawJogoPayload): Jogo {
   if (!jogo) return jogo;
 
@@ -105,15 +126,31 @@ function normalizarJogoSeNecessario(jogo: RawJogoPayload): Jogo {
     descricao: m.descricao || m.nome || m.id_metrica,
   }));
 
-  const manifesto: ManifestoJogo = raw.manifesto || {
-    id_jogo: raw.manifesto_json?.id_jogo || String(raw.id),
-    nome: titulo,
-    versao,
-    descricaoClinica,
-    objetivoTerapeutico,
-    objetivo_clinico: objetivoCodigo ?? undefined,
-    metricasSuportadas,
-  };
+  const objetivosClinicos =
+    raw.manifesto?.objetivos_clinicos ?? raw.manifesto_json?.objetivos_clinicos;
+  const gatilhosSuportados =
+    raw.manifesto?.gatilhos_suportados ?? raw.manifesto_json?.gatilhos_suportados;
+
+  const manifesto: ManifestoJogo = raw.manifesto
+    ? {
+        ...normalizarManifesto(raw.manifesto),
+        ...(objetivosClinicos !== undefined ? { objetivos_clinicos: objetivosClinicos } : {}),
+        ...(gatilhosSuportados !== undefined ? { gatilhos_suportados: gatilhosSuportados } : {}),
+      }
+    : {
+        id_jogo: raw.manifesto_json?.id_jogo || String(raw.id),
+        nome: titulo,
+        versao,
+        descricaoClinica,
+        objetivoTerapeutico,
+        objetivo_clinico: objetivoCodigo ?? undefined,
+        ...(objetivosClinicos !== undefined ? { objetivos_clinicos: objetivosClinicos } : {}),
+        ...(gatilhosSuportados !== undefined ? { gatilhos_suportados: gatilhosSuportados } : {}),
+        metricasSuportadas,
+        ...(raw.manifesto_json?.metricas_suportadas
+          ? { metricas_suportadas: raw.manifesto_json.metricas_suportadas }
+          : {}),
+      };
 
   return {
     ...jogo,
@@ -224,22 +261,22 @@ export const jogosService = {
 
         if (resposta && "data" in resposta && resposta.data) {
           const d = resposta.data;
+          if ("manifesto" in d && d.manifesto) {
+            return normalizarManifesto(d.manifesto);
+          }
           if ("jogo" in d && d.jogo) {
             return normalizarJogoSeNecessario(d.jogo).manifesto ?? null;
-          }
-          if ("manifesto" in d && d.manifesto) {
-            return normalizarJogoSeNecessario(d as Jogo).manifesto ?? d.manifesto;
           }
           if ("manifesto_json" in d && d.manifesto_json) {
             return normalizarJogoSeNecessario(d as Jogo).manifesto ?? null;
           }
           if ("metricasSuportadas" in d || "metricas_suportadas" in d) {
-            return d as ManifestoJogo;
+            return normalizarManifesto(d as ManifestoJogo);
           }
           return normalizarJogoSeNecessario(d as Jogo).manifesto ?? null;
         }
         if (resposta && ("metricasSuportadas" in resposta || "metricas_suportadas" in resposta)) {
-          return resposta as ManifestoJogo;
+          return normalizarManifesto(resposta as ManifestoJogo);
         }
         return resposta
           ? normalizarJogoSeNecessario(resposta as Jogo).manifesto ?? null

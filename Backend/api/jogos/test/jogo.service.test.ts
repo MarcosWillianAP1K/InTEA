@@ -82,6 +82,8 @@ describe('JogoService — Camada de Domínio, Manifesto e Regras Clínicas', () 
         descricao: 'Jogo para regulação sensorial',
         versao: '1.0.0',
         status_jogo: 'ativo',
+        objetivos_clinicos: ['integracao_sensorial'],
+        gatilhos_suportados: [],
         metricas_suportadas: [
           { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', agregacao: 'media', unidade: 'ms' },
         ],

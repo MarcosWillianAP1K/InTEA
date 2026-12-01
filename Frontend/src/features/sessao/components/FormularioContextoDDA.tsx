@@ -18,6 +18,10 @@ export interface FormularioContextoDDAProps {
   onToggleGatilho: (g: string) => void;
   objetivoClinico?: string;
   onObjetivoClinicoChange?: (obj: string) => void;
+  gatilhosDisponiveis?: string[];
+  objetivosDisponiveis?: string[];
+  nomeJogo?: string;
+  carregandoCapacidades?: boolean;
   usarFallback?: boolean;
   onToggleFallback?: (val: boolean) => void;
   desabilitado?: boolean;
@@ -35,12 +39,23 @@ export const GATILHOS_CATALOGADOS = [
 ] as const;
 
 export const OBJETIVOS_CLINICOS = [
-  { valor: "Foco Atencional", rotulo: "Foco Atencional", descricao: "Sustentação e alternância de atenção" },
-  { valor: "Regulação Emocional", rotulo: "Regulação Emocional", descricao: "Tolerância à frustração e autorregulação" },
-  { valor: "Coordenação Motora", rotulo: "Coordenação Motora", descricao: "Destreza fina, ritmo e tempo de resposta" },
-  { valor: "Interação Social", rotulo: "Interação Social", descricao: "Engajamento, trocas de turno e cooperação" },
-  { valor: "Comunicação e Linguagem", rotulo: "Comunicação e Linguagem", descricao: "Reconhecimento léxico e intenção comunicativa" },
+  { codigo: "foco_atencional", rotulo: "Foco atencional", descricao: "Sustentação e alternância de atenção" },
+  { codigo: "regulacao_emocional", rotulo: "Regulação emocional", descricao: "Tolerância à frustração e autorregulação" },
+  { codigo: "coordenacao_motora", rotulo: "Coordenação motora", descricao: "Destreza fina, ritmo e tempo de resposta" },
+  { codigo: "interacao_social", rotulo: "Interação social", descricao: "Engajamento, trocas de turno e cooperação" },
+  { codigo: "desenvolvimento_linguagem", rotulo: "Desenvolvimento de linguagem", descricao: "Reconhecimento léxico e intenção comunicativa" },
+  { codigo: "simulacao_rotina", rotulo: "Simulação de rotina", descricao: "Sequenciamento de etapas e previsibilidade cotidiana" },
+  { codigo: "atividades_vida_diaria", rotulo: "Atividades de vida diária", descricao: "Autonomia em tarefas funcionais do dia a dia" },
+  { codigo: "integracao_sensorial", rotulo: "Integração sensorial", descricao: "Processamento e modulação de estímulos sensoriais" },
 ] as const;
+
+export const CODIGOS_GATILHOS_CATALOGADOS: readonly string[] = GATILHOS_CATALOGADOS.map(
+  (g) => g.codigo,
+);
+
+export const CODIGOS_OBJETIVOS_CATALOGADOS: readonly string[] = OBJETIVOS_CLINICOS.map(
+  (o) => o.codigo,
+);
 
 // ============================================================================
 // COMPONENTE: FormularioContextoDDA
@@ -59,14 +74,35 @@ export function FormularioContextoDDA({
   onNivelEstresseChange,
   gatilhosAtivos,
   onToggleGatilho,
-  objetivoClinico = "Foco Atencional",
+  objetivoClinico = "foco_atencional",
   onObjetivoClinicoChange,
+  gatilhosDisponiveis,
+  objetivosDisponiveis,
+  nomeJogo,
+  carregandoCapacidades = false,
   usarFallback = false,
   onToggleFallback,
   desabilitado = false,
   className = "",
 }: FormularioContextoDDAProps) {
   const camposDesabilitados = desabilitado || usarFallback;
+
+  const gatilhosFiltrados =
+    gatilhosDisponiveis === undefined
+      ? GATILHOS_CATALOGADOS
+      : GATILHOS_CATALOGADOS.filter((g) => gatilhosDisponiveis.includes(g.codigo));
+
+  const objetivosFiltrados =
+    objetivosDisponiveis === undefined
+      ? OBJETIVOS_CLINICOS
+      : OBJETIVOS_CLINICOS.filter((o) => objetivosDisponiveis.includes(o.codigo));
+
+  const codigosGatilhosFiltrados = new Set<string>(gatilhosFiltrados.map((g) => g.codigo));
+  const totalGatilhosSelecionados = gatilhosAtivos.filter((g) =>
+    codigosGatilhosFiltrados.has(g),
+  ).length;
+
+  const nomeJogoExibido = nomeJogo?.trim();
 
   // Classificação semântica do nível de estresse
   function getSemanticaEstresse(nivel: number): {
@@ -91,29 +127,39 @@ export function FormularioContextoDDA({
       className={`flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-5 shadow-xs ${className}`}
     >
       {/* Cabeçalho do Bloco DDA */}
-      <div className="flex items-center justify-between border-b border-border/60 pb-3">
-        <div className="flex items-center gap-2.5 text-primary">
-          <Brain className="h-5 w-5 stroke-[2.2]" />
-          <h3 className="text-base font-bold text-foreground tracking-tight">
-            Contexto Clínico DDA (Pré-Sessão)
-          </h3>
+      <div className="flex flex-col gap-1.5 border-b border-border/60 pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-primary">
+            <Brain className="h-5 w-5 stroke-[2.2]" />
+            <h3 className="text-base font-bold text-foreground tracking-tight">
+              Contexto Clínico DDA (Pré-Sessão)
+            </h3>
+          </div>
+
+          {/* Alternador / Fallback Parametrizado (Figura 5) */}
+          {onToggleFallback && (
+            <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                data-testid="toggle-fallback-dda"
+                checked={usarFallback}
+                onChange={(e) => onToggleFallback(e.target.checked)}
+                disabled={desabilitado}
+                className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer disabled:cursor-not-allowed"
+              />
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              <span>Usar Parâmetros Padrão Homologados</span>
+            </label>
+          )}
         </div>
 
-        {/* Alternador / Fallback Parametrizado (Figura 5) */}
-        {onToggleFallback && (
-          <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none">
-            <input
-              type="checkbox"
-              data-testid="toggle-fallback-dda"
-              checked={usarFallback}
-              onChange={(e) => onToggleFallback(e.target.checked)}
-              disabled={desabilitado}
-              className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer disabled:cursor-not-allowed"
-            />
-            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-            <span>Usar Parâmetros Padrão Homologados</span>
-          </label>
-        )}
+        <p
+          data-testid="nota-capacidades-jogo"
+          className="text-xs text-muted-foreground wrap-break-word"
+        >
+          Gatilhos e objetivos declarados pelo jogo{" "}
+          {nomeJogoExibido ? nomeJogoExibido : "selecionado"}. Mudam conforme o jogo escolhido.
+        </p>
       </div>
 
       {usarFallback && (
@@ -189,43 +235,69 @@ export function FormularioContextoDDA({
               (Estímulos que o Agente de IA deve suprimir em tempo real)
             </span>
           </div>
-          <span className="text-xs text-muted-foreground">
-            {gatilhosAtivos.length} selecionado(s)
+          <span
+            data-testid="contador-gatilhos-dda"
+            className="text-xs text-muted-foreground"
+          >
+            {totalGatilhosSelecionados} selecionado(s)
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-          {GATILHOS_CATALOGADOS.map(({ codigo, nome, icone: Icone, descricao }) => {
-            const ativo = gatilhosAtivos.includes(codigo);
-            return (
-              <button
-                key={codigo}
-                type="button"
-                onClick={() => onToggleGatilho(codigo)}
-                disabled={camposDesabilitados}
-                className={`min-h-11 min-w-11 flex items-center gap-2.5 p-3 rounded-xl border text-xs text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                  ativo
-                    ? "bg-destructive/15 text-destructive border-destructive/30 font-semibold shadow-xs"
-                    : "bg-background text-muted-foreground border-border hover:bg-accent hover:text-foreground"
-                }`}
-                aria-pressed={ativo}
-                title={descricao}
-              >
-                <div
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                    ativo ? "bg-destructive/20 text-destructive" : "bg-muted text-muted-foreground"
+        {carregandoCapacidades ? (
+          <div
+            data-testid="skeleton-gatilhos-dda"
+            className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2"
+            aria-busy="true"
+            aria-label="Carregando gatilhos suportados pelo jogo"
+          >
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="min-h-11 rounded-xl border border-border bg-muted/60 animate-pulse p-3"
+              />
+            ))}
+          </div>
+        ) : gatilhosFiltrados.length === 0 ? (
+          <p
+            data-testid="gatilhos-vazio-dda"
+            className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-3 text-xs text-muted-foreground"
+          >
+            Este jogo não tem estímulos ajustáveis.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+            {gatilhosFiltrados.map(({ codigo, nome, icone: Icone, descricao }) => {
+              const ativo = gatilhosAtivos.includes(codigo);
+              return (
+                <button
+                  key={codigo}
+                  type="button"
+                  onClick={() => onToggleGatilho(codigo)}
+                  disabled={camposDesabilitados}
+                  className={`min-h-11 min-w-11 flex items-center gap-2.5 p-3 rounded-xl border text-xs text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                    ativo
+                      ? "bg-destructive/15 text-destructive border-destructive/30 font-semibold shadow-xs"
+                      : "bg-background text-muted-foreground border-border hover:bg-accent hover:text-foreground"
                   }`}
+                  aria-pressed={ativo}
+                  title={descricao}
                 >
-                  <Icone className="h-4 w-4" />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="truncate">{nome}</span>
-                  <span className="text-[10px] text-muted-foreground truncate">{descricao}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  <div
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                      ativo ? "bg-destructive/20 text-destructive" : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    <Icone className="h-4 w-4" />
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="truncate">{nome}</span>
+                    <span className="text-[10px] text-muted-foreground truncate">{descricao}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 3. SELETOR DE OBJETIVO CLÍNICO DA SESSÃO */}
@@ -244,20 +316,29 @@ export function FormularioContextoDDA({
         </div>
 
         <div className="relative">
-          <select
-            id="select-objetivo-clinico"
-            data-testid="select-objetivo-clinico"
-            value={objetivoClinico}
-            onChange={(e) => onObjetivoClinicoChange?.(e.target.value)}
-            disabled={camposDesabilitados}
-            className="w-full min-h-11 rounded-xl border border-border bg-background px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {OBJETIVOS_CLINICOS.map((obj) => (
-              <option key={obj.valor} value={obj.valor}>
-                {obj.rotulo} — {obj.descricao}
-              </option>
-            ))}
-          </select>
+          {carregandoCapacidades ? (
+            <div
+              data-testid="skeleton-objetivo-dda"
+              className="w-full min-h-11 rounded-xl border border-border bg-muted/60 animate-pulse"
+              aria-busy="true"
+              aria-label="Carregando objetivos suportados pelo jogo"
+            />
+          ) : (
+            <select
+              id="select-objetivo-clinico"
+              data-testid="select-objetivo-clinico"
+              value={objetivoClinico}
+              onChange={(e) => onObjetivoClinicoChange?.(e.target.value)}
+              disabled={camposDesabilitados}
+              className="w-full min-h-11 rounded-xl border border-border bg-background px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {objetivosFiltrados.map((obj) => (
+                <option key={obj.codigo} value={obj.codigo}>
+                  {obj.rotulo} — {obj.descricao}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
     </div>

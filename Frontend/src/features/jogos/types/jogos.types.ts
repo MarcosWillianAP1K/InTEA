@@ -58,6 +58,8 @@ export interface ManifestoJogo {
   descricaoClinica?: string;
   objetivoTerapeutico?: string;
   objetivo_clinico?: string;
+  objetivos_clinicos?: string[];
+  gatilhos_suportados?: string[];
   foco_pedagogico?: string;
   faixaEtaria?: string;
   faixa_etaria?: string;

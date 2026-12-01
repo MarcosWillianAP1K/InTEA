@@ -10,6 +10,16 @@ import { validarUUID } from '../../../core/utils/validators.js';
 import { PacienteServiceError } from '../../paciente/services/paciente.service.js';
 import { RelatorioIAContrato } from '../models/relatorio.model.js';
 import { classificarGatilhos, CODIGOS_GATILHO, GATILHOS_SENSORIAIS, type CodigoGatilho } from '../models/gatilho-sensorial.js';
+import { codigoDoObjetivo } from '../../jogos/models/objetivo-clinico.js';
+
+/** Contexto pedido para um gatilho ou objetivo que o jogo não declara no manifesto (422). */
+export class ContextoDdaIncompativelError extends Error {}
+
+/** O que o manifesto do jogo declara; null quando o jogo não declara (manifesto anterior à migration 029). */
+export interface CapacidadesJogo {
+  objetivos: string[];
+  gatilhos: string[];
+}
 
 export type NivelEstresseCanonico = 'baixo' | 'medio' | 'alto';
 
@@ -218,6 +228,35 @@ export class SessaoContextoDdaService {
   }
 
   /**
+   * Lê os objetivos e os gatilhos que o manifesto do jogo declara.
+   * Devolve null se o jogo não declara os dois campos ou se o banco não está disponível.
+   */
+  static async obterCapacidadesJogo(jogoId: string): Promise<CapacidadesJogo | null> {
+    if (!jogoId || !SessaoContextoDdaService.deveConsultarSupabase()) return null;
+
+    try {
+      const { data: jogo } = await supabase
+        .from('jogo')
+        .select('manifesto_json')
+        .eq('id', jogoId)
+        .maybeSingle();
+
+      const manifesto = jogo?.manifesto_json as Record<string, unknown> | undefined;
+      const objetivos = manifesto?.objetivos_clinicos;
+      const gatilhos = manifesto?.gatilhos_suportados;
+      if (!Array.isArray(objetivos) || !Array.isArray(gatilhos)) return null;
+
+      return {
+        objetivos: objetivos.filter((o): o is string => typeof o === 'string'),
+        gatilhos: gatilhos.filter((g): g is string => typeof g === 'string'),
+      };
+    } catch (err) {
+      console.error('[SessaoContextoDdaService] Erro ao consultar o manifesto do jogo:', err);
+      return null;
+    }
+  }
+
+  /**
    * Queries the default clinical objective declared in the selected game's manifest.
    */
   static async obterObjetivoPadraoJogo(jogoId: string): Promise<string> {
@@ -254,11 +293,16 @@ export class SessaoContextoDdaService {
     pacienteId: string,
     jogoId: string
   ): Promise<ContextoPacienteContrato2> {
-    const [gatilhos, objetivo] = await Promise.all([
+    const [gatilhos, objetivo, capacidades] = await Promise.all([
       SessaoContextoDdaService.obterGatilhosPaciente(pacienteId),
       SessaoContextoDdaService.obterObjetivoPadraoJogo(jogoId),
+      SessaoContextoDdaService.obterCapacidadesJogo(jogoId),
     ]);
-    const { codigos, textoLivre } = classificarGatilhos(gatilhos);
+    const classificados = classificarGatilhos(gatilhos);
+    const codigos = capacidades
+      ? classificados.codigos.filter((c) => capacidades.gatilhos.includes(c))
+      : classificados.codigos;
+    const { textoLivre } = classificados;
 
     return {
       nivel_estresse_inicial: 'baixo',
@@ -320,13 +364,32 @@ export class SessaoContextoDdaService {
         `Gatilho sensorial desconhecido: ${informados.textoLivre.join(', ')}. Códigos aceitos: ${CODIGOS_GATILHO.join(', ')}.`
       );
     }
-    // Da ficha do paciente vêm os códigos (se o terapeuta não marcou nenhum) e o texto livre, que não pode sumir.
-    const doPaciente = classificarGatilhos(await SessaoContextoDdaService.obterGatilhosPaciente(pacienteId));
-    const gatilhos_sensoriais_evitar = informados.codigos.length > 0 ? informados.codigos : doPaciente.codigos;
+    const capacidades = await SessaoContextoDdaService.obterCapacidadesJogo(jogoId);
+    if (capacidades) {
+      const foraDoJogo = informados.codigos.filter((c) => !capacidades.gatilhos.includes(c));
+      if (foraDoJogo.length > 0) {
+        throw new ContextoDdaIncompativelError(
+          `O jogo não suporta o gatilho: ${foraDoJogo.join(', ')}. Gatilhos do jogo: ${capacidades.gatilhos.join(', ') || 'nenhum'}.`
+        );
+      }
+    }
 
-    let objetivo_clinico = typeof entrada.objetivo_clinico === 'string'
-      ? entrada.objetivo_clinico.trim()
-      : '';
+    // Da ficha do paciente vêm os códigos (se o terapeuta não marcou nenhum) e o texto livre, que não pode sumir.
+    // Dos códigos da ficha ficam só os que o jogo sabe suprimir.
+    const doPaciente = classificarGatilhos(await SessaoContextoDdaService.obterGatilhosPaciente(pacienteId));
+    const doPacienteNoJogo = capacidades
+      ? doPaciente.codigos.filter((c) => capacidades.gatilhos.includes(c))
+      : doPaciente.codigos;
+    const gatilhos_sensoriais_evitar = informados.codigos.length > 0 ? informados.codigos : doPacienteNoJogo;
+
+    // O objetivo trafega como código; o rótulo antigo ("Foco Atencional") é convertido pelo catálogo.
+    const objetivoInformado = typeof entrada.objetivo_clinico === 'string' ? entrada.objetivo_clinico.trim() : '';
+    let objetivo_clinico = objetivoInformado ? (codigoDoObjetivo(objetivoInformado) ?? objetivoInformado) : '';
+    if (objetivo_clinico && capacidades && !capacidades.objetivos.includes(objetivo_clinico)) {
+      throw new ContextoDdaIncompativelError(
+        `O jogo não atende o objetivo '${objetivoInformado}'. Objetivos do jogo: ${capacidades.objetivos.join(', ')}.`
+      );
+    }
 
     if (!objetivo_clinico) {
       objetivo_clinico = await SessaoContextoDdaService.obterObjetivoPadraoJogo(jogoId);

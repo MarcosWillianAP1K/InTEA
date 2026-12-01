@@ -3,6 +3,8 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import { ModalPreSessao } from "../components/ModalPreSessao";
 import { useSessionStore } from "../store/sessionStore";
 import { sessaoService } from "../services/sessao.service";
+import { jogosService } from "@/features/jogos/services/jogos.service";
+import type { Jogo, ManifestoJogo } from "@/features/jogos/types/jogos.types";
 import { toast } from "sonner";
 
 // Socket simulado: sem isso o modal abre conexão real com VITE_WS_URL e o teste depende de o backend estar desligado.
@@ -149,7 +151,7 @@ describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () =>
     expect(toast.error).toHaveBeenCalledWith("Já existe uma sessão ativa para este paciente.");
   });
 
-  it("deve permitir alterar o nível de estresse e alternar gatilhos a evitar", () => {
+  it("deve permitir alterar o nível de estresse e alternar gatilhos a evitar", async () => {
     act(() => {
       useSessionStore.getState().abrirModalPreSessao({
         id: "jogo-1",
@@ -161,7 +163,7 @@ describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () =>
 
     expect(screen.getByTestId("valor-estresse").textContent).toBe("1");
 
-    const gatilhoPressao = screen.getByRole("button", { name: /Pressão de Tempo/i });
+    const gatilhoPressao = await screen.findByRole("button", { name: /Pressão de Tempo/i });
     fireEvent.click(gatilhoPressao);
     expect(useSessionStore.getState().config?.gatilhosEvitar).toContain("pressao_tempo");
 
@@ -360,5 +362,221 @@ describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () =>
       screen.getByText(/partidas em modo livre suprimem a injeção de contexto DDA/i)
     ).toBeDefined();
     expect(screen.queryByTestId("valor-estresse")).toBeNull();
+  });
+
+  it("deve listar apenas jogos com status ativo no seletor de jogos", async () => {
+    const jogosMock: Jogo[] = [
+      {
+        id: "jogo-toque",
+        titulo: "Toque no Alvo",
+        versao: "1.0.0",
+        descricaoClinica: "Atenção e resposta motora",
+        objetivoTerapeutico: "foco_atencional",
+        status_jogo: "ativo",
+        manifesto: { nome: "Toque no Alvo", versao: "1.0.0", metricasSuportadas: [] },
+      },
+      {
+        id: "jogo-breve",
+        titulo: "Labirinto Calmo",
+        versao: "0.1.0",
+        descricaoClinica: "Em desenvolvimento",
+        objetivoTerapeutico: "regulacao_emocional",
+        status_jogo: "em_breve",
+        manifesto: { nome: "Labirinto Calmo", versao: "0.1.0", metricasSuportadas: [] },
+      },
+      {
+        id: "jogo-desativado",
+        titulo: "Jogo Arquivado",
+        versao: "1.0.0",
+        descricaoClinica: "Inativo",
+        objetivoTerapeutico: "interacao_social",
+        status_jogo: "desativado",
+        manifesto: { nome: "Jogo Arquivado", versao: "1.0.0", metricasSuportadas: [] },
+      },
+    ];
+
+    vi.spyOn(jogosService, "listar").mockResolvedValue(jogosMock);
+    vi.spyOn(jogosService, "obterManifesto").mockResolvedValue({
+      nome: "Toque no Alvo",
+      versao: "1.0.0",
+      objetivo_clinico: "foco_atencional",
+      objetivos_clinicos: ["foco_atencional", "coordenacao_motora"],
+      gatilhos_suportados: ["som_alto", "pressao_tempo"],
+      metricasSuportadas: [],
+    });
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao();
+    });
+
+    render(<ModalPreSessao />);
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().config?.jogoId).toBe("jogo-toque");
+    });
+
+    const triggerJogo = await screen.findByTestId("select-jogo-pre-sessao");
+    fireEvent.click(triggerJogo);
+
+    expect(screen.queryByText("Labirinto Calmo")).toBeNull();
+    expect(screen.queryByText("Jogo Arquivado")).toBeNull();
+  });
+
+  it("ao trocar de jogo, descarta gatilhos e objetivo não suportados pelo jogo novo", async () => {
+    const manifestos: Record<string, ManifestoJogo> = {
+      "jogo-a": {
+        nome: "Jogo A",
+        versao: "1.0.0",
+        objetivo_clinico: "interacao_social",
+        objetivos_clinicos: ["interacao_social", "foco_atencional"],
+        gatilhos_suportados: ["som_alto", "luz_piscante", "vibracao"],
+        metricasSuportadas: [],
+      },
+      "jogo-b": {
+        nome: "Jogo B",
+        versao: "1.0.0",
+        objetivo_clinico: "coordenacao_motora",
+        objetivos_clinicos: ["coordenacao_motora", "foco_atencional"],
+        gatilhos_suportados: ["som_alto"],
+        metricasSuportadas: [],
+      },
+    };
+
+    vi.spyOn(jogosService, "obterManifesto").mockImplementation(async (id) => manifestos[id] ?? null);
+    vi.spyOn(sessaoService, "obterContextoSugerido").mockResolvedValue(null);
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({ id: "jogo-a", titulo: "Jogo A" });
+      useSessionStore.getState().configurarParametros({
+        gatilhosEvitar: ["som_alto", "vibracao"],
+        objetivoClinico: "interacao_social",
+      });
+    });
+
+    render(<ModalPreSessao />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Vibração/i })).toBeDefined();
+    });
+
+    act(() => {
+      useSessionStore.getState().selecionarJogo({ id: "jogo-b", titulo: "Jogo B" });
+    });
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().config?.gatilhosEvitar).toEqual(["som_alto"]);
+      expect(useSessionStore.getState().config?.objetivoClinico).toBe("coordenacao_motora");
+    });
+
+    expect(screen.queryByRole("button", { name: /Vibração/i })).toBeNull();
+    const selectObjetivo = screen.getByTestId("select-objetivo-clinico") as HTMLSelectElement;
+    expect(selectObjetivo.value).toBe("coordenacao_motora");
+  });
+
+  it("filtra sugestão do backend pelos gatilhos e objetivos declarados pelo jogo", async () => {
+    vi.spyOn(jogosService, "obterManifesto").mockResolvedValue({
+      nome: "Toque no Alvo",
+      versao: "1.0.0",
+      objetivo_clinico: "foco_atencional",
+      objetivos_clinicos: ["foco_atencional", "coordenacao_motora"],
+      gatilhos_suportados: ["som_alto", "pressao_tempo"],
+      metricasSuportadas: [],
+    });
+    vi.spyOn(sessaoService, "obterContextoSugerido").mockResolvedValue({
+      origem: "ultima_sessao",
+      estresse_inicial: 4,
+      gatilhos_a_evitar: ["som_alto", "vibracao"],
+      objetivo_terapeutico: "interacao_social",
+    });
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-toque",
+        titulo: "Toque no Alvo",
+      });
+      useSessionStore.getState().selecionarPaciente({
+        id: "pac-sugestao",
+        nome: "Lucas Pereira",
+      });
+    });
+
+    render(<ModalPreSessao />);
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().config?.nivelEstresseInicial).toBe(4);
+      expect(useSessionStore.getState().config?.gatilhosEvitar).toEqual(["som_alto"]);
+      expect(useSessionStore.getState().config?.objetivoClinico).toBe("foco_atencional");
+    });
+  });
+
+  it("envia o objetivo clínico como código ao criar a sessão", async () => {
+    vi.spyOn(jogosService, "obterManifesto").mockResolvedValue({
+      nome: "Toque no Alvo",
+      versao: "1.0.0",
+      objetivo_clinico: "foco_atencional",
+      objetivos_clinicos: ["foco_atencional", "coordenacao_motora"],
+      gatilhos_suportados: ["som_alto", "pressao_tempo"],
+      metricasSuportadas: [],
+    });
+    vi.spyOn(sessaoService, "gerarCodigoPareamento").mockResolvedValue("123-456");
+    const spyIniciar = vi.spyOn(sessaoService, "iniciarSessao").mockResolvedValue({
+      id: "uuid-sessao-codigo",
+      terapeuta_id: "terapeuta-1",
+      paciente_id: "pac-001",
+      jogo_id: "jogo-toque",
+      session_token: "123-456",
+      modo_sessao: "sessao_clinica",
+      status_sessao: "aguardando_pareamento",
+    });
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-toque",
+        titulo: "Toque no Alvo",
+      });
+      useSessionStore.getState().selecionarPaciente({
+        id: "pac-001",
+        nome: "Pedro Augusto",
+      });
+    });
+
+    render(<ModalPreSessao />);
+
+    const selectObjetivo = (await screen.findByTestId(
+      "select-objetivo-clinico",
+    )) as HTMLSelectElement;
+    fireEvent.change(selectObjetivo, { target: { value: "coordenacao_motora" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("btn-gerar-pareamento"));
+    });
+
+    await waitFor(() => {
+      expect(spyIniciar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          objetivo_clinico: "coordenacao_motora",
+          contexto_dda_json: expect.objectContaining({
+            objetivo_clinico: "coordenacao_motora",
+          }),
+        }),
+      );
+    });
+  });
+
+  it("mantém catálogo completo e exibe aviso amigável quando falha ao carregar o manifesto", async () => {
+    vi.spyOn(jogosService, "obterManifesto").mockRejectedValue(new Error("Falha de rede"));
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-erro",
+        titulo: "Jogo Instável",
+      });
+    });
+
+    render(<ModalPreSessao />);
+
+    expect(await screen.findByTestId("aviso-erro-manifesto")).toBeDefined();
+    expect(screen.getByRole("button", { name: /Som Alto/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /Vibração/i })).toBeDefined();
   });
 });

@@ -13,6 +13,8 @@ const manifestoToqueNoAlvo: ManifestoJogo = {
   id_jogo: 'toque-alvo-01',
   nome: 'Toque no Alvo',
   versao: '0.1.0',
+  objetivos_clinicos: ['foco_atencional', 'coordenacao_motora'],
+  gatilhos_suportados: ['som_alto', 'luz_piscante'],
   metricas_suportadas: [
     { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
     { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'], agregacao: 'contagem_por_valor', valor_alvo: 'sim' },

@@ -1,4 +1,6 @@
 import { AGREGACOES_POR_TIPO, ManifestoJogo, MetricaManifesto } from '../models/jogo.model.js';
+import { CODIGOS_OBJETIVO_CLINICO } from '../models/objetivo-clinico.js';
+import { CODIGOS_GATILHO } from '../../sessao/models/gatilho-sensorial.js';
 
 export interface ResultadoValidacaoManifesto {
   valido: boolean;
@@ -183,9 +185,37 @@ export class ManifestoValidator {
       erros.push("O campo 'versao' é obrigatório e deve ser uma string não vazia.");
     }
 
-    // 5. Campo opcional: objetivo_clinico (se fornecido, deve ser string)
-    if (m.objetivo_clinico !== undefined && typeof m.objetivo_clinico !== 'string') {
-      erros.push("O campo 'objetivo_clinico', quando informado, deve ser uma string.");
+    // 5. Objetivos e gatilhos: o jogo declara o que atende e quais estímulos sabe suprimir.
+    const objetivos = m.objetivos_clinicos;
+    if (!Array.isArray(objetivos) || objetivos.length === 0) {
+      erros.push(`O campo 'objetivos_clinicos' é obrigatório e deve ser um array não vazio. Códigos aceitos: ${CODIGOS_OBJETIVO_CLINICO.join(', ')}.`);
+    } else {
+      const desconhecidos = objetivos.filter(
+        (o: unknown) => typeof o !== 'string' || !(CODIGOS_OBJETIVO_CLINICO as readonly string[]).includes(o)
+      );
+      if (desconhecidos.length > 0) {
+        erros.push(`Objetivo clínico desconhecido em 'objetivos_clinicos': ${desconhecidos.map(String).join(', ')}. Códigos aceitos: ${CODIGOS_OBJETIVO_CLINICO.join(', ')}.`);
+      }
+    }
+
+    if (m.objetivo_clinico !== undefined) {
+      if (typeof m.objetivo_clinico !== 'string') {
+        erros.push("O campo 'objetivo_clinico', quando informado, deve ser uma string.");
+      } else if (Array.isArray(objetivos) && !objetivos.includes(m.objetivo_clinico)) {
+        erros.push("O 'objetivo_clinico' principal deve estar em 'objetivos_clinicos'.");
+      }
+    }
+
+    const gatilhos = m.gatilhos_suportados;
+    if (!Array.isArray(gatilhos)) {
+      erros.push(`O campo 'gatilhos_suportados' é obrigatório e deve ser um array (vazio se o jogo não ajusta estímulos). Códigos aceitos: ${CODIGOS_GATILHO.join(', ')}.`);
+    } else {
+      const desconhecidos = gatilhos.filter(
+        (g: unknown) => typeof g !== 'string' || !(CODIGOS_GATILHO as readonly string[]).includes(g)
+      );
+      if (desconhecidos.length > 0) {
+        erros.push(`Gatilho desconhecido em 'gatilhos_suportados': ${desconhecidos.map(String).join(', ')}. Códigos aceitos: ${CODIGOS_GATILHO.join(', ')}.`);
+      }
     }
 
     // 6. Campo obrigatório: metricas_suportadas

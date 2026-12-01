@@ -1339,7 +1339,7 @@ Todas as respostas seguem formatos previsíveis:
 - **Headers Requeridos:** `Content-Type: application/json`
 - **Descrição Técnica:**
   - Submete um arquivo ou payload de manifesto para validação formal prévia à homologação no catálogo.
-  - Valida presença de `id_jogo`, `nome`, `versao`, `metricas_suportadas`, tipagem estrita de cada métrica (`numerica` ou `categorica`), `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` e `valor_alvo` opcional (somente com `contagem_por_valor`, devendo existir em `valores`).
+  - Valida presença de `id_jogo`, `nome`, `versao`, `objetivos_clinicos` (códigos do catálogo; `objetivo_clinico`, se vier, precisa estar na lista), `gatilhos_suportados` (códigos do catálogo de gatilhos, pode ser vazio), `metricas_suportadas`, tipagem estrita de cada métrica (`numerica` ou `categorica`), `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` e `valor_alvo` opcional (somente com `contagem_por_valor`, devendo existir em `valores`).
 - **Exemplo de Request Body Válido:**
 
   ```json
@@ -1348,6 +1348,8 @@ Todas as respostas seguem formatos previsíveis:
     "nome": "O Som dos Animais",
     "versao": "2.0.1",
     "objetivo_clinico": "desenvolvimento_linguagem",
+    "objetivos_clinicos": ["desenvolvimento_linguagem"],
+    "gatilhos_suportados": ["som_alto"],
     "metricas_suportadas": [
       {
         "id_metrica": "acertos_consecutivos",
@@ -1573,6 +1575,7 @@ Todas as respostas seguem formatos previsíveis:
     - Se `modo_sessao = "modo_livre"`, `paciente_id` deve ser nulo.
   - **RN03 (Injeção Prévia de Contexto DDA — Contrato 2):** Valida e estrutura os parâmetros pré-sessão (`nivel_estresse_inicial`, `gatilhos_sensoriais_evitar`, `objetivo_clinico`) em estrita aderência ao **Contrato 2 (`contextoPreSessao.json`)**. Aplica mapeamento determinístico para escala de estresse (1..2 $\rightarrow$ `"baixo"`, 3 $\rightarrow$ `"medio"`, 4..5 $\rightarrow$ `"alto"`). Caso os parâmetros sejam omitidos ou `usar_fallback_padrao: true`, aplica o **Fallback Clínico Parametrizado (Figura 5)** herdando os gatilhos cadastrados do paciente e definindo estresse baixo (`1`). Garante que o pacote DDA seja entregue ao socket/jogo no handshake antes do primeiro evento de telemetria contínua.
   - **Gatilhos sensoriais por código:** `gatilhos_sensoriais_evitar` só aceita os códigos do catálogo `Backend/api/sessao/models/gatilho-sensorial.ts`: `som_alto`, `luz_piscante`, `pressao_tempo`, `mudanca_brusca`, `estimulo_visual_excessivo`, `vibracao`. O rótulo da tela (ex.: "Som Alto") também é aceito e convertido. Valor fora do catálogo retorna `400` (`Gatilho sensorial desconhecido: ...`). Texto da anamnese sem código correspondente não é descartado: segue em `gatilhos_texto_livre`, que o terapeuta e o agente leem e o jogo ignora.
+  - **Limite do jogo escolhido:** quando o manifesto declara `gatilhos_suportados` e `objetivos_clinicos`, gatilho marcado fora de `gatilhos_suportados` ou objetivo fora de `objetivos_clinicos` retorna **`422`**. O objetivo trafega como código (`foco_atencional`); o rótulo antigo ("Foco Atencional") é convertido. No fallback, dos gatilhos da ficha ficam só os que o jogo suporta. Jogo sem esses campos (anterior à migration 029) não é filtrado.
   - **RN01 (Bloqueio em Modo Livre):** Partidas em `modo_livre` não admitem calibração clínica de paciente, rejeitando qualquer tentativa com status **`400 Bad Request`**.
   - Cria a sessão no estado `aguardando_pareamento` com TTL de 15 minutos (**RNF03**).
 - **Request Body (JSON):**

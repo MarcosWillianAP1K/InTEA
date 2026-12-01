@@ -8,6 +8,8 @@ describe('Leitura e Validação do Manifesto de Jogos (RNF02)', () => {
     id_jogo: 'game-core-01',
     nome: 'Aventura Cognitiva',
     versao: '1.0.0',
+    objetivos_clinicos: ['foco_atencional'],
+    gatilhos_suportados: ['som_alto'],
     metricas_suportadas: [
       {
         id_metrica: 'tempo_resposta',
@@ -29,6 +31,30 @@ describe('Leitura e Validação do Manifesto de Jogos (RNF02)', () => {
       expect(resultado.erros).toHaveLength(0);
       expect(resultado.manifestoValido).toBeDefined();
       expect(resultado.manifestoValido?.id_jogo).toBe('game-core-01');
+    });
+
+    it('deve exigir objetivos_clinicos e gatilhos_suportados com códigos do catálogo', () => {
+      const semCampos = ManifestoValidator.validar({
+        ...manifestoValido, objetivos_clinicos: undefined, gatilhos_suportados: undefined,
+      });
+      expect(semCampos.valido).toBe(false);
+      expect(semCampos.erros.some((e) => e.includes("'objetivos_clinicos'"))).toBe(true);
+      expect(semCampos.erros.some((e) => e.includes("'gatilhos_suportados'"))).toBe(true);
+
+      const desconhecidos = ManifestoValidator.validar({
+        ...manifestoValido, objetivos_clinicos: ['voar'], gatilhos_suportados: ['cheiro_forte'],
+      });
+      expect(desconhecidos.valido).toBe(false);
+      expect(desconhecidos.erros.some((e) => e.includes('voar'))).toBe(true);
+      expect(desconhecidos.erros.some((e) => e.includes('cheiro_forte'))).toBe(true);
+
+      expect(ManifestoValidator.validar({ ...manifestoValido, gatilhos_suportados: [] }).valido).toBe(true);
+    });
+
+    it('deve rejeitar objetivo_clinico principal fora de objetivos_clinicos', () => {
+      const resultado = ManifestoValidator.validar({ ...manifestoValido, objetivo_clinico: 'regulacao_emocional' });
+      expect(resultado.valido).toBe(false);
+      expect(resultado.erros.some((e) => e.includes("'objetivo_clinico' principal"))).toBe(true);
     });
 
     it('deve rejeitar se o manifesto não for um objeto JSON válido', () => {

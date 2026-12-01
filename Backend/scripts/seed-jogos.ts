@@ -28,11 +28,14 @@ const JOGOS_SEED = [
     nome: 'Aventura das Cores',
     descricao: 'Estimula atenção compartilhada e reconhecimento facial através de interação cromática e emparelhamento de cores.',
     versao: '1.2.0',
+    status_jogo: 'em_breve',
     manifesto_json: {
       id_jogo: 'aventura-das-cores',
       nome: 'Aventura das Cores',
       versao: '1.2.0',
       objetivo_clinico: 'foco_atencional',
+      objetivos_clinicos: ['foco_atencional'],
+      gatilhos_suportados: [],
       metricas_suportadas: [
         { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
         { id_metrica: 'nivel_frustracao', tipo_metrica: 'categorica', valores: ['baixo', 'medio', 'alto'], agregacao: 'contagem_por_valor' }
@@ -43,11 +46,14 @@ const JOGOS_SEED = [
     nome: 'Formas Calmas',
     descricao: 'Foco em pareamento visual e regulação sensorial em ambiente desacelerado.',
     versao: '2.0.0',
+    status_jogo: 'em_breve',
     manifesto_json: {
       id_jogo: 'formas-calmas',
       nome: 'Formas Calmas',
       versao: '2.0.0',
       objetivo_clinico: 'regulacao_emocional',
+      objetivos_clinicos: ['regulacao_emocional'],
+      gatilhos_suportados: [],
       metricas_suportadas: [
         { id_metrica: 'tempo_fixacao', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
         { id_metrica: 'estabilidade_toque', tipo_metrica: 'categorica', valores: ['estavel', 'instavel'], agregacao: 'contagem_por_valor' }
@@ -58,11 +64,14 @@ const JOGOS_SEED = [
     nome: 'Som dos Animais',
     descricao: 'Associação auditivo-visual para desenvolvimento de linguagem e reconhecimento sonoro.',
     versao: '1.0.0',
+    status_jogo: 'em_breve',
     manifesto_json: {
       id_jogo: 'som-dos-animais',
       nome: 'Som dos Animais',
       versao: '1.0.0',
       objetivo_clinico: 'desenvolvimento_linguagem',
+      objetivos_clinicos: ['desenvolvimento_linguagem'],
+      gatilhos_suportados: [],
       metricas_suportadas: [
         { id_metrica: 'precisao_auditiva', tipo_metrica: 'numerica', unidade: 'percentual', agregacao: 'media' },
         { id_metrica: 'tolerancia_sonora', tipo_metrica: 'categorica', valores: ['baixa', 'moderada', 'boa'], agregacao: 'contagem_por_valor' }
@@ -73,11 +82,14 @@ const JOGOS_SEED = [
     nome: 'Visita ao Dentista',
     descricao: 'Simulação de rotina prática para dessensibilização sensorial odontológica, estimulando previsibilidade e autorregulação em consultas reais.',
     versao: '1.0.0',
+    status_jogo: 'em_breve',
     manifesto_json: {
       id_jogo: 'visita-ao-dentista',
       nome: 'Visita ao Dentista',
       versao: '1.0.0',
       objetivo_clinico: 'simulacao_rotina',
+      objetivos_clinicos: ['simulacao_rotina'],
+      gatilhos_suportados: [],
       foco_pedagogico: 'atividades_vida_diaria',
       cooperativo: true,
       adaptativo: true,
@@ -93,11 +105,14 @@ const JOGOS_SEED = [
     nome: 'Ida ao Supermercado / Atacadão',
     descricao: 'Treino prático de compras e interação em ambientes de grande porte, promovendo autonomia, planejamento de lista e tolerância a estímulos cotidianos.',
     versao: '1.0.0',
+    status_jogo: 'em_breve',
     manifesto_json: {
       id_jogo: 'ida-ao-supermercado',
       nome: 'Ida ao Supermercado / Atacadão',
       versao: '1.0.0',
       objetivo_clinico: 'simulacao_rotina',
+      objetivos_clinicos: ['simulacao_rotina'],
+      gatilhos_suportados: [],
       foco_pedagogico: 'atividades_vida_diaria',
       cooperativo: true,
       adaptativo: true,
@@ -118,6 +133,8 @@ const JOGOS_SEED = [
       nome: 'Toque no Alvo',
       versao: '0.1.0',
       objetivo_clinico: 'foco_atencional',
+      objetivos_clinicos: ['foco_atencional', 'coordenacao_motora'],
+      gatilhos_suportados: ['som_alto', 'luz_piscante'],
       metricas_suportadas: [
         { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
         { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'], agregacao: 'contagem_por_valor', valor_alvo: 'sim' },
