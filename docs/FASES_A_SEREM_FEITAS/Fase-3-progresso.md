@@ -1,4 +1,4 @@
-# Fase 3 — Onde paramos (30/11/2026)
+# Fase 3 — Onde paramos (01/12/2026)
 
 > Registro detalhado do andamento da Fase 3 para retomar o trabalho em outra máquina.
 > Decisões e escopo da fase: [Fase-3.md](Fase-3.md). Roteiro geral: [README.md](README.md).
@@ -7,13 +7,15 @@
 
 | Peça | Situação | Onde está salvo |
 |---|---|---|
-| Projeto Unity "Toque no Alvo" | Loop do jogo pronto; camada de rede pronta e testada de ponta a ponta | GitHub `Toque_no_Alvo-InTEA`, branch `main`, commit `79e0c6a` |
+| Projeto Unity "Toque no Alvo" | Jogo completo: telas, pareamento na tela, fila de telemetria, comandos do Cockpit, área dos pais, feedback; APK e `.exe` gerados. **Falta testar no celular** | GitHub `Toque_no_Alvo-InTEA`, branch `fase-3-telas` |
 | InTEA: agregação declarada no manifesto | Pronta e testada (backend + Cockpit + histórico + docs) | GitHub `InTEA`, branch `Fase-3` |
-| Migration `028_agregacao_metricas_manifesto.sql` | Escrita, **ainda não aplicada no Supabase** | `Database/migrations/` |
+| InTEA: status da sessão para o jogo | `status_sessao_atualizado` na sala e `status_sessao` no `sessao_conectada` | branch `Fase-3` |
+| InTEA: gatilhos e objetivos pelo manifesto | Backend valida (422), pré-sessão filtra pelo jogo, só jogos `ativo` no seletor | branch `Fase-3` |
+| Migrations `028` e `029` | Escritas, **ainda não aplicadas no Supabase** | `Database/migrations/` |
 | Simulador (`ScriptJogoTeste-InTEA`) | Manifesto atualizado com `agregacao` | GitHub `ScriptJogoTeste-InTEA`, branch `main` |
 | Agente de IA (`Agente-InTEA`) | Sem mudanças nesta fase | GitHub, branch `main` |
 
-Próximo passo do jogo: ligar a rede ao `ControladorJogo` (fila de envio, comandos do Cockpit) e criar as telas. Lista completa em [O que falta](#o-que-falta-em-ordem).
+Próximo passo: aplicar as migrations 028 e 029, subir o InTEA e testar o APK no celular (roteiro na [seção 3](#3-o-que-falta-em-ordem)).
 
 ---
 
@@ -72,6 +74,30 @@ O que aprendemos no teste:
 
 Build Windows gerado (sem tela inicial ainda, abre direto na partida).
 
+### 1.5 Jogo completo (feito em 01/12/2026)
+
+Scripts novos ou mudados em `Assets/Scripts/` (assembly `ToqueNoAlvo`, um `MonoBehaviour` por arquivo):
+
+| Área | Arquivos | O que faz |
+|---|---|---|
+| Fila | `Telemetria/TelemetriaBuffer.cs` | C# puro. Lotes de até 20 eventos ou a cada 1 s, um lote em voo, timeout de ack de 5 s (ack atrasado é ignorado), reenvio com o **mesmo** `id_evento` em falha temporária (`ERRO_PERSISTENCIA`, `SESSAO_INATIVA`, `FORA_DA_SALA`, `TIMEOUT`…), descarte de recusa definitiva, espera de 1 s antes de reenviar depois de falha, limite de 10.000 eventos. Usa `Time.unscaledDeltaTime` (a pausa zera o `timeScale`). |
+| Evento | `Telemetria/EventoTelemetria.cs` | Ganhou `IdEvento` fixo, criado junto com o evento (antes cada montagem do lote gerava ids novos e o reenvio duplicaria). |
+| Sessão | `Sessao/OrquestradorSessao.cs`, `Sessao/EstadoSessao.cs`, `Sessao/GatilhosSessao.cs` | `Conectar(url, pin)` e `Cancelar()`, estados (`Pareando`, `AguardandoInicio`, `EmAndamento`, `Pausada`, `Reconectando`, `Finalizada`, `Erro`), mensagens para 404/409/410/sem resposta, comandos do Cockpit, gatilhos do `contexto_dda_inicial`. A partida só começa com `em_andamento`. |
+| Telas | `UI/GerenciadorTelas.cs` e `UI/Tela*.cs` | Início, pareamento (servidor salvo em `PlayerPrefs`, teclado numérico na tela), aguardando o terapeuta, avisos na partida (iniciada, pausada, reconectando), sessão finalizada, área dos pais. UI montada por código (uGUI, `LegacyRuntime.ttf`). |
+| Pais | `ModoLivre/PinPais.cs`, `ModoLivre/LimiteTempo.cs` | PIN de 4 dígitos guardado como SHA-256 de `sal + pin` (sal aleatório de 16 bytes) em `PlayerPrefs`; 5 erros = espera de 30 s; tempo de 5/10/15/20 min; timer circular; bloqueio até o PIN. Sem rede (RN01). |
+| Feedback | `Jogo/FeedbackToque.cs`, `Jogo/GeradorSons.cs` | Acerto: alvo cresce e some, com som curto. Toque fora: marca suave e som grave. Sons gerados por código. Gatilho `som_alto` → sons suaves; `luz_piscante` → sem brilho. |
+| Build | `Assets/Editor/LiberarHttpAndroid.cs` | Põe `android:usesCleartextTraffic="true"` no manifesto **só** enquanto *Allow downloads over HTTP* estiver em *Always allowed*. |
+
+Cena `SampleScene`: objetos `Jogo`, `Sessao` (orquestrador) e `Telas` (`GerenciadorTelas`); o `TesteConexao` saiu.
+
+Player Settings: produto "Toque no Alvo", empresa "InTEA", pacote `com.intea.toquenoalvo`, Android IL2CPP ARM64, mínimo API 26, só paisagem, *Allow downloads over HTTP* = *Always allowed* (rede local de teste).
+
+Testes: 49 EditMode passando dentro do Editor (`TelemetriaBufferTests`, `PinPaisTests`, `LimiteTempoTests`, `GatilhosSessaoTests` e os anteriores).
+
+Builds (pasta `Builds/`, fora do Git): `Builds/Android/ToqueNoAlvo.apk` (43 MB) e `Builds/Windows/ToqueNoAlvo.exe`. O manifesto do APK foi conferido com `aapt2`: pacote, `INTERNET`, `arm64-v8a`, paisagem e `usesCleartextTraffic=true`.
+
+Limitações conhecidas (aceitas para teste): o PIN de 4 dígitos com SHA-256 cai por força bruta se alguém ler o `PlayerPrefs` do aparelho, e o bloqueio de 30 s zera ao reabrir o app. Para produção: derivação lenta (PBKDF2) e bloqueio persistido.
+
 ---
 
 ## 2. InTEA: agregação declarada no manifesto
@@ -118,20 +144,28 @@ Toque no Alvo: `tempo_resposta` = `media`; `acerto` = `contagem_por_valor` com `
 
 ---
 
+## 2b. InTEA: status da sessão, gatilhos e objetivos pelo manifesto (01/12/2026)
+
+- **Status para o jogo:** `PATCH /api/sessao/:id/status` publica `sessao:status_atualizado` no `eventBus`; o gateway emite `status_sessao_atualizado` na sala. `sessao_conectada` passou a trazer `status_sessao`.
+- **Manifesto:** ganhou `objetivos_clinicos` (códigos do catálogo novo `Backend/api/jogos/models/objetivo-clinico.ts`) e `gatilhos_suportados` (códigos de `gatilho-sensorial.ts`). O validador exige os dois no cadastro; `objetivo_clinico` é o principal e precisa estar na lista. Toque no Alvo: `foco_atencional` e `coordenacao_motora`; `som_alto` e `luz_piscante`.
+- **Contexto DDA:** gatilho ou objetivo fora do manifesto → `422` (`ContextoDdaIncompativelError`). O objetivo trafega como código (o rótulo antigo é convertido). No fallback, da ficha do paciente ficam só os gatilhos que o jogo suporta. Jogo sem os campos (antes da 029) não é filtrado.
+- **Pré-sessão (front):** o seletor só lista jogos `ativo`; ao trocar de jogo, busca o manifesto e mostra só os gatilhos e objetivos dele, com a nota "Mudam conforme o jogo escolhido."
+- **Migration `029_manifesto_gatilhos_objetivos.sql`:** preenche os campos nos jogos gravados e põe `em_breve` em todos menos o Toque no Alvo. Seeds atualizados igual. O mock de fallback do backend continua com os 5 jogos antigos ativos (não tem o Toque no Alvo).
+- **Limpeza das sessões de teste:** script fora do repositório (RN05) em `~/.agents/handoff/InTEA/limpar-sessoes-teste.sql`. Apaga todas as sessões e dependentes numa transação, desligando e religando os triggers de bloqueio.
+- **Verificação:** backend `tsc` sem erros e 1112 testes; frontend `tsc` sem erros e 568 testes.
+- **Achado:** o `AGENTS.md` (RN05) diz que `sessao` e `anotacao_clinica` ainda não têm trigger contra `DELETE`, mas já têm (`trg_bloqueio_delete_sessao`, `trg_bloqueio_delete_anotacao`). Corrigir a frase.
+
+---
+
 ## 3. O que falta (em ordem)
 
-1. **Ligar a rede ao jogo** (`Telemetria/TelemetriaBuffer.cs` + um orquestrador da sessão):
-   - fila local que recebe `ControladorJogo.AoGerarEvento` e envia em lotes (até 100 eventos; sugestão: a cada 1 s ou 20 eventos);
-   - timeout de ack (sugestão: 5 s) e reenvio com o **mesmo** `id_evento` só em falha temporária (`ERRO_PERSISTENCIA`, timeout, `FORA_DA_SALA`); recusas definitivas (`RN02_VIOLACAO`, `PAYLOAD_INVALIDO`) são descartadas e logadas;
-   - a rede nunca trava o quadro do jogo; sem rede, os eventos ficam na fila;
-   - **decidir:** como o jogo sabe que a sessão está em andamento (o backend recusa lote antes disso). Opções: o jogo só começa a partida depois de um comando do Cockpit, ou o backend passa a emitir um evento de início para a sala.
-2. **Aplicar os comandos do Cockpit:** `ajustar_dificuldade_dda` → `AplicarDiretiva(parametros)`; `pausar_jogo` → `Pausar()`; `retomar_jogo` → `Retomar()`; `solicitar_encerramento` e `sessao_finalizada` → `Encerrar()` e esvaziar a fila. Contexto pré-sessão: nível inicial e gatilhos ("som agudo" desliga o som, "luz piscante" tira os flashes).
-3. **Tela de pareamento:** campo do PIN da sessão, URL do servidor e status da conexão (substitui o `TesteConexao`).
-4. **Menu inicial** com "Sessão com terapeuta" e "Jogar livre".
-5. **Jogar livre:** PIN dos pais (só o hash, em `Application.persistentDataPath`), tempo limite, timer circular provisório, bloqueio até o adulto destravar. Sem rede (RN01).
-6. **Medições para o TCC** em CSV: latência de ida e volta do ack, tamanho do lote, FPS.
-7. **Builds:** `.exe` (Windows) e APK (Android). No Android, liberar HTTP sem TLS (`usesCleartextTraffic`) e usar o IP do PC na rede local, não `localhost`.
-8. **InTEA:** aplicar a migration 028 e abrir o PR da branch `Fase-3` para `main`.
+1. **Banco:** aplicar no SQL Editor do Supabase as migrations `028` e `029` (e, se quiser, o script de limpeza das sessões de teste).
+2. **Teste no celular:** `docker compose up --build -d`; liberar a porta 3000 no Firewall do Windows (rede privada); instalar o APK; no app, servidor `http://IP_DO_PC:3000` (via `ipconfig`) e o PIN da sessão. Conferir: aguardando → iniciar no painel → telemetria no Cockpit → nível, pausa, retomar, finalizar. Com `som_alto` marcado, sons suaves. Área dos pais: criar PIN, errar e acertar, timer, bloqueio.
+3. **Medições para o TCC** em CSV: latência de ida e volta do ack, tamanho do lote, FPS (o `TelemetriaBuffer` já expõe `Pendentes`, `Descartados`, `EmVoo`).
+4. **Produção:** HTTPS/WSS no backend e *Allow downloads over HTTP* = *Not allowed* (o `LiberarHttpAndroid` deixa de liberar sozinho); PIN dos pais com PBKDF2.
+5. **Distribuição:** APK e `.exe` zipado no Supabase Storage com botão "Baixar jogo" no painel (ver `Fase-3.md`).
+6. **Agente de IA** (deixado por último, decisão de 01/12/2026): o InTEA ainda não manda nada ao agente; o ajuste de nível hoje é manual pelo Cockpit.
+7. **InTEA:** abrir o PR da branch `Fase-3` para `main`.
 
 ---
 
@@ -156,7 +190,7 @@ Toque no Alvo: `tempo_resposta` = `media`; `acerto` = `contagem_por_valor` com `
    ```
    Backend em `http://localhost:3000`, painel em `http://localhost:5173`. Para parar: `docker compose down`.
 5. **Banco:** se ainda não aplicou, rode `Database/migrations/028_agregacao_metricas_manifesto.sql` no SQL Editor do Supabase.
-6. **Unity:** no Hub, *Add → Add project from disk* e escolha a pasta clonada. Espere a Unity baixar os pacotes. Rode o Test Runner (21 testes EditMode).
-7. **Teste de conexão:** crie uma sessão do Toque no Alvo no painel e copie o PIN. Na Unity, desative o objeto `Jogo`, crie um objeto vazio com o componente `TesteConexao`, cole o PIN e dê Play. Com a sessão em andamento no Cockpit, clique na aba Game e aperte **T**: o Console mostra `aceitos=2` e os eventos aparecem no Cockpit.
+6. **Unity:** no Hub, *Add → Add project from disk* e escolha a pasta clonada. Espere a Unity baixar os pacotes. Rode o Test Runner (49 testes EditMode). Para gerar o APK, instale também o módulo Android (com OpenJDK e SDK/NDK) e reabra a Unity uma vez.
+7. **Teste de conexão:** crie uma sessão do Toque no Alvo no painel e copie o PIN. Dê Play na `SampleScene`, escolha "Sessão com terapeuta", use o servidor `http://localhost:3000` e o PIN. A tela fica em *Aguardando o terapeuta* até a sessão ser iniciada no painel; depois os toques aparecem no Cockpit.
 
 Atenção: a Unity só recompila os scripts quando a janela dela ganha foco. Se o projeto ficar dentro do OneDrive, a sincronização pode travar arquivos durante o build; se der "access denied", pause a sincronização.

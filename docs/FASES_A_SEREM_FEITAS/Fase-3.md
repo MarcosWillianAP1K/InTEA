@@ -2,7 +2,7 @@
 
 **Objetivo:** construir a prova de conceito real do TCC: um jogo 2D simples na Unity que manda telemetria ao InTEA e obedece aos ajustes de dificuldade.
 **Andamento detalhado e próximos passos:** [Fase-3-progresso.md](Fase-3-progresso.md)
-**Situação:** 🟡 em andamento. Projeto Unity criado (`Toque_no_Alvo-InTEA`), loop do jogo sem rede pronto e conexão com o InTEA testada de ponta a ponta (pareamento, sala, lote com ack). Falta ligar a rede ao jogo, as telas e o modo livre.
+**Situação:** 🟡 em andamento. Jogo completo no código (telas, pareamento na tela, fila de telemetria, comandos do Cockpit, área dos pais com timer, feedback de acerto e erro) e APK/`.exe` gerados; pré-sessão filtrada pelo manifesto do jogo. Falta aplicar as migrations 028/029, testar no celular e as medições do TCC.
 
 ## Decisões tomadas
 
