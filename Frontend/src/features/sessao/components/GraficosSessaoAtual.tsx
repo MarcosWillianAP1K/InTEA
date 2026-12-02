@@ -943,7 +943,7 @@ export function GraficosSessaoAtual({
           Aguardando dados do jogo
         </h3>
         <p className="text-xs text-muted-foreground max-w-md">
-          Assim que o jogo enviar eventos de telemetria, os gráficos das métricas desta sessão aparecerão aqui.
+          Os gráficos das métricas aparecem aqui assim que houver eventos de telemetria registrados nesta sessão.
         </p>
       </div>
     );
