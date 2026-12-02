@@ -65,7 +65,7 @@ export async function resolverContextoPaciente(
       return next();
     }
 
-    // 3. PATCH ou DELETE /api/anotacao/paciente/:id (ou /:id/hard)
+    // 3. PATCH ou DELETE /api/anotacao/paciente/:id
     if (req.params.id) {
       const id = String(req.params.id || '');
       if (!validarUUID(id)) {
@@ -172,7 +172,7 @@ export async function resolverContextoSessao(
       return next();
     }
 
-    // 3. PATCH ou DELETE /api/anotacao/sessao/:id (ou /:id/hard)
+    // 3. PATCH ou DELETE /api/anotacao/sessao/:id
     if (req.params.id) {
       const id = String(req.params.id || '');
       if (!validarUUID(id)) {

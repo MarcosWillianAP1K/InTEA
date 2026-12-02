@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { AuditoriaAdminPage } from "@/features/admin/pages/AuditoriaAdminPage";
+import { CadastroTerapeutaAdminPage } from "@/features/admin/pages/CadastroTerapeutaAdminPage";
 
 export interface SuperAdminGuardProps {
   children?: ReactNode;
@@ -90,6 +91,7 @@ export function AdminRoutes() {
     <Routes>
       <Route element={<SuperAdminGuard />}>
         <Route path="auditoria" element={<AuditoriaAdminPage />} />
+        <Route path="terapeutas/cadastrar" element={<CadastroTerapeutaAdminPage />} />
         <Route path="*" element={<Navigate to="auditoria" replace />} />
       </Route>
     </Routes>

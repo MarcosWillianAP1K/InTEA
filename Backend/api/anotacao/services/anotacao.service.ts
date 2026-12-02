@@ -258,22 +258,4 @@ export class AnotacaoService {
     return { sucesso: true, status: 200, dados: reativada };
   }
 
-  /**
-   * Performs physical hard delete for development and testing environments.
-   *
-   * @param id - UUID of the note to permanently delete.
-   * @returns Service response with HTTP status 204 on success.
-   */
-  static async hardDeleteDev(id: string): Promise<RespostaServico<void>> {
-    try {
-      const sucesso = await AnotacaoClinicaModel.deletarHard(id);
-      if (!sucesso) {
-        return { sucesso: false, status: 404, erro: 'Anotação não encontrada para exclusão física.' };
-      }
-      return { sucesso: true, status: 204 };
-    } catch (err: unknown) {
-      const mensagem = err instanceof Error ? err.message : 'Erro ao executar hard delete.';
-      return { sucesso: false, status: 500, erro: mensagem };
-    }
-  }
 }

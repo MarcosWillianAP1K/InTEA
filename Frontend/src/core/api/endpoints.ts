@@ -24,7 +24,6 @@ export const ENDPOINTS = {
     BASE: "/paciente",
     BUSCAR: "/paciente/buscar",
     BY_ID: (id: string) => `/paciente/${id}`,
-    HARD_DELETE: (id: string) => `/paciente/${id}/hard`,
     REATIVAR: (id: string) => `/paciente/${id}/reativar`,
     TERAPEUTAS: (id: string) => `/paciente/${id}/terapeutas`,
     TERAPEUTA_BY_ID: (id: string, terapeutaId: string) =>
@@ -56,7 +55,6 @@ export const ENDPOINTS = {
   ANOTACAO: {
     BASE: "/anotacao",
     BY_ID: (id: string) => `/anotacao/${id}`,
-    HARD_DELETE: (id: string) => `/anotacao/${id}/hard`,
     REATIVAR: (id: string) => `/anotacao/${id}/reativar`,
     POR_PACIENTE: (pacienteId: string) => `/anotacao/paciente/${pacienteId}`,
     POR_SESSAO: (sessaoId: string) => `/anotacao/sessao/${sessaoId}`,
@@ -89,7 +87,6 @@ export const ENDPOINTS = {
     PACIENTE_BASE: "/paciente",
     PACIENTE_BUSCAR: "/paciente/buscar",
     PACIENTE_BY_ID: "/paciente/:id",
-    PACIENTE_HARD: "/paciente/:id/hard",
     PACIENTE_REATIVAR: "/paciente/:id/reativar",
     PACIENTE_TERAPEUTAS: "/paciente/:id/terapeutas",
     PACIENTE_TERAPEUTA_ID: "/paciente/:id/terapeutas/:terapeutaId",
@@ -110,7 +107,6 @@ export const ENDPOINTS = {
     SESSAO_CONTEXTO_SUGERIDO: "/sessao/contexto-sugerido/:pacienteId",
     ANOTACAO_BASE: "/anotacao",
     ANOTACAO_BY_ID: "/anotacao/:id",
-    ANOTACAO_HARD: "/anotacao/:id/hard",
     ANOTACAO_REATIVAR: "/anotacao/:id/reativar",
     ANOTACAO_POR_PACIENTE: "/anotacao/paciente/:pacienteId",
     ANOTACAO_POR_SESSAO: "/anotacao/sessao/:sessaoId",

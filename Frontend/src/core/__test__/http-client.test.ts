@@ -34,7 +34,6 @@ describe("Fase 1 — Core Infrastructure: endpoints.ts", () => {
   it("deve formatar corretamente as rotas de PACIENTE com parâmetros e vínculos", () => {
     expect(ENDPOINTS.PACIENTE.BASE).toBe("/paciente");
     expect(ENDPOINTS.PACIENTE.BY_ID("p-1")).toBe("/paciente/p-1");
-    expect(ENDPOINTS.PACIENTE.HARD_DELETE("p-1")).toBe("/paciente/p-1/hard");
     expect(ENDPOINTS.PACIENTE.REATIVAR("p-1")).toBe("/paciente/p-1/reativar");
     expect(ENDPOINTS.PACIENTE.TERAPEUTAS("p-1")).toBe(
       "/paciente/p-1/terapeutas",
@@ -76,9 +75,6 @@ describe("Fase 1 — Core Infrastructure: endpoints.ts", () => {
   it("deve formatar as rotas de ANOTACAO clínica", () => {
     expect(ENDPOINTS.ANOTACAO.BASE).toBe("/anotacao");
     expect(ENDPOINTS.ANOTACAO.BY_ID("anot-1")).toBe("/anotacao/anot-1");
-    expect(ENDPOINTS.ANOTACAO.HARD_DELETE("anot-1")).toBe(
-      "/anotacao/anot-1/hard",
-    );
     expect(ENDPOINTS.ANOTACAO.POR_PACIENTE("pac-1")).toBe(
       "/anotacao/paciente/pac-1",
     );

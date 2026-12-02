@@ -25,7 +25,6 @@ describe('AnotacaoClinicaModel - Testes Unitários (RF16, RN04, RN05)', () => {
     expect(typeof AnotacaoClinicaModel.listarPorSessao).toBe('function');
     expect(typeof AnotacaoClinicaModel.atualizar).toBe('function');
     expect(typeof AnotacaoClinicaModel.softDelete).toBe('function');
-    expect(typeof AnotacaoClinicaModel.deletarHard).toBe('function');
   });
 
   it('deve registrar anotação clínica associada à sessão com sucesso', async () => {
@@ -307,32 +306,6 @@ describe('AnotacaoClinicaModel - Testes Unitários (RF16, RN04, RN05)', () => {
     );
   });
 
-  it('deve executar hard delete físico direto com sucesso em dev', async () => {
-    const mockEq = vi.fn().mockResolvedValue({
-      error: null,
-    });
-    const mockDelete = vi.fn().mockReturnValue({
-      eq: mockEq,
-    });
-    vi.spyOn(supabase, 'from').mockReturnValue({
-      delete: mockDelete,
-    } as unknown as ReturnType<typeof supabase.from>);
-
-    const resultado = await AnotacaoClinicaModel.deletarHard(anotacaoId);
-
-    expect(resultado).toBe(true);
-    expect(mockDelete).toHaveBeenCalled();
-    expect(mockEq).toHaveBeenCalledWith('id', anotacaoId);
-  });
-
-  it('deve bloquear hard delete se NODE_ENV for production', async () => {
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
-
-    await expect(AnotacaoClinicaModel.deletarHard(anotacaoId)).rejects.toThrow('Hard delete proibido');
-
-    process.env.NODE_ENV = originalEnv;
-  });
 });
 
 // ==============================================================================
@@ -592,37 +565,6 @@ describe('AnotacaoService - Regras de Negócio e Autoria (RF16, RF21, RN05)', ()
     expect(spyListar).toHaveBeenCalledWith(sessaoId, false);
   });
 
-  it('hardDeleteDev deve retornar 204 ao executar exclusão física com sucesso', async () => {
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoClinicaModel, 'deletarHard').mockResolvedValue(true);
-
-    const res = await AnotacaoService.hardDeleteDev(anotacaoId);
-
-    expect(res.sucesso).toBe(true);
-    expect(res.status).toBe(204);
-  });
-
-  it('hardDeleteDev deve retornar 404 se o model não localizar anotação', async () => {
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoClinicaModel, 'deletarHard').mockResolvedValue(false);
-
-    const res = await AnotacaoService.hardDeleteDev(anotacaoId);
-
-    expect(res.sucesso).toBe(false);
-    expect(res.status).toBe(404);
-    expect(res.erro).toContain('não encontrada para exclusão física');
-  });
-
-  it('hardDeleteDev deve retornar 500 se ocorrer exceção no model (ex: guarda de produção)', async () => {
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoClinicaModel, 'deletarHard').mockRejectedValue(new Error('Hard delete proibido em produção (RN05)'));
-
-    const res = await AnotacaoService.hardDeleteDev(anotacaoId);
-
-    expect(res.sucesso).toBe(false);
-    expect(res.status).toBe(500);
-    expect(res.erro).toContain('Hard delete proibido em produção');
-  });
 });
 
 // ==============================================================================
@@ -1813,43 +1755,6 @@ describe('Controllers de Anotações Clínicas - Autoria JWT e Códigos HTTP', (
     expect(getStatus()).toBe(500);
   });
 
-  it('AnotacaoPacienteController.deletarHard: deve retornar 204 ao executar hard delete com sucesso', async () => {
-    const { AnotacaoPacienteController } = await import('../controllers/anotacao-paciente.controller.js');
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoService, 'hardDeleteDev').mockResolvedValue({ sucesso: true, status: 204 });
-
-    const { req, res, getStatus, isSent } = criarMockHttp({}, { id: anotacaoId });
-
-    await AnotacaoPacienteController.deletarHard(req, res);
-
-    expect(getStatus()).toBe(204);
-    expect(isSent()).toBe(true);
-  });
-
-  it('AnotacaoPacienteController.deletarHard: deve repassar status de erro do service (ex: 404)', async () => {
-    const { AnotacaoPacienteController } = await import('../controllers/anotacao-paciente.controller.js');
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoService, 'hardDeleteDev').mockResolvedValue({ sucesso: false, status: 404, erro: 'Não encontrada' });
-
-    const { req, res, getStatus } = criarMockHttp({}, { id: anotacaoId });
-
-    await AnotacaoPacienteController.deletarHard(req, res);
-
-    expect(getStatus()).toBe(404);
-  });
-
-  it('AnotacaoPacienteController.deletarHard: deve retornar 500 se service lançar exceção', async () => {
-    const { AnotacaoPacienteController } = await import('../controllers/anotacao-paciente.controller.js');
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoService, 'hardDeleteDev').mockRejectedValue(new Error('Erro fatal'));
-
-    const { req, res, getStatus } = criarMockHttp({}, { id: anotacaoId });
-
-    await AnotacaoPacienteController.deletarHard(req, res);
-
-    expect(getStatus()).toBe(500);
-  });
-
   it('AnotacaoSessaoController.criar: deve retornar 401 se sem user no token', async () => {
     const { AnotacaoSessaoController } = await import('../controllers/anotacao-sessao.controller.js');
     const { req, res, getStatus } = criarMockHttp({ sessao_id: sessaoId, conteudo: 'Texto' }, {}, null);
@@ -2043,44 +1948,7 @@ describe('Controllers de Anotações Clínicas - Autoria JWT e Códigos HTTP', (
     expect(getStatus()).toBe(500);
   });
 
-  it('AnotacaoSessaoController.deletarHard: deve retornar 204 ao executar hard delete com sucesso', async () => {
-    const { AnotacaoSessaoController } = await import('../controllers/anotacao-sessao.controller.js');
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoService, 'hardDeleteDev').mockResolvedValue({ sucesso: true, status: 204 });
-
-    const { req, res, getStatus, isSent } = criarMockHttp({}, { id: anotacaoId });
-
-    await AnotacaoSessaoController.deletarHard(req, res);
-
-    expect(getStatus()).toBe(204);
-    expect(isSent()).toBe(true);
-  });
-
-  it('AnotacaoSessaoController.deletarHard: deve repassar status de erro do service (ex: 404)', async () => {
-    const { AnotacaoSessaoController } = await import('../controllers/anotacao-sessao.controller.js');
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoService, 'hardDeleteDev').mockResolvedValue({ sucesso: false, status: 404, erro: 'Não encontrada' });
-
-    const { req, res, getStatus } = criarMockHttp({}, { id: anotacaoId });
-
-    await AnotacaoSessaoController.deletarHard(req, res);
-
-    expect(getStatus()).toBe(404);
-  });
-
-  it('AnotacaoSessaoController.deletarHard: deve retornar 500 se service lançar exceção', async () => {
-    const { AnotacaoSessaoController } = await import('../controllers/anotacao-sessao.controller.js');
-    const { AnotacaoService } = await import('../services/anotacao.service.js');
-    vi.spyOn(AnotacaoService, 'hardDeleteDev').mockRejectedValue(new Error('Erro fatal'));
-
-    const { req, res, getStatus } = criarMockHttp({}, { id: anotacaoId });
-
-    await AnotacaoSessaoController.deletarHard(req, res);
-
-    expect(getStatus()).toBe(500);
-  });
-
-  it('anotacaoRoutes deve conter todas as rotas de paciente e sessão e middleware de admin em /hard', async () => {
+  it('anotacaoRoutes deve conter as rotas de paciente e sessão e nenhuma rota de exclusão física (RN05)', async () => {
     const { anotacaoRoutes } = await import('../routes/anotacao.routes.js');
     expect(anotacaoRoutes).toBeDefined();
 
@@ -2096,20 +1964,15 @@ describe('Controllers de Anotações Clínicas - Autoria JWT e Códigos HTTP', (
     expect(paths).toContain('/paciente');
     expect(paths).toContain('/paciente/:pacienteId');
     expect(paths).toContain('/paciente/:id');
-    expect(paths).toContain('/paciente/:id/hard');
     expect(paths).toContain('/sessao');
     expect(paths).toContain('/sessao/:sessaoId');
     expect(paths).toContain('/sessao/:id');
-    expect(paths).toContain('/sessao/:id/hard');
-
-    // As rotas de hard delete devem possuir mais handlers na stack devido ao adminMiddleware
-    const rotaHardPaciente = rotasRegistradas.find((r: any) => r.path === '/paciente/:id/hard');
-    const rotaNormalPaciente = rotasRegistradas.find((r: any) => r.path === '/paciente/:id');
-    expect(rotaHardPaciente?.stackLength).toBeGreaterThan(rotaNormalPaciente?.stackLength || 0);
 
     // As rotas canônicas unificadas na raiz também devem estar registradas
     expect(paths).toContain('/:id');
-    expect(paths).toContain('/:id/hard');
+
+    // RN05 (Lei 13.787): prontuário não tem exclusão física pela API
+    expect(paths.filter((caminho: string) => caminho.endsWith('/hard'))).toEqual([]);
   });
 });
 
@@ -2609,104 +2472,6 @@ describe('Rotas Canônicas Unificadas (/api/anotacao/:id) — Integração de Mi
   // ----------------------------------------------------------------------------
   // 3. DELETE /api/anotacao/:id/hard (Hard Delete Dev/Testes)
   // ----------------------------------------------------------------------------
-  describe('DELETE /api/anotacao/:id/hard', () => {
-    it('deve retornar 204 No Content para SuperAdmin através do adminMiddleware', async () => {
-      const { anotacaoRoutes } = await import('../routes/anotacao.routes.js');
-      const handlers = obterHandlersAnotacao(anotacaoRoutes, '/:id/hard', 'delete');
-
-      vi.spyOn(supabase.auth, 'getUser').mockResolvedValue({
-        data: {
-          user: {
-            id: superAdminId,
-            is_super_admin: true,
-            app_metadata: { is_super_admin: true },
-          },
-        },
-        error: null,
-      } as any);
-
-      vi.spyOn(supabase, 'from').mockImplementation((tabela: string) => {
-        if (tabela === 'terapeuta') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                maybeSingle: vi.fn().mockResolvedValue({
-                  data: { is_super_admin: true, status_ativo: true },
-                  error: null,
-                }),
-              }),
-            }),
-          } as any;
-        }
-        if (tabela === 'paciente') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                maybeSingle: vi.fn().mockResolvedValue({
-                  data: { id: pacienteId, clinica_id: clinicaId, status_ativo: true },
-                  error: null,
-                }),
-              }),
-            }),
-          } as any;
-        }
-        return {} as any;
-      });
-
-      vi.spyOn(AnotacaoClinicaModel, 'buscarPorId').mockResolvedValue(mockAnotacao);
-      vi.spyOn(AnotacaoClinicaModel, 'deletarHard').mockResolvedValue(true);
-
-      const mockHttp = criarMockPipelineAnotacao({
-        params: { id: anotacaoId },
-      });
-
-      await executarPipelineAnotacao(handlers, mockHttp.req, mockHttp.res);
-
-      expect(mockHttp.getStatus()).toBe(204);
-      expect(mockHttp.isSent()).toBe(true);
-    });
-
-    it('deve retornar 403 Forbidden para terapeuta comum (não SuperAdmin)', async () => {
-      const { anotacaoRoutes } = await import('../routes/anotacao.routes.js');
-      const handlers = obterHandlersAnotacao(anotacaoRoutes, '/:id/hard', 'delete');
-
-      vi.spyOn(supabase.auth, 'getUser').mockResolvedValue({
-        data: {
-          user: {
-            id: autorId,
-            is_super_admin: false,
-            app_metadata: { is_super_admin: false },
-          },
-        },
-        error: null,
-      } as any);
-
-      vi.spyOn(supabase, 'from').mockImplementation((tabela: string) => {
-        if (tabela === 'terapeuta') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                maybeSingle: vi.fn().mockResolvedValue({
-                  data: { is_super_admin: false, status_ativo: true },
-                  error: null,
-                }),
-              }),
-            }),
-          } as any;
-        }
-        return {} as any;
-      });
-
-      const mockHttp = criarMockPipelineAnotacao({
-        params: { id: anotacaoId },
-      });
-
-      await executarPipelineAnotacao(handlers, mockHttp.req, mockHttp.res);
-
-      expect(mockHttp.getStatus()).toBe(403);
-      expect(mockHttp.getJson().error).toContain('administradores do sistema');
-    });
-  });
 });
 
 

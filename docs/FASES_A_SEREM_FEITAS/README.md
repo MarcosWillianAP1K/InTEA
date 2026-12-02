@@ -8,7 +8,7 @@
 
 | Fase | Assunto | Situação | Arquivo |
 |---|---|---|---|
-| 1 | Segurança e correções do InTEA | 🟢 Concluída (remoção de `/hard` adiada para pré-produção) | [Fase-1.md](Fase-1.md) |
+| 1 | Segurança e correções do InTEA | 🟢 Concluída (rotas `/hard` de prontuário removidas em 01/12/2026) | [Fase-1.md](Fase-1.md) |
 | 2 | Protocolo do jogo (credencial do tablet, envio em lote) | 🟢 Implementada (falta teste ao vivo e PR) | [Fase-2.md](Fase-2.md) |
 | 3 | Jogo Unity "Toque no Alvo" | 🟡 Em andamento (loop do jogo e rede prontos; falta ligar a rede ao jogo, telas e modo livre) | [Fase-3.md](Fase-3.md) · [onde paramos](Fase-3-progresso.md) |
 | 4 | Agente de IA com o Gemini real | 🟡 Esqueleto pronto e testado com provedor falso | [Fase-4.md](Fase-4.md) |
@@ -38,7 +38,7 @@ Fase 1 (resto) ─► Fase 2 ─► Fase 3 (Unity)
 ## Antes de usar com paciente real (vale para todas as fases)
 
 - [ ] `NODE_ENV=production` no backend. É isso que bloqueia as rotas de exclusão física (`/hard`).
-- [ ] Remover as rotas `/hard` e aplicar a migration que recria os triggers de bloqueio de exclusão (RN05).
+- [ ] Remover as rotas `/hard` e aplicar a migration que recria os triggers de bloqueio de exclusão (RN05). *(01/12/2026: rotas `/hard` de paciente e anotação removidas da API; triggers na migration 022.)*
 - [ ] Banco de produção igual ao repositório (no teste de 28/11, faltavam uma coluna e dois jogos).
 - [ ] Backend e agente num plano que não "dorme". No Render gratuito, o serviço desliga depois de 15 min sem uso e derruba o WebSocket.
 - [ ] Gemini pago ou Ollama local para dados reais (o plano gratuito pode usar os dados enviados).

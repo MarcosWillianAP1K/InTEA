@@ -581,28 +581,6 @@ export class PacienteService {
   }
 
   /**
-   * Permanently hard deletes a patient record (Dev/Testing only).
-   *
-   * @param id - Patient UUID.
-   */
-  static async deletarHard(id: string): Promise<void> {
-    if (!id || id === 'undefined') {
-      throw new PacienteServiceError('O parâmetro ID é obrigatório.', 400);
-    }
-
-    if (!validarUUID(id)) {
-      throw new PacienteServiceError('O parâmetro ID deve ser um UUID válido.', 400);
-    }
-
-    const existente = await PacienteModel.buscarPorId(id);
-    if (!existente) {
-      throw new PacienteServiceError('Paciente não encontrado para exclusão física.', 404);
-    }
-
-    await PacienteModel.deletarHard(id);
-  }
-
-  /**
    * Associates a therapist with a patient (`terapeuta_paciente` link).
    * Enforces team governance: only the Responsible Therapist (Leader) or a SuperAdmin can add specialists.
    *

@@ -3,7 +3,6 @@ import { anotacaoService } from "../services/anotacao.service";
 import {
   MOCK_ANOTACAO_1,
   MOCK_ANOTACAO_2,
-  MOCK_ANOTACAO_3,
   MOCK_ANOTACAO_INATIVA,
   resetarAnotacoesMock,
 } from "../types/bdmock";
@@ -160,17 +159,6 @@ describe("Domínio Anotações Clínicas — anotacaoService (Clean Architecture
       expect(resultado?.status_ativo).toBe(true);
     });
 
-    it("deve realizar exclusão física via ENDPOINTS.ANOTACAO.HARD_DELETE", async () => {
-      const deleteSpy = vi.spyOn(http, "delete").mockResolvedValue({});
-
-      const sucesso = await anotacaoService.deletarHard("uuid-excluir");
-
-      expect(deleteSpy).toHaveBeenCalledWith(
-        ENDPOINTS.ANOTACAO.HARD_DELETE("uuid-excluir"),
-      );
-      expect(sucesso).toBe(true);
-    });
-
     it("deve retornar vazio/null diretamente quando o ID for inválido", async () => {
       const getSpy = vi.spyOn(http, "get");
 
@@ -271,12 +259,5 @@ describe("Domínio Anotações Clínicas — anotacaoService (Clean Architecture
       expect(reativada?.soft_delete).toBe(false);
     });
 
-    it("deve deletar fisicamente registro no bdmock (Hard Delete)", async () => {
-      const sucesso = await anotacaoService.deletarHard(MOCK_ANOTACAO_3.id);
-
-      expect(sucesso).toBe(true);
-      const busca = await anotacaoService.buscarPorId(MOCK_ANOTACAO_3.id);
-      expect(busca).toBeNull();
-    });
   });
 });

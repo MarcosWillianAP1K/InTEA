@@ -23,7 +23,6 @@ import {
   atualizarAnotacaoMock,
   softDeleteAnotacaoMock,
   reativarAnotacaoMock,
-  deletarHardAnotacaoMock,
 } from "../types/bdmock";
 
 /**
@@ -263,21 +262,6 @@ export const anotacaoService = {
         return extrairAnotacao(resposta);
       },
       () => reativarAnotacaoMock(id),
-    );
-  },
-
-  /**
-   * Permanent physical deletion (exclusive for SuperAdmin and testing).
-   */
-  deletarHard: async (id: string): Promise<boolean> => {
-    if (!id || !id.trim()) return false;
-
-    return await withFallback(
-      async () => {
-        await http.delete(ENDPOINTS.ANOTACAO.HARD_DELETE(id));
-        return true;
-      },
-      () => deletarHardAnotacaoMock(id),
     );
   },
 };

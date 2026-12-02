@@ -650,43 +650,6 @@ export class PacienteController {
   }
 
   /**
-   * Handles DELETE /api/paciente/:id/hard to permanently delete a patient (testing/dev).
-   *
-   * Canonical Format:
-   * {
-   *   "data": {
-   *     "paciente": { "id": string, "removido": true }
-   *   },
-   *   "message": "Paciente excluído fisicamente do banco com sucesso (hard delete para testes)."
-   * }
-   */
-  static async deletarHard(req: Request, res: Response): Promise<void> {
-    try {
-      const id = String(req.params.id);
-      await PacienteService.deletarHard(id);
-
-      res.status(200).json({
-        data: {
-          paciente: {
-            id,
-            removido: true,
-          },
-        },
-        message: 'Paciente excluído fisicamente do banco com sucesso (hard delete para testes).',
-      });
-    } catch (error: unknown) {
-      if (error instanceof PacienteServiceError) {
-        res.status(error.statusCode).json({ error: error.message });
-        return;
-      }
-      console.error('[PacienteController.deletarHard]', error);
-      res.status(500).json({
-        error: obterMensagemErro(error) || 'Erro interno ao realizar exclusão física do paciente.',
-      });
-    }
-  }
-
-  /**
    * Handles POST /api/paciente/:id/terapeutas to associate a therapist with a patient.
    *
    * Canonical Format:

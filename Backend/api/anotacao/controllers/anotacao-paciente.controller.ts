@@ -382,27 +382,4 @@ export class AnotacaoPacienteController {
     }
   }
 
-  /**
-   * Handles DELETE /api/anotacao/paciente/:id/hard to permanently delete a patient note for development and testing.
-   *
-   * @param req - Authenticated Express request containing note ID in URL parameter `:id`.
-   * @param res - Express response returning status 204 on successful deletion.
-   * @returns Resolves when the HTTP response has been sent.
-   */
-  static async deletarHard(req: AuthenticatedRequest, res: Response): Promise<void> {
-    try {
-      const id = String(req.params?.id || '');
-      const resultado = await AnotacaoService.hardDeleteDev(id);
-
-      if (!resultado.sucesso) {
-        res.status(resultado.status).json({ error: resultado.erro });
-        return;
-      }
-
-      res.status(204).send();
-    } catch (error) {
-      console.error('[AnotacaoPacienteController.deletarHard]', error);
-      res.status(500).json({ error: 'Erro interno ao executar exclusão física de anotação.' });
-    }
-  }
 }

@@ -2,18 +2,26 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PacienteModel, CriarPacienteDTO, AtualizarPacienteDTO } from '../models/paciente.model.js';
 import { supabase } from '../../../core/supabase/supabase.client.js';
 
-describe('Backend: PacienteModel (CRUD, Soft Delete, Hard Delete, Vínculos e Filtros)', () => {
+describe('Backend: PacienteModel (CRUD, Soft Delete, Vínculos e Filtros)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('deve possuir todos os métodos necessários para o CRUD com Soft Delete, Hard Delete e Vínculos', () => {
+  it('não expõe exclusão física de paciente pela API (RN05)', async () => {
+    const { pacienteRoutes } = await import('../routes/paciente.routes.js');
+    const caminhos = pacienteRoutes.stack
+      .filter((layer) => layer.route)
+      .map((layer) => layer.route?.path ?? '');
+    expect(caminhos.filter((caminho) => caminho.endsWith('/hard'))).toEqual([]);
+    expect('deletarHard' in PacienteModel).toBe(false);
+  });
+
+  it('deve possuir todos os métodos necessários para o CRUD com Soft Delete e Vínculos', () => {
     expect(typeof PacienteModel.listar).toBe('function');
     expect(typeof PacienteModel.buscarPorId).toBe('function');
     expect(typeof PacienteModel.criar).toBe('function');
     expect(typeof PacienteModel.atualizar).toBe('function');
     expect(typeof PacienteModel.desativar).toBe('function');
-    expect(typeof PacienteModel.deletarHard).toBe('function');
     expect(typeof PacienteModel.reativar).toBe('function');
     expect(typeof PacienteModel.vincularTerapeuta).toBe('function');
     expect(typeof PacienteModel.desvincularTerapeuta).toBe('function');
@@ -248,21 +256,6 @@ describe('Backend: PacienteModel (CRUD, Soft Delete, Hard Delete, Vínculos e Fi
         status_ativo: false,
       })
     );
-    expect(mockEq).toHaveBeenCalledWith('id', idPaciente);
-  });
-
-  it('deve realizar exclusão física (hard delete para testes) usando delete()', async () => {
-    const idPaciente = 'uuid-paciente-delete-hard';
-
-    const mockEq = vi.fn().mockResolvedValue({ error: null });
-    const mockDelete = vi.fn().mockReturnValue({ eq: mockEq });
-
-    vi.spyOn(supabase, 'from').mockReturnValue({
-      delete: mockDelete,
-    } as any);
-
-    await expect(PacienteModel.deletarHard(idPaciente)).resolves.not.toThrow();
-    expect(mockDelete).toHaveBeenCalled();
     expect(mockEq).toHaveBeenCalledWith('id', idPaciente);
   });
 
