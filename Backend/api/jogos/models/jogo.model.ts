@@ -4,11 +4,28 @@ import { ManifestoValidator } from '../validators/manifesto.validator.js';
 
 export type StatusJogo = 'ativo' | 'desativado' | 'manutencao' | 'em_breve';
 
+/**
+ * Como os eventos de uma métrica viram o valor da sessão:
+ * - media: tempo de resposta e outras medidas por tentativa;
+ * - soma: contagens e durações enviadas por janela (toques fora do alvo, tempo ocioso);
+ * - ultimo: estados que só valem no instante (estresse, engajamento);
+ * - contagem_por_valor: categóricas contadas por valor (acerto sim/nao).
+ */
+export type AgregacaoMetrica = 'media' | 'soma' | 'ultimo' | 'contagem_por_valor';
+
+export const AGREGACOES_POR_TIPO: Readonly<Record<'numerica' | 'categorica', readonly AgregacaoMetrica[]>> = {
+  numerica: ['media', 'soma', 'ultimo'],
+  categorica: ['contagem_por_valor', 'ultimo'],
+};
+
 export interface MetricaManifesto {
   id_metrica: string;
   tipo_metrica: 'numerica' | 'categorica' | string;
   unidade?: string;
   valores?: string[];
+  agregacao?: AgregacaoMetrica;
+  /** Só em contagem_por_valor: o valor cuja proporção é o indicador da sessão (ex.: "sim" em acerto). */
+  valor_alvo?: string;
 }
 
 export interface CriarJogoInput {
@@ -31,7 +48,12 @@ export interface ManifestoJogo {
   id_jogo: string;
   nome: string;
   versao: string;
+  /** Objetivo principal; precisa estar em objetivos_clinicos. */
   objetivo_clinico?: string;
+  /** Códigos de OBJETIVOS_CLINICOS que o jogo atende (o terapeuta escolhe entre eles). */
+  objetivos_clinicos?: string[];
+  /** Códigos de GATILHOS_SENSORIAIS que o jogo sabe suprimir; vazio se não ajusta estímulos. */
+  gatilhos_suportados?: string[];
   metricas_suportadas: MetricaManifesto[];
   mecanicas?: string[];
   modo_jogo?: string;
@@ -96,6 +118,8 @@ export class JogoModel {
         nome: 'Aventura das Cores',
         versao: '1.2.0',
         objetivo_clinico: 'foco_atencional',
+        objetivos_clinicos: ['foco_atencional'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'foco_atencional',
         cooperativo: true,
         adaptativo: true,
@@ -103,12 +127,12 @@ export class JogoModel {
         metricas_suportadas: [
           {
             id_metrica: 'tempo_resposta',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'segundos'
           },
           {
             id_metrica: 'nivel_frustracao',
-            tipo_metrica: 'categorica',
+            tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
             valores: ['baixo', 'medio', 'alto']
           }
         ]
@@ -125,6 +149,8 @@ export class JogoModel {
         nome: 'Formas Calmas',
         versao: '2.0.0',
         objetivo_clinico: 'regulacao_emocional',
+        objetivos_clinicos: ['regulacao_emocional'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'autorregulacao',
         cooperativo: true,
         adaptativo: true,
@@ -132,12 +158,12 @@ export class JogoModel {
         metricas_suportadas: [
           {
             id_metrica: 'tempo_fixacao',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'segundos'
           },
           {
             id_metrica: 'estabilidade_toque',
-            tipo_metrica: 'categorica',
+            tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
             valores: ['estavel', 'instavel']
           }
         ]
@@ -154,6 +180,8 @@ export class JogoModel {
         nome: 'Som dos Animais',
         versao: '1.0.0',
         objetivo_clinico: 'desenvolvimento_linguagem',
+        objetivos_clinicos: ['desenvolvimento_linguagem'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'desenvolvimento_linguagem',
         cooperativo: true,
         adaptativo: true,
@@ -161,12 +189,12 @@ export class JogoModel {
         metricas_suportadas: [
           {
             id_metrica: 'precisao_auditiva',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'percentual'
           },
           {
             id_metrica: 'tolerancia_sonora',
-            tipo_metrica: 'categorica',
+            tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
             valores: ['baixa', 'moderada', 'boa']
           }
         ]
@@ -183,6 +211,8 @@ export class JogoModel {
         nome: 'Visita ao Dentista',
         versao: '1.0.0',
         objetivo_clinico: 'simulacao_rotina',
+        objetivos_clinicos: ['simulacao_rotina'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'atividades_vida_diaria',
         cooperativo: true,
         adaptativo: true,
@@ -190,17 +220,17 @@ export class JogoModel {
         metricas_suportadas: [
           {
             id_metrica: 'tempo_tolerancia',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'segundos'
           },
           {
             id_metrica: 'nivel_ansiedade',
-            tipo_metrica: 'categorica',
+            tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
             valores: ['baixo', 'moderado', 'alto']
           },
           {
             id_metrica: 'conclusao_etapas',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'etapas'
           }
         ]
@@ -217,6 +247,8 @@ export class JogoModel {
         nome: 'Ida ao Supermercado / Atacadão',
         versao: '1.0.0',
         objetivo_clinico: 'simulacao_rotina',
+        objetivos_clinicos: ['simulacao_rotina'],
+        gatilhos_suportados: [],
         foco_pedagogico: 'atividades_vida_diaria',
         cooperativo: true,
         adaptativo: true,
@@ -224,17 +256,17 @@ export class JogoModel {
         metricas_suportadas: [
           {
             id_metrica: 'itens_coletados',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'itens'
           },
           {
             id_metrica: 'tolerancia_estimulos',
-            tipo_metrica: 'categorica',
+            tipo_metrica: 'categorica', agregacao: 'contagem_por_valor',
             valores: ['baixa', 'moderada', 'alta']
           },
           {
             id_metrica: 'tempo_fila_espera',
-            tipo_metrica: 'numerica',
+            tipo_metrica: 'numerica', agregacao: 'media',
             unidade: 'segundos'
           }
         ]

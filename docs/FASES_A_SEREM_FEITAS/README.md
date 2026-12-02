@@ -2,15 +2,15 @@
 
 > Este é o roteiro de implementação das três camadas do TCC (jogo → InTEA → agente).
 > Cada fase tem um arquivo próprio com **o que já foi feito**, **o que falta** e **como saber que terminou**.
-> Atualizado em 29/11/2026, conferido no código da branch `fase1-seguranca-websocket`.
+> Atualizado em 30/11/2026, conferido no código da branch `Fase-3`.
 
 ## Quadro geral
 
 | Fase | Assunto | Situação | Arquivo |
 |---|---|---|---|
-| 1 | Segurança e correções do InTEA | 🟢 Concluída (remoção de `/hard` adiada para pré-produção) | [Fase-1.md](Fase-1.md) |
+| 1 | Segurança e correções do InTEA | 🟢 Concluída (rotas `/hard` de prontuário removidas em 01/12/2026) | [Fase-1.md](Fase-1.md) |
 | 2 | Protocolo do jogo (credencial do tablet, envio em lote) | 🟢 Implementada (falta teste ao vivo e PR) | [Fase-2.md](Fase-2.md) |
-| 3 | Jogo Unity "Toque no Alvo" | 🔴 Não começou (o catálogo e o manifesto já existem) | [Fase-3.md](Fase-3.md) |
+| 3 | Jogo Unity "Toque no Alvo" | 🟡 Em andamento (loop do jogo e rede prontos; falta ligar a rede ao jogo, telas e modo livre) | [Fase-3.md](Fase-3.md) · [onde paramos](Fase-3-progresso.md) |
 | 4 | Agente de IA com o Gemini real | 🟡 Esqueleto pronto e testado com provedor falso | [Fase-4.md](Fase-4.md) |
 | 5 | Ligar o InTEA ao agente | 🔴 Não começou (só o registro dos ajustes do terapeuta) | [Fase-5.md](Fase-5.md) |
 | 6 | Medições e validação para o TCC | 🔴 Não começou | [Fase-6.md](Fase-6.md) |
@@ -33,12 +33,12 @@ Fase 1 (resto) ─► Fase 2 ─► Fase 3 (Unity)
 | InTEA (backend + painel) | este repositório | `npm --prefix Backend run dev` e `npm --prefix Frontend run dev` |
 | Simulador do jogo | `Desktop/ScriptJogoTeste-InTEA` | `npm run simular -- --pin XXXX-XXXX --cenario frustracao` |
 | Agente de IA | `Desktop/Agente-InTEA` | `.\.venv\Scripts\python -m uvicorn app.main:app --env-file .env --port 8000` |
-| Jogo Unity | ainda não existe (sugestão de nome: `JogoToqueAlvo-InTEA`) | — |
+| Jogo Unity | `Desktop/Toque no Alvo-InTEA` (GitHub `Toque_no_Alvo-InTEA`) | abrir no Unity Hub (Unity `6000.6.11f1`) e dar Play na `SampleScene` |
 
 ## Antes de usar com paciente real (vale para todas as fases)
 
 - [ ] `NODE_ENV=production` no backend. É isso que bloqueia as rotas de exclusão física (`/hard`).
-- [ ] Remover as rotas `/hard` e aplicar a migration que recria os triggers de bloqueio de exclusão (RN05).
+- [ ] Remover as rotas `/hard` e aplicar a migration que recria os triggers de bloqueio de exclusão (RN05). *(01/12/2026: rotas `/hard` de paciente e anotação removidas da API; triggers na migration 022.)*
 - [ ] Banco de produção igual ao repositório (no teste de 28/11, faltavam uma coluna e dois jogos).
 - [ ] Backend e agente num plano que não "dorme". No Render gratuito, o serviço desliga depois de 15 min sem uso e derruba o WebSocket.
 - [ ] Gemini pago ou Ollama local para dados reais (o plano gratuito pode usar os dados enviados).
@@ -46,6 +46,7 @@ Fase 1 (resto) ─► Fase 2 ─► Fase 3 (Unity)
 
 ## Documentos de apoio
 
+- Andamento detalhado da Fase 3 e como retomar após reinstalar a máquina: [Fase-3-progresso.md](Fase-3-progresso.md)
 - Relatório completo do ecossistema (o que foi feito, produção, distribuição do jogo): `~/.agents/handoff/InTEA/20261129-relatorio-completo-ecossistema.md`
 - Plano original com a auditoria detalhada: `~/.agents/handoff/InTEA/20261128-plano-jogo-agente.md`
 - Contratos JSON: [`docs/ModelosDeContratos/`](../ModelosDeContratos/)

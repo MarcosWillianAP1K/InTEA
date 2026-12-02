@@ -292,7 +292,27 @@ export class SessaoGateway {
       eventBus.ouvir('sessao:cancelada', async ({ sessao }) => {
         SessaoGateway.instance?.encerrarSessaoNaSala(sessao.session_token, 'cancelada');
       });
+      eventBus.ouvir('sessao:status_atualizado', async ({ sessao, statusAnterior }) => {
+        SessaoGateway.instance?.notificarStatusSessao(sessao.session_token, sessao.status_sessao, statusAnterior);
+      });
     }
+  }
+
+  /**
+   * Avisa a sala da mudança de status feita pelo REST (início, pausa, retomada).
+   */
+  notificarStatusSessao(sessionToken: string, statusSessao: string, statusAnterior: string): void {
+    if (!sessionToken) return;
+    const tokenNormalizado = this.normalizarToken(sessionToken);
+    const sala = `session_${tokenNormalizado}`;
+    const evento = {
+      session_token: tokenNormalizado,
+      status_sessao: statusSessao,
+      status_anterior: statusAnterior,
+      atualizado_em: new Date().toISOString(),
+    };
+    this.sessaoNamespace.to(sala).emit('status_sessao_atualizado', evento);
+    this.emitirGlobal(sala, 'status_sessao_atualizado', evento);
   }
 
   /**
@@ -559,7 +579,8 @@ export class SessaoGateway {
       status: 'ok',
       sala,
       session_token: tokenNormalizado,
-      role
+      role,
+      status_sessao: sessaoBanco.status_sessao
     });
 
     // Rastreia especialistas da equipe multidisciplinar (terapeuta condutor ou observador_equipe)

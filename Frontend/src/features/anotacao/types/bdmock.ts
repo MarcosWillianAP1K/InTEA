@@ -264,13 +264,3 @@ export async function reativarAnotacaoMock(
 ): Promise<AnotacaoClinica | null> {
   return atualizarAnotacaoMock(id, { soft_delete: false, status_ativo: true });
 }
-
-/**
- * Permanent physical deletion for test suites / SuperAdmin.
- */
-export async function deletarHardAnotacaoMock(id: string): Promise<boolean> {
-  const index = anotacoesMockState.findIndex((a) => a.id === id);
-  if (index === -1) return false;
-  anotacoesMockState.splice(index, 1);
-  return true;
-}

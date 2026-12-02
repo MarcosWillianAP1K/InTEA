@@ -264,46 +264,6 @@ anotacaoRoutes.patch(
 
 /**
  * @swagger
- * /api/anotacao/{id}/hard:
- *   delete:
- *     summary: "[DEV/TESTES] Exclusão física permanente de anotação clínica"
- *     description: Remove fisicamente o registro do banco de dados. Exclusivo para SuperAdmin.
- *     tags: [Anotações Clínicas]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *           format: uuid
- *         description: UUID da anotação clínica
- *     responses:
- *       204:
- *         description: Anotação excluída fisicamente com sucesso
- *       400:
- *         description: ID inválido
- *       401:
- *         description: Não autorizado
- *       403:
- *         description: Acesso negado (restrito a administradores e requer vínculo ativo)
- *       404:
- *         description: Anotação não encontrada
- *       500:
- *         description: Erro interno ao executar exclusão física
- */
-anotacaoRoutes.delete(
-  '/:id/hard',
-  authMiddleware,
-  adminMiddleware,
-  resolverContextoAnotacaoPorId,
-  verificarVisibilidadePaciente,
-  AnotacaoPacienteController.deletarHard
-);
-
-/**
- * @swagger
  * /api/anotacao/{id}:
  *   delete:
  *     summary: Exclusão lógica (soft delete) de anotação clínica
@@ -599,40 +559,6 @@ anotacaoRoutes.delete(
   AnotacaoPacienteController.deletar
 );
 
-/**
- * @swagger
- * /api/anotacao/paciente/{id}/hard:
- *   delete:
- *     summary: "[DEV/TESTES] Exclusão física permanente de anotação de paciente"
- *     tags: [Anotações Clínicas]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *           format: uuid
- *     responses:
- *       204:
- *         description: Anotação excluída fisicamente
- *       401:
- *         description: Não autorizado
- *       403:
- *         description: Restrito a administradores
- *       404:
- *         description: Anotação não encontrada
- */
-anotacaoRoutes.delete(
-  '/paciente/:id/hard',
-  authMiddleware,
-  adminMiddleware,
-  resolverContextoPaciente,
-  verificarVisibilidadePaciente,
-  AnotacaoPacienteController.deletarHard
-);
-
 // ==============================================================================
 // 3. ROTAS DE ANOTAÇÕES VINCULADAS A SESSÃO (/api/anotacao/sessao)
 // ==============================================================================
@@ -880,36 +806,3 @@ anotacaoRoutes.delete(
   AnotacaoSessaoController.deletar
 );
 
-/**
- * @swagger
- * /api/anotacao/sessao/{id}/hard:
- *   delete:
- *     summary: "[DEV/TESTES] Exclusão física permanente de anotação de sessão"
- *     tags: [Anotações Clínicas]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *           format: uuid
- *     responses:
- *       204:
- *         description: Anotação excluída fisicamente
- *       401:
- *         description: Não autorizado
- *       403:
- *         description: Restrito a administradores
- *       404:
- *         description: Anotação não encontrada
- */
-anotacaoRoutes.delete(
-  '/sessao/:id/hard',
-  authMiddleware,
-  adminMiddleware,
-  resolverContextoSessao,
-  verificarVisibilidadePaciente,
-  AnotacaoSessaoController.deletarHard
-);

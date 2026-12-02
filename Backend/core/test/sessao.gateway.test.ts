@@ -1256,6 +1256,32 @@ describe('Card 2.2 & 2.3 - Gateway WebSocket Socket.IO (/sessao) & Heartbeat/Que
       dispositivoSocket.disconnect();
     });
 
+    it('deve avisar o jogo na sala quando o status muda pelo REST e informar o status ao entrar', async () => {
+      const dispositivoSocket = await createClientSocket();
+      const sessao = (await SessaoModel.buscarPorToken('849-291')) as Sessao;
+      const conectada = await new Promise<{ status_sessao: string }>((resolve) => {
+        dispositivoSocket.emit('entrar_sessao', { session_token: '849-291', role: 'dispositivo' });
+        dispositivoSocket.once('sessao_conectada', resolve);
+      });
+      expect(conectada.status_sessao).toBe(sessao.status_sessao);
+
+      const recebido = new Promise<{ status_sessao: string; status_anterior: string; session_token: string }>((resolve) => {
+        dispositivoSocket.once('status_sessao_atualizado', resolve);
+      });
+
+      eventBus.emitir('sessao:status_atualizado', {
+        sessao: { ...sessao, status_sessao: 'em_andamento' },
+        statusAnterior: 'conectado',
+      });
+
+      const evento = await recebido;
+      expect(evento.status_sessao).toBe('em_andamento');
+      expect(evento.status_anterior).toBe('conectado');
+      expect(evento.session_token).toBe('849-291');
+
+      dispositivoSocket.disconnect();
+    });
+
     it('deve ignorar finalizar_sessao emitido por dispositivo sem notificar sessao_finalizada na sala', async () => {
       const terapeutaSocket = await createClientSocket('jwt-condutor');
       const dispositivoSocket = await createClientSocket();

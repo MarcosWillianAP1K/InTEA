@@ -286,17 +286,21 @@ export class SessaoExportarService {
     if (telemetriaConsolidada && telemetriaConsolidada.metricas_agregadas) {
       for (const m of telemetriaConsolidada.metricas_agregadas) {
         if (m.tipo_metrica === 'numerica') {
+          const rotulo = m.agregacao === 'soma' ? 'total ' : m.agregacao === 'ultimo' ? 'último ' : '';
           tabelaMetricas.push({
             indicador: m.id_metrica,
             tipo: 'Numérica',
-            valor: `${m.media} ${m.unidade || ''}`.trim(),
+            valor: `${rotulo}${m.valor_principal} ${m.unidade || ''}`.trim(),
             tendencia: m.tendencia,
           });
         } else {
+          const valor = m.valor_alvo !== undefined
+            ? `${m.percentual_alvo ?? 0}% '${m.valor_alvo}' (${m.distribuicao[m.valor_alvo] ?? 0} de ${m.total_amostras})`
+            : String(m.valor_principal);
           tabelaMetricas.push({
             indicador: m.id_metrica,
             tipo: 'Categórica',
-            valor: m.valor_dominante,
+            valor,
             tendencia: m.tendencia,
           });
         }

@@ -363,32 +363,4 @@ export class AnotacaoClinicaModel {
     }
   }
 
-  /**
-   * Permanently deletes a clinical note from the database for development and test environments.
-   *
-   * @param id - UUID of the clinical note.
-   * @returns True if successfully deleted, false otherwise.
-   */
-  static async deletarHard(id: string): Promise<boolean> {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Hard delete proibido em ambiente de produção (RN05).');
-    }
-
-    try {
-      const { error } = await supabase
-        .from('anotacao_clinica')
-        .delete()
-        .eq('id', id);
-
-      if (error) {
-        console.error('[AnotacaoClinicaModel] Erro ao executar hard delete:', error);
-        return false;
-      }
-
-      return true;
-    } catch (err) {
-      console.error('[AnotacaoClinicaModel] Exceção ao executar hard delete:', err);
-      return false;
-    }
-  }
 }

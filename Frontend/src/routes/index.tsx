@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Navigate, Outlet, Route, Routes as RouterRoutes } from "react-router-dom";
 import { SidebarLayout, FocusLayout } from "@/layout";
 import { LoginPage, RedefinirSenhaPage } from "@/features/autenticacao";
-import { CadastroPage } from "@/features/autenticacao/pages/CadastroPage";
 import { PainelPage } from "@/features/painel";
 import { PacientesPage } from "@/features/paciente";
 import { TodosPacientesPage } from "@/features/paciente/pages/TodosPacientesPage";
@@ -13,7 +12,7 @@ import { BibliotecaJogosPage } from "@/features/jogos";
 import { CockpitSessaoPage, ResultadoSessaoPage } from "@/features/sessao";
 import { HistoricoSessoesPage } from "@/features/sessao/pages/HistoricoSessoesPage";
 import { SettingsPage } from "@/features/configuracoes/pages/settingsPage";
-import { AuditoriaAdminPage } from "@/features/admin";
+import { AuditoriaAdminPage, CadastroTerapeutaAdminPage } from "@/features/admin";
 import { SuperAdminGuard } from "./admin.routes";
 import { useAuthStore } from "@/features/autenticacao";
 import { useSessionPersistence } from "@/features/sessao/hooks/useSessionPersistence";
@@ -77,10 +76,9 @@ export function ProtectedRoute() {
 export function Routes() {
   return (
     <RouterRoutes>
-      {/* Porta de Entrada Principal: Login, Cadastro e Redirecionamento da Raiz */}
+      {/* Porta de Entrada Principal: Login e Redirecionamento da Raiz (terapeutas são cadastrados pelo admin) */}
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/cadastro" element={<CadastroPage />} />
       <Route path="/redefinir-senha" element={<RedefinirSenhaPage />} />
       <Route path="/reset-password" element={<RedefinirSenhaPage />} />
 
@@ -107,6 +105,7 @@ export function Routes() {
             <Route path="/pacientes/cadastrar" element={<FormularioPacientePage />} />
             <Route path="/pacientes/:id/editar" element={<FormularioPacientePage />} />
             <Route path="/admin/auditoria" element={<AuditoriaAdminPage />} />
+            <Route path="/admin/terapeutas/cadastrar" element={<CadastroTerapeutaAdminPage />} />
           </Route>
         </Route>
 

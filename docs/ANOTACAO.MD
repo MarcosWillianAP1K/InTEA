@@ -34,11 +34,13 @@ Anteriormente, existiam duas rotas concorrentes para consulta individual de jogo
       {
         "id_metrica": "tempo_resposta",
         "tipo_metrica": "numerica",
+        "agregacao": "media",
         "unidade": "segundos"
       },
       {
         "id_metrica": "nivel_frustracao",
         "tipo_metrica": "categorica",
+        "agregacao": "contagem_por_valor",
         "valores": ["baixo", "medio", "alto"]
       }
     ]

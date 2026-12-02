@@ -1,6 +1,12 @@
 import { TelemetriaModel, TelemetriaEvento } from '../models/telemetria.model.js';
 import { SessaoModel } from '../../sessao/models/sessao.model.js';
-import { JogoModel, ManifestoJogo, MetricaManifesto } from '../../jogos/models/jogo.model.js';
+import {
+  AGREGACOES_POR_TIPO,
+  AgregacaoMetrica,
+  JogoModel,
+  ManifestoJogo,
+  MetricaManifesto,
+} from '../../jogos/models/jogo.model.js';
 
 // ==============================================================================
 // TIPOS E INTERFACES DE AGREGAÇÃO ESTATÍSTICA (Zero 'any')
@@ -28,6 +34,7 @@ export interface EstatisticasTempoResposta {
 export interface MetricaNumericaAgregada {
   id_metrica: string;
   tipo_metrica: 'numerica';
+  agregacao: AgregacaoMetrica;
   unidade?: string;
   total_amostras: number;
   media: number;
@@ -35,15 +42,27 @@ export interface MetricaNumericaAgregada {
   minimo: number;
   maximo: number;
   desvio_padrao: number;
+  soma: number;
+  ultimo_valor: number;
+  /** Valor da sessão segundo a agregação declarada (média, soma ou último). */
+  valor_principal: number;
   tendencia: TendenciaMetrica;
 }
 
 export interface MetricaCategoricaAgregada {
   id_metrica: string;
   tipo_metrica: 'categorica';
+  agregacao: AgregacaoMetrica;
   total_amostras: number;
   valor_dominante: string;
   distribuicao: Record<string, number>;
+  percentual_por_valor: Record<string, number>;
+  valor_alvo?: string;
+  /** Proporção (0 a 100) do valor_alvo, quando declarado. */
+  percentual_alvo?: number;
+  ultimo_valor: string;
+  /** percentual_alvo em contagem_por_valor com alvo; senão o valor dominante (ou o último, em 'ultimo'). */
+  valor_principal: string | number;
   tendencia: TendenciaMetrica;
 }
 
@@ -210,6 +229,90 @@ export function obterModaCategorica(valores: string[]): string {
     }
   }
   return dominante;
+}
+
+/**
+ * Agregação declarada no manifesto. Manifestos gravados antes da migration 028 (e o modo sem
+ * manifesto) não têm o campo: ficam com a regra que valia até então (numérica = média, categórica = contagem).
+ */
+export function resolverAgregacao(
+  metrica: Pick<MetricaManifesto, 'agregacao'> | undefined,
+  tipo: 'numerica' | 'categorica'
+): AgregacaoMetrica {
+  const declarada = metrica?.agregacao;
+  if (declarada && AGREGACOES_POR_TIPO[tipo].includes(declarada)) return declarada;
+  return tipo === 'numerica' ? 'media' : 'contagem_por_valor';
+}
+
+/** Consolida as amostras (em ordem cronológica) de uma métrica numérica. */
+export function agregarMetricaNumerica(
+  idMetrica: string,
+  valores: number[],
+  metrica?: MetricaManifesto
+): MetricaNumericaAgregada {
+  const agregacao = resolverAgregacao(metrica, 'numerica');
+  const media = calcularMedia(valores);
+  const soma = Number(valores.reduce((acc, v) => acc + v, 0).toFixed(2));
+  const ultimo = valores.length > 0 ? valores[valores.length - 1] : 0;
+  const valorPrincipal = agregacao === 'soma' ? soma : agregacao === 'ultimo' ? ultimo : media;
+
+  return {
+    id_metrica: idMetrica,
+    tipo_metrica: 'numerica',
+    agregacao,
+    unidade: metrica?.unidade,
+    total_amostras: valores.length,
+    media,
+    mediana: calcularMediana(valores),
+    minimo: valores.length > 0 ? Math.min(...valores) : 0,
+    maximo: valores.length > 0 ? Math.max(...valores) : 0,
+    desvio_padrao: calcularDesvioPadrao(valores),
+    soma,
+    ultimo_valor: ultimo,
+    valor_principal: valorPrincipal,
+    tendencia: calcularTendenciaNumerica(valores),
+  };
+}
+
+/** Consolida as amostras (em ordem cronológica) de uma métrica categórica. */
+export function agregarMetricaCategorica(
+  idMetrica: string,
+  valores: string[],
+  metrica?: MetricaManifesto
+): MetricaCategoricaAgregada {
+  const agregacao = resolverAgregacao(metrica, 'categorica');
+  const distribuicao: Record<string, number> = {};
+  for (const v of valores) {
+    distribuicao[v] = (distribuicao[v] || 0) + 1;
+  }
+
+  const percentualPorValor: Record<string, number> = {};
+  for (const [valor, qtd] of Object.entries(distribuicao)) {
+    percentualPorValor[valor] = valores.length > 0 ? Number(((qtd / valores.length) * 100).toFixed(2)) : 0;
+  }
+
+  const valorDominante = obterModaCategorica(valores);
+  const ultimo = valores.length > 0 ? valores[valores.length - 1] : 'indeterminado';
+  const valorAlvo = agregacao === 'contagem_por_valor' ? metrica?.valor_alvo : undefined;
+  const percentualAlvo = valorAlvo !== undefined ? percentualPorValor[valorAlvo] ?? 0 : undefined;
+
+  let valorPrincipal: string | number = valorDominante;
+  if (agregacao === 'ultimo') valorPrincipal = ultimo;
+  else if (percentualAlvo !== undefined) valorPrincipal = percentualAlvo;
+
+  return {
+    id_metrica: idMetrica,
+    tipo_metrica: 'categorica',
+    agregacao,
+    total_amostras: valores.length,
+    valor_dominante: valorDominante,
+    distribuicao,
+    percentual_por_valor: percentualPorValor,
+    ...(valorAlvo !== undefined ? { valor_alvo: valorAlvo, percentual_alvo: percentualAlvo } : {}),
+    ultimo_valor: ultimo,
+    valor_principal: valorPrincipal,
+    tendencia: calcularTendenciaCategorica(valores),
+  };
 }
 
 // ==============================================================================
@@ -403,36 +506,12 @@ export class TelemetriaAgregacaoService {
 
     // Consolida métricas numéricas
     for (const [idMetrica, valores] of amostrasNumericas.entries()) {
-      const homologada = mapaMetricasHomologadas.get(idMetrica);
-      metricasAgregadas.push({
-        id_metrica: idMetrica,
-        tipo_metrica: 'numerica',
-        unidade: homologada?.unidade,
-        total_amostras: valores.length,
-        media: calcularMedia(valores),
-        mediana: calcularMediana(valores),
-        minimo: valores.length > 0 ? Math.min(...valores) : 0,
-        maximo: valores.length > 0 ? Math.max(...valores) : 0,
-        desvio_padrao: calcularDesvioPadrao(valores),
-        tendencia: calcularTendenciaNumerica(valores),
-      });
+      metricasAgregadas.push(agregarMetricaNumerica(idMetrica, valores, mapaMetricasHomologadas.get(idMetrica)));
     }
 
     // Consolida métricas categóricas
     for (const [idMetrica, valores] of amostrasCategoricas.entries()) {
-      const distribuicao: Record<string, number> = {};
-      for (const v of valores) {
-        distribuicao[v] = (distribuicao[v] || 0) + 1;
-      }
-
-      metricasAgregadas.push({
-        id_metrica: idMetrica,
-        tipo_metrica: 'categorica',
-        total_amostras: valores.length,
-        valor_dominante: obterModaCategorica(valores),
-        distribuicao,
-        tendencia: calcularTendenciaCategorica(valores),
-      });
+      metricasAgregadas.push(agregarMetricaCategorica(idMetrica, valores, mapaMetricasHomologadas.get(idMetrica)));
     }
 
     // 9. Estabilidade de Atenção por Janelas Temporais

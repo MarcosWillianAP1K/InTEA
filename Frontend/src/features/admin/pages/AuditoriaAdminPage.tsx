@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
+  UserPlus,
 } from "lucide-react";
 import { auditoriaAdminService } from "../services/auditoriaAdmin.service";
 import type { EventoAuditoria, EstatisticasAuditoria } from "../types/admin.types";
@@ -127,14 +128,24 @@ export function AuditoriaAdminPage() {
           </p>
         </div>
 
-        {/* Botão de Atualização Manual com Feedback de Loading */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Ações do cabeçalho administrativo */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => navigate("/admin/terapeutas/cadastrar")}
+            className="min-h-11 text-xs font-semibold gap-2 rounded-xl cursor-pointer"
+            data-testid="botao-cadastrar-terapeuta"
+          >
+            <UserPlus className="h-4 w-4" />
+            <span>Cadastrar terapeuta</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={() => void carregarDados()}
             disabled={loading}
-            className="h-10 text-xs font-semibold gap-2 border-border hover:bg-surface-alt rounded-xl cursor-pointer"
+            className="min-h-11 text-xs font-semibold gap-2 border-border hover:bg-surface-alt rounded-xl cursor-pointer"
             data-testid="botao-atualizar-auditoria"
           >
             <RotateCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />

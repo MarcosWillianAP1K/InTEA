@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS public.paciente (
 CREATE TABLE IF NOT EXISTS public.responsavel (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     nome VARCHAR(255) NOT NULL,
-    cpf VARCHAR(14) UNIQUE,
+    cpf VARCHAR(255) UNIQUE, -- Suporta armazenamento cifrado AES-256-GCM (RNF06)
     data_nascimento DATE,
     telefone VARCHAR(255) NOT NULL, -- Suporta armazenamento cifrado AES-256-GCM (RNF06)
     email VARCHAR(255),

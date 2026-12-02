@@ -96,6 +96,10 @@ export class JogoController {
             nome: jogo.manifesto_json?.nome ?? jogo.nome,
             versao: jogo.manifesto_json?.versao ?? jogo.versao,
             objetivo_clinico: jogo.manifesto_json?.objetivo_clinico,
+
+            objetivos_clinicos: jogo.manifesto_json?.objetivos_clinicos ?? [],
+
+            gatilhos_suportados: jogo.manifesto_json?.gatilhos_suportados ?? [],
             metricas_suportadas: jogo.manifesto_json?.metricas_suportadas ?? [],
             validacao: {
               valido: validacao.valido,
@@ -127,7 +131,7 @@ export class JogoController {
    */
   static async cadastrar(req: Request, res: Response): Promise<void> {
     try {
-      const { nome, descricao, versao, status, status_jogo, objetivo_clinico, metricas_suportadas } = req.body ?? {};
+      const { nome, descricao, versao, status, status_jogo, objetivo_clinico, metricas_suportadas, objetivos_clinicos, gatilhos_suportados } = req.body ?? {};
 
       const jogoCriado = await JogoService.cadastrar({
         nome,
@@ -137,6 +141,8 @@ export class JogoController {
         status_jogo,
         objetivo_clinico,
         metricas_suportadas,
+        objetivos_clinicos,
+        gatilhos_suportados,
       });
 
       const { ip, userAgent } = extrairContextoHttp(req);
@@ -170,6 +176,10 @@ export class JogoController {
             nome: jogoCriado.manifesto_json?.nome ?? jogoCriado.nome,
             versao: jogoCriado.manifesto_json?.versao ?? jogoCriado.versao,
             objetivo_clinico: jogoCriado.manifesto_json?.objetivo_clinico,
+
+            objetivos_clinicos: jogoCriado.manifesto_json?.objetivos_clinicos ?? [],
+
+            gatilhos_suportados: jogoCriado.manifesto_json?.gatilhos_suportados ?? [],
             metricas_suportadas: jogoCriado.manifesto_json?.metricas_suportadas ?? [],
             validacao: {
               valido: true,
@@ -202,7 +212,7 @@ export class JogoController {
   static async atualizar(req: Request, res: Response): Promise<void> {
     try {
       const id = String(req.params.id);
-      const { nome, descricao, versao, status, status_jogo, objetivo_clinico, metricas_suportadas } = req.body ?? {};
+      const { nome, descricao, versao, status, status_jogo, objetivo_clinico, metricas_suportadas, objetivos_clinicos, gatilhos_suportados } = req.body ?? {};
 
       const jogoAtualizado = await JogoService.atualizar(id, {
         nome,
@@ -212,6 +222,8 @@ export class JogoController {
         status_jogo,
         objetivo_clinico,
         metricas_suportadas,
+        objetivos_clinicos,
+        gatilhos_suportados,
       });
 
       const { ip, userAgent } = extrairContextoHttp(req);
@@ -245,6 +257,10 @@ export class JogoController {
             nome: jogoAtualizado.manifesto_json?.nome ?? jogoAtualizado.nome,
             versao: jogoAtualizado.manifesto_json?.versao ?? jogoAtualizado.versao,
             objetivo_clinico: jogoAtualizado.manifesto_json?.objetivo_clinico,
+
+            objetivos_clinicos: jogoAtualizado.manifesto_json?.objetivos_clinicos ?? [],
+
+            gatilhos_suportados: jogoAtualizado.manifesto_json?.gatilhos_suportados ?? [],
             metricas_suportadas: jogoAtualizado.manifesto_json?.metricas_suportadas ?? [],
             validacao: {
               valido: true,

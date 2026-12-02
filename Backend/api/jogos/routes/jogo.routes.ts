@@ -108,6 +108,18 @@ jogosRoutes.get('/', JogoController.listar);
  *               objetivo_clinico:
  *                 type: string
  *                 example: "desenvolvimento_linguagem"
+ *               objetivos_clinicos:
+ *                 type: array
+ *                 description: Códigos dos objetivos que o jogo atende (catálogo em api/jogos/models/objetivo-clinico.ts).
+ *                 items:
+ *                   type: string
+ *                 example: ["desenvolvimento_linguagem"]
+ *               gatilhos_suportados:
+ *                 type: array
+ *                 description: Códigos dos gatilhos sensoriais que o jogo sabe suprimir; vazio se não ajusta estímulos.
+ *                 items:
+ *                   type: string
+ *                 example: ["som_alto"]
  *               metricas_suportadas:
  *                 type: array
  *                 items:
@@ -115,6 +127,7 @@ jogosRoutes.get('/', JogoController.listar);
  *                   required:
  *                     - id_metrica
  *                     - tipo_metrica
+ *                     - agregacao
  *                   properties:
  *                     id_metrica:
  *                       type: string
@@ -123,9 +136,16 @@ jogosRoutes.get('/', JogoController.listar);
  *                       type: string
  *                       enum: [numerica, categorica]
  *                       example: "numerica"
+ *                     agregacao:
+ *                       type: string
+ *                       enum: [media, soma, ultimo, contagem_por_valor]
+ *                       example: "media"
  *                     unidade:
  *                       type: string
  *                       example: "segundos"
+ *                     valor_alvo:
+ *                       type: string
+ *                       example: "sim"
  *     responses:
  *       201:
  *         description: Jogo cadastrado com sucesso
@@ -145,9 +165,12 @@ jogosRoutes.get('/', JogoController.listar);
  *                   nome: "Super Memória Musical"
  *                   versao: "1.0.0"
  *                   objetivo_clinico: "desenvolvimento_linguagem"
+ *                   objetivos_clinicos: ["desenvolvimento_linguagem"]
+ *                   gatilhos_suportados: ["som_alto"]
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_memorizacao"
  *                       tipo_metrica: "numerica"
+ *                       agregacao: "media"
  *                       unidade: "segundos"
  *                   validacao:
  *                     valido: true
@@ -201,6 +224,18 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *               objetivo_clinico:
  *                 type: string
  *                 example: "foco_atencional"
+ *               objetivos_clinicos:
+ *                 type: array
+ *                 description: Códigos dos objetivos que o jogo atende (catálogo em api/jogos/models/objetivo-clinico.ts).
+ *                 items:
+ *                   type: string
+ *                 example: ["foco_atencional"]
+ *               gatilhos_suportados:
+ *                 type: array
+ *                 description: Códigos dos gatilhos sensoriais que o jogo sabe suprimir; vazio se não ajusta estímulos.
+ *                 items:
+ *                   type: string
+ *                 example: ["som_alto"]
  *               metricas_suportadas:
  *                 type: array
  *                 items:
@@ -208,6 +243,7 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                   required:
  *                     - id_metrica
  *                     - tipo_metrica
+ *                     - agregacao
  *                   properties:
  *                     id_metrica:
  *                       type: string
@@ -216,6 +252,10 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                       type: string
  *                       enum: [numerica, categorica]
  *                       example: "numerica"
+ *                     agregacao:
+ *                       type: string
+ *                       enum: [media, soma, ultimo, contagem_por_valor]
+ *                       example: "media"
  *                     unidade:
  *                       type: string
  *                       example: "segundos"
@@ -224,6 +264,9 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                       items:
  *                         type: string
  *                       example: ["baixo", "medio", "alto"]
+ *                     valor_alvo:
+ *                       type: string
+ *                       example: "sim"
  *     responses:
  *       200:
  *         description: Manifesto válido e em conformidade
@@ -236,9 +279,12 @@ jogosRoutes.post('/', authMiddleware, adminMiddleware, JogoController.cadastrar)
  *                   nome: "Aventura das Cores"
  *                   versao: "1.2.0"
  *                   objetivo_clinico: "foco_atencional"
+ *                   objetivos_clinicos: ["foco_atencional"]
+ *                   gatilhos_suportados: ["som_alto"]
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_resposta"
  *                       tipo_metrica: "numerica"
+ *                       agregacao: "media"
  *                       unidade: "segundos"
  *                 validacao:
  *                   valido: true
@@ -304,9 +350,11 @@ jogosRoutes.post('/validar-manifesto', authMiddleware, JogoController.validarMan
  *                   metricas_suportadas:
  *                     - id_metrica: "tempo_resposta"
  *                       tipo_metrica: "numerica"
+ *                       agregacao: "media"
  *                       unidade: "segundos"
  *                     - id_metrica: "nivel_frustracao"
  *                       tipo_metrica: "categorica"
+ *                       agregacao: "contagem_por_valor"
  *                       valores: ["baixo", "medio", "alto"]
  *                   validacao:
  *                     valido: true

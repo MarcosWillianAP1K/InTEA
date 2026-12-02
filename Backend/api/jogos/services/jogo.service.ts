@@ -42,6 +42,8 @@ export interface CadastrarJogoDTO {
   cooperativo?: boolean;
   adaptativo?: boolean;
   metricas_suportadas?: unknown[];
+  objetivos_clinicos?: string[];
+  gatilhos_suportados?: string[];
 }
 
 export interface AtualizarJogoDTO {
@@ -56,6 +58,8 @@ export interface AtualizarJogoDTO {
   cooperativo?: boolean;
   adaptativo?: boolean;
   metricas_suportadas?: unknown[];
+  objetivos_clinicos?: string[];
+  gatilhos_suportados?: string[];
 }
 
 export class JogoService {
@@ -167,6 +171,9 @@ export class JogoService {
       cooperativo: dto.cooperativo !== undefined ? Boolean(dto.cooperativo) : undefined,
       adaptativo: dto.adaptativo !== undefined ? Boolean(dto.adaptativo) : undefined,
       metricas_suportadas: Array.isArray(dto.metricas_suportadas) ? (dto.metricas_suportadas as unknown as MetricaManifesto[]) : [],
+      // O validador confere cada item; aqui só repassa o que veio.
+      objetivos_clinicos: dto.objetivos_clinicos,
+      gatilhos_suportados: dto.gatilhos_suportados,
     };
 
     const validacao = ManifestoValidator.validar(manifesto_json);
@@ -230,7 +237,7 @@ export class JogoService {
     }
 
     let manifesto_json = jogoExistente.manifesto_json;
-    if (dto.nome || dto.versao || dto.objetivo_clinico !== undefined || dto.foco_pedagogico !== undefined || dto.mecanicas !== undefined || dto.cooperativo !== undefined || dto.adaptativo !== undefined || dto.metricas_suportadas !== undefined) {
+    if (dto.nome || dto.versao || dto.objetivo_clinico !== undefined || dto.foco_pedagogico !== undefined || dto.mecanicas !== undefined || dto.cooperativo !== undefined || dto.adaptativo !== undefined || dto.metricas_suportadas !== undefined || dto.objetivos_clinicos !== undefined || dto.gatilhos_suportados !== undefined) {
       const id_jogo = dto.nome ? JogoService.gerarSlug(dto.nome) : manifesto_json?.id_jogo;
 
       manifesto_json = {
@@ -250,6 +257,10 @@ export class JogoService {
         metricas_suportadas: Array.isArray(dto.metricas_suportadas)
           ? (dto.metricas_suportadas as unknown as MetricaManifesto[])
           : (manifesto_json?.metricas_suportadas ?? []),
+        objetivos_clinicos:
+          dto.objetivos_clinicos !== undefined ? dto.objetivos_clinicos : manifesto_json?.objetivos_clinicos,
+        gatilhos_suportados:
+          dto.gatilhos_suportados !== undefined ? dto.gatilhos_suportados : manifesto_json?.gatilhos_suportados,
       };
 
       const validacao = ManifestoValidator.validar(manifesto_json);

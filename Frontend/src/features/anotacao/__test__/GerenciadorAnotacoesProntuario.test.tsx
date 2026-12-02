@@ -430,7 +430,7 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
           onNivelEstresseChange={onNivelEstresseChange}
           gatilhosAtivos={["som_alto"]}
           onToggleGatilho={onToggleGatilho}
-          objetivoClinico="Foco Atencional"
+          objetivoClinico="foco_atencional"
           onObjetivoClinicoChange={onObjetivoClinicoChange}
           usarFallback={false}
           onToggleFallback={onToggleFallback}
@@ -453,9 +453,9 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
       // Objetivo clínico
       const selectObjetivo = screen.getByTestId("select-objetivo-clinico");
       fireEvent.change(selectObjetivo, {
-        target: { value: "Regulação Emocional" },
+        target: { value: "regulacao_emocional" },
       });
-      expect(onObjetivoClinicoChange).toHaveBeenCalledWith("Regulação Emocional");
+      expect(onObjetivoClinicoChange).toHaveBeenCalledWith("regulacao_emocional");
 
       // Fallback da Figura 5
       const toggleFallback = screen.getByTestId("toggle-fallback-dda");

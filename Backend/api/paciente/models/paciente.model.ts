@@ -1021,65 +1021,6 @@ export class PacienteModel {
     return data as Paciente;
   }
 
-  /**
-   * Permanently removes a patient record from the database (hard delete for dev/tests).
-   *
-   * @param id - The UUID identifier of the patient to permanently delete.
-   * @returns Resolves when the record is deleted.
-   * @throws {Error} If deletion fails.
-   */
-  static async deletarHard(id: string): Promise<void> {
-    // 1. Mapeia os responsáveis vinculados a este paciente antes de excluir
-    const responsaveisIds: string[] = [];
-    try {
-      const client = supabase.from('paciente_responsavel');
-      if (typeof client?.select === 'function') {
-        const { data: vinculos } = await client
-          .select('responsavel_id')
-          .eq('paciente_id', id);
-
-        if (vinculos && Array.isArray(vinculos)) {
-          for (const v of vinculos) {
-            if (v.responsavel_id) responsaveisIds.push(v.responsavel_id);
-          }
-        }
-      }
-    } catch {
-      // Ignora erro em caso de mocks parciais em testes unitários
-    }
-
-    // 2. Exclui o paciente fisicamente (o cascade do banco remove paciente_responsavel, dados_clinicos, etc.)
-    const { error } = await supabase
-      .from('paciente')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      throw new Error(`Erro ao excluir paciente fisicamente: ${error.message}`);
-    }
-
-    // 3. Remove os responsáveis que ficarem órfãos (sem outros pacientes vinculados)
-    for (const respId of responsaveisIds) {
-      try {
-        const client = supabase.from('paciente_responsavel');
-        if (typeof client?.select === 'function') {
-          const { data: outrosVinculos } = await client
-            .select('paciente_id')
-            .eq('responsavel_id', respId);
-
-          if (!outrosVinculos || outrosVinculos.length === 0) {
-            await supabase
-              .from('responsavel')
-              .delete()
-              .eq('id', respId);
-          }
-        }
-      } catch {
-        // Ignora erro em caso de mocks parciais em testes unitários
-      }
-    }
-  }
-
   // ============================================================================
   // 3. GESTÃO DE VÍNCULOS TERAPEUTA-PACIENTE E LÍDER DA EQUIPE
   // ============================================================================

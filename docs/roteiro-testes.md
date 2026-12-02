@@ -616,6 +616,7 @@ Cada consulta retorna exatamente **1 jogo**; `total: 1`.
     {
       "id_metrica": "tempo_resposta",
       "tipo_metrica": "numerica",
+      "agregacao": "media",
       "unidade": "segundos"
     }
   ]

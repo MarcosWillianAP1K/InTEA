@@ -182,21 +182,12 @@ export class SessaoIaAnaliseService {
       return padroes;
     }
 
-    return telemetria.metricas_agregadas.map((metrica) => {
-      if (metrica.tipo_metrica === 'numerica') {
-        return {
-          id_metrica: metrica.id_metrica,
-          valor_dominante: metrica.media,
-          tendencia: metrica.tendencia,
-        };
-      }
-
-      return {
-        id_metrica: metrica.id_metrica,
-        valor_dominante: metrica.valor_dominante,
-        tendencia: metrica.tendencia,
-      };
-    });
+    // valor_dominante (nome do Contrato 4) recebe o valor da sessão conforme a agregação do manifesto
+    return telemetria.metricas_agregadas.map((metrica) => ({
+      id_metrica: metrica.id_metrica,
+      valor_dominante: metrica.valor_principal,
+      tendencia: metrica.tendencia,
+    }));
   }
 
   /**

@@ -514,28 +514,6 @@ describe('PacienteService — Camada de Domínio e Regras Clínicas', () => {
       expect(reativado.status_ativo).toBe(true);
     });
 
-    it('deletarHard deve validar ID (400), existência (404) e remover paciente com sucesso', async () => {
-      await expect(PacienteService.deletarHard('')).rejects.toMatchObject({ statusCode: 400 });
-      await expect(PacienteService.deletarHard('nao-uuid')).rejects.toMatchObject({
-        statusCode: 400,
-      });
-
-      vi.spyOn(PacienteModel, 'buscarPorId').mockResolvedValueOnce(null);
-      await expect(PacienteService.deletarHard(idValido)).rejects.toMatchObject({
-        statusCode: 404,
-      });
-
-      vi.spyOn(PacienteModel, 'buscarPorId').mockResolvedValueOnce({
-        id: idValido,
-        nome: 'Paciente Dev',
-        status_ativo: true,
-      } as unknown as Awaited<ReturnType<typeof PacienteModel.buscarPorId>>);
-      const spyHard = vi.spyOn(PacienteModel, 'deletarHard').mockResolvedValueOnce();
-
-      await expect(PacienteService.deletarHard(idValido)).resolves.toBeUndefined();
-      expect(spyHard).toHaveBeenCalledWith(idValido);
-    });
-
     it('deve delegar anonimizarParaLogs, cifrarDadoSensivel e decifrarDadoSensivel ao CryptoService (RNF06)', () => {
       const spyAnon = vi.spyOn(CryptoService, 'anonimizarParaLogs').mockReturnValue({ cpf: '***' });
       const spyCifrar = vi.spyOn(CryptoService, 'cifrar').mockReturnValue('cipher-text');

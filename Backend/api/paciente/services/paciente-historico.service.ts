@@ -16,9 +16,14 @@ import {
   ResumoJogoPaciente,
   SessaoHistoricoItem,
 } from '../models/historico.model.js';
-import { JogoModel, MetricaManifesto } from '../../jogos/models/jogo.model.js';
+import { AgregacaoMetrica, JogoModel, MetricaManifesto } from '../../jogos/models/jogo.model.js';
 import { SessaoModel } from '../../sessao/models/sessao.model.js';
 import { TelemetriaModel } from '../../telemetria/models/telemetria.model.js';
+import {
+  agregarMetricaCategorica,
+  agregarMetricaNumerica,
+  resolverAgregacao,
+} from '../../telemetria/services/telemetria-agregacao.service.js';
 import { PacienteServiceError } from './paciente.service.js';
 import { validarUUID } from '../../../core/utils/validators.js';
 import { supabase } from '../../../core/supabase/supabase.client.js';
@@ -94,6 +99,9 @@ export interface SerieMetricaJogo {
   tipo_metrica: string;
   unidade?: string;
   valores?: string[];
+  /** Como cada ponto foi calculado; em contagem_por_valor com valor_alvo o ponto é o % do alvo. */
+  agregacao: AgregacaoMetrica;
+  valor_alvo?: string;
   pontos: PontoSerieMetrica[];
 }
 
@@ -512,16 +520,19 @@ export class PacienteHistoricoService {
               (e) => e.dados?.id_metrica === metrica.id_metrica && e.dados?.valor !== undefined
             );
             if (evtsMetrica.length > 0) {
+              const cronologicos = [...evtsMetrica].sort(
+                (a, b) => new Date(a.data_hora || 0).getTime() - new Date(b.data_hora || 0).getTime()
+              );
               if (metrica.tipo_metrica === 'numerica') {
-                const nums = evtsMetrica
+                const nums = cronologicos
                   .map((e) => Number(e.dados.valor))
                   .filter((n) => !Number.isNaN(n));
                 if (nums.length > 0) {
-                  const media = nums.reduce((acc, v) => acc + v, 0) / nums.length;
-                  valorPonto = Number(media.toFixed(2));
+                  valorPonto = agregarMetricaNumerica(metrica.id_metrica, nums, metrica).valor_principal;
                 }
               } else {
-                valorPonto = evtsMetrica[evtsMetrica.length - 1].dados.valor as string | number | boolean;
+                const textos = cronologicos.map((e) => String(e.dados.valor));
+                valorPonto = agregarMetricaCategorica(metrica.id_metrica, textos, metrica).valor_principal;
               }
             }
           }
@@ -555,6 +566,8 @@ export class PacienteHistoricoService {
         tipo_metrica: metrica.tipo_metrica,
         unidade: metrica.unidade,
         valores: metrica.valores,
+        agregacao: resolverAgregacao(metrica, metrica.tipo_metrica === 'numerica' ? 'numerica' : 'categorica'),
+        ...(metrica.valor_alvo !== undefined ? { valor_alvo: metrica.valor_alvo } : {}),
         pontos,
       };
     });

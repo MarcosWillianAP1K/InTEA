@@ -14,7 +14,7 @@ import { SessaoResultadoService } from '../services/sessao-resultado.service.js'
 import { SessaoExportarService } from '../services/sessao-exportar.service.js';
 import { SessaoConcorrenciaService } from '../services/sessao-concorrencia.service.js';
 import { PacienteServiceError } from '../../paciente/services/paciente.service.js';
-import { SessaoContextoDdaService, ContextoPacienteContrato2, EntradaContextoDDA } from '../services/sessao-contexto-dda.service.js';
+import { SessaoContextoDdaService, ContextoPacienteContrato2, EntradaContextoDDA, ContextoDdaIncompativelError } from '../services/sessao-contexto-dda.service.js';
 import { validarUUID } from '../../../core/utils/validators.js';
 import { eventBus } from '../../../core/events/event-bus.js';
 import { extrairContextoHttp } from '../../../core/utils/http-context.js';
@@ -199,7 +199,7 @@ export class SessaoController {
         );
       } catch (ddaError) {
         const mensagem = ddaError instanceof Error ? ddaError.message : 'Erro de validação do contexto DDA';
-        res.status(400).json({ error: mensagem });
+        res.status(ddaError instanceof ContextoDdaIncompativelError ? 422 : 400).json({ error: mensagem });
         return;
       }
 
@@ -986,6 +986,11 @@ export class SessaoController {
           },
           ip,
           userAgent,
+        });
+        // O jogo só pode mandar telemetria em andamento/pausada; avisa a sala de cada mudança.
+        eventBus.emitir('sessao:status_atualizado', {
+          sessao: sessaoAtualizada,
+          statusAnterior: sessaoExistente.status_sessao,
         });
       }
 

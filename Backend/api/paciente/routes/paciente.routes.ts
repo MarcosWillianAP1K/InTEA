@@ -528,61 +528,6 @@ pacienteRoutes.patch('/:id', authMiddleware, adminMiddleware, verificarVisibilid
 
 /**
  * @swagger
- * /api/paciente/{id}/hard:
- *   delete:
- *     summary: "[DEV/TESTES] Exclusão física permanente do paciente"
- *     tags: [Paciente]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *         description: UUID do paciente
- *     responses:
- *       200:
- *         description: Paciente excluído fisicamente com sucesso
- *         content:
- *           application/json:
- *             example:
- *               message: "Paciente excluído fisicamente com sucesso"
- *       400:
- *         description: Identificador UUID inválido
- *         content:
- *           application/json:
- *             example:
- *               error: "ID do paciente inválido."
- *       401:
- *         description: Não autorizado (token JWT ausente ou inválido)
- *         content:
- *           application/json:
- *             example:
- *               error: "Token JWT não fornecido"
- *       403:
- *         description: Acesso negado (operação restrita a administradores ativos)
- *         content:
- *           application/json:
- *             example:
- *               error: "Acesso negado. Perfil de administrador ativo obrigatório."
- *       404:
- *         description: Paciente não encontrado
- *         content:
- *           application/json:
- *             example:
- *               error: "Paciente não encontrado."
- *       500:
- *         description: Erro interno do servidor
- *         content:
- *           application/json:
- *             example:
- *               error: "Erro interno ao excluir paciente."
- */
-pacienteRoutes.delete('/:id/hard', authMiddleware, adminMiddleware, PacienteController.deletarHard);
-
-/**
- * @swagger
  * /api/paciente/{id}:
  *   delete:
  *     summary: Soft Delete — Desativa um paciente (status_ativo = false)

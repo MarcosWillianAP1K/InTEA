@@ -895,18 +895,21 @@ Todas as respostas seguem formatos previsíveis:
             {
               "nome": "tempo_reacao_ms",
               "tipo_metrica": "numerica",
+              "agregacao": "media",
               "unidade": "ms",
               "rotulo": "Tempo Médio de Reação"
             },
             {
               "nome": "nivel_frustracao",
               "tipo_metrica": "ordinal",
+              "agregacao": "ultimo",
               "unidade": "escala_1_5",
               "rotulo": "Índice de Frustração Estimado"
             },
             {
               "nome": "concluiu_meta_diaria",
               "tipo_metrica": "booleana",
+              "agregacao": "ultimo",
               "rotulo": "Meta Terapêutica Cumprida"
             }
           ],
@@ -942,6 +945,8 @@ Todas as respostas seguem formatos previsíveis:
       }
     }
     ```
+
+  - **Nota sobre séries de `GET /api/paciente/:id/historico/jogo/:jogoId`:** cada item de `series_temporais` inclui `agregacao` (`media` | `soma` | `ultimo` | `contagem_por_valor`) e, quando declarado no manifesto, `valor_alvo`. Em `contagem_por_valor` com `valor_alvo`, cada ponto da série representa o percentual (`%`) do valor alvo na sessão.
 
   - **Status `400 Bad Request` (Parâmetros inválidos ou datas invertidas):**
 
@@ -1043,11 +1048,13 @@ Todas as respostas seguem formatos previsíveis:
             {
               "id_metrica": "tempo_resposta",
               "tipo_metrica": "numerica",
+              "agregacao": "media",
               "unidade": "segundos"
             },
             {
               "id_metrica": "nivel_frustracao",
               "tipo_metrica": "categorica",
+              "agregacao": "contagem_por_valor",
               "valores": ["baixo", "medio", "alto"]
             }
           ]
@@ -1079,7 +1086,7 @@ Todas as respostas seguem formatos previsíveis:
   - Cria um novo jogo no catálogo clínico.
   - O identificador técnico (`id_jogo`) é gerado automaticamente a partir do `nome` (em minúsculas, substituindo espaços e pontuações por hífens).
   - O campo `status` operacional pode ser informado (`ativo`, `desativado`, `manutencao`, `em_breve`), tendo como padrão `'ativo'`.
-  - As métricas passam por validação formal de integridade contra o Contrato 1 (**RN02** e **RNF02**).
+  - As métricas passam por validação formal de integridade contra o Contrato 1 (**RN02** e **RNF02**), exigindo `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` (`numerica`: `media | soma | ultimo`; `categorica`: `contagem_por_valor | ultimo`). O campo opcional `valor_alvo` (string) é aceito apenas com `contagem_por_valor` e deve constar em `valores`.
 
 - **Exemplo de Request Body:**
 
@@ -1094,11 +1101,13 @@ Todas as respostas seguem formatos previsíveis:
       {
         "id_metrica": "tempo_decisao",
         "tipo_metrica": "numerica",
+        "agregacao": "media",
         "unidade": "segundos"
       },
       {
         "id_metrica": "expressao_identificada",
         "tipo_metrica": "categorica",
+        "agregacao": "contagem_por_valor",
         "valores": ["alegria", "tristeza", "raiva", "neutro"]
       }
     ]
@@ -1122,11 +1131,13 @@ Todas as respostas seguem formatos previsíveis:
           {
             "id_metrica": "tempo_decisao",
             "tipo_metrica": "numerica",
+            "agregacao": "media",
             "unidade": "segundos"
           },
           {
             "id_metrica": "expressao_identificada",
             "tipo_metrica": "categorica",
+            "agregacao": "contagem_por_valor",
             "valores": ["alegria", "tristeza", "raiva", "neutro"]
           }
         ]
@@ -1135,7 +1146,8 @@ Todas as respostas seguem formatos previsíveis:
     }
     ```
 
-  - **Status `400 Bad Request`:**
+  - **Status `400 Bad Request` / `422 Unprocessable Entity`:**
+    Retornado quando há campos ausentes ou erro de validação do `ManifestoValidator` (ex.: `agregacao` ausente/incompatível com `tipo_metrica`, ou `valor_alvo` usado fora de `contagem_por_valor` ou ausente em `valores`).
 
     ```json
     {
@@ -1178,11 +1190,13 @@ Todas as respostas seguem formatos previsíveis:
           {
             "id_metrica": "tempo_resposta",
             "tipo_metrica": "numerica",
+            "agregacao": "media",
             "unidade": "segundos"
           },
           {
             "id_metrica": "nivel_frustracao",
             "tipo_metrica": "categorica",
+            "agregacao": "contagem_por_valor",
             "valores": ["baixo", "medio", "alto"]
           }
         ]
@@ -1325,7 +1339,7 @@ Todas as respostas seguem formatos previsíveis:
 - **Headers Requeridos:** `Content-Type: application/json`
 - **Descrição Técnica:**
   - Submete um arquivo ou payload de manifesto para validação formal prévia à homologação no catálogo.
-  - Valida presença de `id_jogo`, `nome`, `versao`, `metricas_suportadas` e tipagem estrita de cada métrica (`numerica` ou `categorica`).
+  - Valida presença de `id_jogo`, `nome`, `versao`, `objetivos_clinicos` (códigos do catálogo; `objetivo_clinico`, se vier, precisa estar na lista), `gatilhos_suportados` (códigos do catálogo de gatilhos, pode ser vazio), `metricas_suportadas`, tipagem estrita de cada métrica (`numerica` ou `categorica`), `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` e `valor_alvo` opcional (somente com `contagem_por_valor`, devendo existir em `valores`).
 - **Exemplo de Request Body Válido:**
 
   ```json
@@ -1334,16 +1348,21 @@ Todas as respostas seguem formatos previsíveis:
     "nome": "O Som dos Animais",
     "versao": "2.0.1",
     "objetivo_clinico": "desenvolvimento_linguagem",
+    "objetivos_clinicos": ["desenvolvimento_linguagem"],
+    "gatilhos_suportados": ["som_alto"],
     "metricas_suportadas": [
       {
         "id_metrica": "acertos_consecutivos",
         "tipo_metrica": "numerica",
+        "agregacao": "media",
         "unidade": "pontos"
       },
       {
         "id_metrica": "resposta_vocal",
         "tipo_metrica": "categorica",
-        "valores": ["imitou", "apontou", "nao_respondeu"]
+        "agregacao": "contagem_por_valor",
+        "valores": ["imitou", "apontou", "nao_respondeu"],
+        "valor_alvo": "imitou"
       }
     ]
   }
@@ -1363,19 +1382,22 @@ Todas as respostas seguem formatos previsíveis:
           {
             "id_metrica": "acertos_consecutivos",
             "tipo_metrica": "numerica",
+            "agregacao": "media",
             "unidade": "pontos"
           },
           {
             "id_metrica": "resposta_vocal",
             "tipo_metrica": "categorica",
-            "valores": ["imitou", "apontou", "nao_respondeu"]
+            "agregacao": "contagem_por_valor",
+            "valores": ["imitou", "apontou", "nao_respondeu"],
+            "valor_alvo": "imitou"
           }
         ]
       }
     }
     ```
 
-  - **Status `400 Bad Request` (Manifesto Inválido / Métricas Sem Tipo):**
+  - **Status `400 Bad Request` / `422 Unprocessable Entity` (Manifesto Inválido / Métricas Sem Tipo ou Agregação Inválida):**
 
     ```json
     {
@@ -1553,6 +1575,7 @@ Todas as respostas seguem formatos previsíveis:
     - Se `modo_sessao = "modo_livre"`, `paciente_id` deve ser nulo.
   - **RN03 (Injeção Prévia de Contexto DDA — Contrato 2):** Valida e estrutura os parâmetros pré-sessão (`nivel_estresse_inicial`, `gatilhos_sensoriais_evitar`, `objetivo_clinico`) em estrita aderência ao **Contrato 2 (`contextoPreSessao.json`)**. Aplica mapeamento determinístico para escala de estresse (1..2 $\rightarrow$ `"baixo"`, 3 $\rightarrow$ `"medio"`, 4..5 $\rightarrow$ `"alto"`). Caso os parâmetros sejam omitidos ou `usar_fallback_padrao: true`, aplica o **Fallback Clínico Parametrizado (Figura 5)** herdando os gatilhos cadastrados do paciente e definindo estresse baixo (`1`). Garante que o pacote DDA seja entregue ao socket/jogo no handshake antes do primeiro evento de telemetria contínua.
   - **Gatilhos sensoriais por código:** `gatilhos_sensoriais_evitar` só aceita os códigos do catálogo `Backend/api/sessao/models/gatilho-sensorial.ts`: `som_alto`, `luz_piscante`, `pressao_tempo`, `mudanca_brusca`, `estimulo_visual_excessivo`, `vibracao`. O rótulo da tela (ex.: "Som Alto") também é aceito e convertido. Valor fora do catálogo retorna `400` (`Gatilho sensorial desconhecido: ...`). Texto da anamnese sem código correspondente não é descartado: segue em `gatilhos_texto_livre`, que o terapeuta e o agente leem e o jogo ignora.
+  - **Limite do jogo escolhido:** quando o manifesto declara `gatilhos_suportados` e `objetivos_clinicos`, gatilho marcado fora de `gatilhos_suportados` ou objetivo fora de `objetivos_clinicos` retorna **`422`**. O objetivo trafega como código (`foco_atencional`); o rótulo antigo ("Foco Atencional") é convertido. No fallback, dos gatilhos da ficha ficam só os que o jogo suporta. Jogo sem esses campos (anterior à migration 029) não é filtrado.
   - **RN01 (Bloqueio em Modo Livre):** Partidas em `modo_livre` não admitem calibração clínica de paciente, rejeitando qualquer tentativa com status **`400 Bad Request`**.
   - Cria a sessão no estado `aguardando_pareamento` com TTL de 15 minutos (**RNF03**).
 - **Request Body (JSON):**
@@ -2802,7 +2825,7 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 | Evento | Direção | Emissor | Finalidade Técnica | Requisito / Regra |
 | :--- | :---: | :---: | :--- | :--- |
 | `entrar_sessao` / `entrar_sala` | C → S | Terapeuta / Observador / Jogo | Ingressa na sala da sessão; servidor valida JWT ou `device_token` e atribui o papel | **RF10**, **RN04** |
-| `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala com `role` atribuído pelo servidor | **RF10** |
+| `sessao_conectada` | S → C | Backend | Confirmação de entrada na sala com `role` atribuído pelo servidor e `status_sessao` atual (o jogo que reconecta sabe se já pode mandar telemetria) | **RF10** |
 | `contexto_dda_inicial` | S → C | Backend | Entrega o contexto DDA inicial ao dispositivo ao entrar na sala, antes do primeiro evento de telemetria | **RN03** |
 | `erro_sessao` | S → C | Backend | Recusa de entrada na sala (`{ error, codigo }`) | **RF10**, **RN04** |
 | `dispositivo_conectado` | S → Sala | Backend | Notifica ao Cockpit do terapeuta que o tablet concluiu o handshake | **RF10** |
@@ -2816,6 +2839,7 @@ O servidor Socket.IO opera integrado ao backend na porta `3000`, expondo o names
 | `dispositivo_reconectado` | S → Sala | Backend | Restauração confirmada com cálculo de `tempo_offline_ms` | **RNF04** |
 | `sessao_interrompida` / `sessao:interrompida` | S → Sala | Backend | Disparado após 60s de queda apenas se a sessão ainda estiver `em_andamento` ou `pausada` | **RNF04** |
 | `finalizar_sessao` | C → S | Terapeuta na sala | Sinaliza término da sessão usando o `session_token` da sala | **RF13** |
+| `status_sessao_atualizado` | S → Sala | Backend | Emitido por `PATCH /api/sessao/:id/status` via event bus (`{ session_token, status_sessao, status_anterior, atualizado_em }`). O jogo só manda telemetria com `em_andamento` ou `pausada`; este evento avisa o início, a pausa e a retomada | **RF12**, **RF13** |
 | `sessao_finalizada` | S → Sala | Backend | Emitido também por `PATCH /finalizar` e `DELETE /cancelar` via event bus (`{ session_token, status_sessao, finalizado_em }`), cancelando a janela de queda | **RF13** |
 
 ---
