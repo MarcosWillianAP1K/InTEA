@@ -1065,6 +1065,7 @@ export class SessaoController {
           relatorio: resultado.dados.relatorio,
           anotacoes: resultado.dados.anotacoes,
           cabecalho: resultado.dados.cabecalho,
+          telemetria_sessao: resultado.dados.telemetria_sessao,
         },
         message: 'Resultado consolidado da sessão obtido com sucesso.',
       });

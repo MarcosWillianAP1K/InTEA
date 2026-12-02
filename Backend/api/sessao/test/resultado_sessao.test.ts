@@ -997,7 +997,10 @@ describe('SessaoController.consultarResultado — Integração REST e Códigos H
           tempo_medio_referencia: 0,
           tentativas: [],
         },
-        telemetria_sessao: { inicio: '2026-12-02T10:00:00.000Z', eventos: [] },
+        telemetria_sessao: {
+          inicio: '2026-12-02T10:00:00.000Z',
+          eventos: [{ data_hora: '2026-12-02T10:00:05.000Z', id_metrica: 'acerto', valor: 'sim' }],
+        },
       },
     });
 
@@ -1009,6 +1012,8 @@ describe('SessaoController.consultarResultado — Integração REST e Códigos H
     expect(getJson().data.sessao.id).toBe(sessaoId);
     expect(getJson().data.metricas_consolidadas).toBeDefined();
     expect(getJson().data.historico_evolutivo).toBeDefined();
+    // Os gráficos da sessão no relatório dependem deste campo na resposta HTTP
+    expect(getJson().data.telemetria_sessao.eventos).toHaveLength(1);
     expect(getJson().message).toBe('Resultado consolidado da sessão obtido com sucesso.');
   });
 
