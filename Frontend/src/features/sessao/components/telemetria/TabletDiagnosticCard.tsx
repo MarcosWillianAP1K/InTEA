@@ -58,11 +58,11 @@ export function TabletDiagnosticCard({
   }
 
   const renderIconeBateria = () => {
-    if (!temBateria) return <Battery className="h-4 w-4 text-muted-foreground" />;
-    if (bateria <= 15) return <BatteryWarning className="h-4 w-4 text-rose-500 animate-bounce" />;
-    if (bateria <= 30) return <BatteryLow className="h-4 w-4 text-amber-500" />;
-    if (bateria <= 60) return <BatteryMedium className="h-4 w-4 text-emerald-500" />;
-    return <Battery className="h-4 w-4 text-emerald-600" />;
+    if (!temBateria) return <Battery className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
+    if (bateria <= 15) return <BatteryWarning className="h-4 w-4 text-rose-500 animate-bounce" aria-hidden="true" />;
+    if (bateria <= 30) return <BatteryLow className="h-4 w-4 text-amber-500" aria-hidden="true" />;
+    if (bateria <= 60) return <BatteryMedium className="h-4 w-4 text-emerald-500" aria-hidden="true" />;
+    return <Battery className="h-4 w-4 text-emerald-600" aria-hidden="true" />;
   };
 
   return (
@@ -72,7 +72,7 @@ export function TabletDiagnosticCard({
     >
       <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between">
         <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-          <Tablet className="h-4 w-4 text-primary" />
+          <Tablet className="h-4 w-4 text-primary" aria-hidden="true" />
           <span>Diagnóstico do Tablet</span>
         </CardTitle>
 
@@ -93,12 +93,13 @@ export function TabletDiagnosticCard({
         {(!isConectado || reconnectando) && (
           <div
             data-testid="alerta-desconexao-tablet"
+            role="status"
             className="flex items-center gap-2 rounded-xl bg-destructive/10 border border-destructive/30 p-2.5 text-xs text-destructive font-medium"
           >
-            <AlertTriangle className="h-4 w-4 shrink-0 animate-pulse" />
+            <AlertTriangle className="h-4 w-4 shrink-0 animate-pulse" aria-hidden="true" />
             <span>
               {reconnectando
-                ? "Tentando reconectar ao tablet do paciente..."
+                ? "Tentando reconectar ao tablet do paciente…"
                 : "Atenção: Comunicação interrompida com o tablet!"}
             </span>
           </div>
@@ -108,16 +109,16 @@ export function TabletDiagnosticCard({
           {dispositivoNome || "—"}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-border">
           {/* Latência RTT */}
           <div className="flex flex-col gap-1">
-            <span className="text-2xs text-muted-foreground font-medium flex items-center gap-1">
-              <Activity className="h-3 w-3" /> Latência
+            <span className="text-xs text-muted-foreground font-medium flex items-center gap-1">
+              <Activity className="h-3.5 w-3.5" aria-hidden="true" /> Latência
             </span>
             <div className="flex items-center gap-1.5">
               <span
                 data-testid="valor-latencia"
-                className="text-xs font-bold font-mono text-foreground"
+                className="text-xs font-bold font-mono tabular-nums text-foreground"
               >
                 {temLatencia ? `${latenciaMs} ms` : "—"}
               </span>
@@ -132,27 +133,27 @@ export function TabletDiagnosticCard({
 
           {/* Bateria */}
           <div className="flex flex-col gap-1">
-            <span className="text-2xs text-muted-foreground font-medium flex items-center gap-1">
+            <span className="text-xs text-muted-foreground font-medium flex items-center gap-1">
               {renderIconeBateria()} Bateria
             </span>
             <span
               data-testid="valor-bateria"
-              className="text-xs font-bold font-mono text-foreground"
+              className="text-xs font-bold font-mono tabular-nums text-foreground"
             >
               {temBateria ? `${bateria}%` : "—"}
             </span>
-            <span className="text-2xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {temBateria ? (bateria <= 20 ? "Nível Crítico" : "Carregado") : "—"}
             </span>
           </div>
 
           {/* Sinal */}
           <div className="flex flex-col gap-1">
-            <span className="text-2xs text-muted-foreground font-medium flex items-center gap-1">
+            <span className="text-xs text-muted-foreground font-medium flex items-center gap-1">
               {isConectado ? (
-                <Wifi className="h-3 w-3 text-primary" />
+                <Wifi className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
               ) : (
-                <WifiOff className="h-3 w-3 text-destructive" />
+                <WifiOff className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
               )}{" "}
               Sinal
             </span>
@@ -162,7 +163,7 @@ export function TabletDiagnosticCard({
             >
               {temSinal ? qualidadeSinal : "—"}
             </span>
-            <span className="text-2xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {temSinal ? "Conexão remota" : "—"}
             </span>
           </div>

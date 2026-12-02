@@ -12,6 +12,10 @@ export const API_BASE_URL: string =
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/** Chaves de sessionStorage lidas pelo LoginPage após uma queda de sessão. */
+export const CHAVE_AVISO_LOGIN = "intea:aviso-login";
+export const CHAVE_ROTA_RETORNO = "intea:rota-retorno";
+
 export interface TokenRefreshResponse {
   data?: {
     token?: {
@@ -133,6 +137,16 @@ export function tratarFalhaAutenticacao(): void {
       // Ignora caso a store não esteja carregada
     }
     if (window.location.pathname !== "/login") {
+      try {
+        // A tela de login mostra o aviso e devolve o usuário à rota em que estava.
+        sessionStorage.setItem(CHAVE_AVISO_LOGIN, "sessao_expirada");
+        sessionStorage.setItem(
+          CHAVE_ROTA_RETORNO,
+          `${window.location.pathname}${window.location.search}`,
+        );
+      } catch {
+        // Storage indisponível: segue para o login sem aviso
+      }
       window.location.href = "/login";
     }
   }

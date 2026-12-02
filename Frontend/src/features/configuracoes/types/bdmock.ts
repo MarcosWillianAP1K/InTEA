@@ -15,7 +15,7 @@ export const MOCK_CONFIGURACOES_PADRAO: ConfiguracoesUsuario = {
   id: "cfg-1111111-1111-4111-8111-111111111111",
   usuarioId: MOCK_TERAPEUTA_LOGADO.id,
   settings: {
-    theme: "Sistema",
+    theme: "light",
     language: "pt",
     autoDelete: "Nunca",
   },

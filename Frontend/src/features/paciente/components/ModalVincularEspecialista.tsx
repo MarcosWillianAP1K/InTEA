@@ -164,18 +164,18 @@ export const ModalVincularEspecialista: React.FC<
     >
       <DialogContent
         data-testid="modal-vincular-especialista"
-        className="sm:max-w-xl rounded-3xl p-6 lg:p-8 bg-white border border-gray-100 shadow-xl"
+        className="sm:max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl p-5 sm:p-6 lg:p-8 bg-card border border-border shadow-xl"
       >
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
               <UserPlus className="w-5 h-5" />
             </div>
             <div>
-              <DialogTitle className="text-xl font-extrabold text-gray-900">
+              <DialogTitle className="text-xl font-extrabold text-foreground-heading">
                 Vincular Especialista da Clínica
               </DialogTitle>
-              <DialogDescription className="text-xs font-medium text-gray-500 mt-0.5">
+              <DialogDescription className="text-xs font-medium text-muted-foreground mt-0.5">
                 {pacienteNome
                   ? `Selecione um profissional da clínica para compartilhar o acompanhamento de ${pacienteNome}.`
                   : "Selecione um profissional da clínica para integrar a Equipe Multidisciplinar do paciente."}
@@ -189,25 +189,28 @@ export const ModalVincularEspecialista: React.FC<
           <div
             role="alert"
             data-testid="alerta-erro-modal-vinculo"
-            className="rounded-2xl border border-red-200 bg-red-50 p-3.5 flex items-start gap-2.5 text-red-800 text-xs font-semibold"
+            className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 flex items-start gap-2.5 text-destructive text-xs font-semibold"
           >
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
             <span>{mensagemErro}</span>
           </div>
         )}
 
-        {/* Campo de busca instantânea (RF19) */}
+        {/* Campo de busca instantânea */}
         <div className="relative mt-2">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search
+            className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
             type="search"
             role="searchbox"
             value={termoBusca}
             onChange={(e) => setTermoBusca(e.target.value)}
-            placeholder="Buscar por nome, especialidade ou registro (CREFITO/CRP)..."
+            placeholder="Buscar por nome, especialidade ou registro (CREFITO/CRP)…"
             aria-label="Buscar especialista da clínica"
             data-testid="input-busca-especialista"
-            className="w-full min-h-11 pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 bg-gray-50/70 text-sm text-gray-900 font-medium placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
+            className="w-full min-h-11 pl-10 pr-4 py-2.5 rounded-xl border border-border bg-input text-sm text-foreground font-medium placeholder:text-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:bg-card transition-colors"
           />
         </div>
 
@@ -219,13 +222,13 @@ export const ModalVincularEspecialista: React.FC<
           {especialistasFiltrados.length === 0 ? (
             <div
               data-testid="busca-especialista-vazia"
-              className="py-8 text-center rounded-2xl border border-dashed border-gray-200 bg-gray-50/50"
+              className="py-8 text-center rounded-2xl border border-dashed border-border bg-muted/40"
             >
-              <Stethoscope className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm font-bold text-gray-600">
+              <Stethoscope className="w-8 h-8 text-muted-foreground/50 mx-auto mb-2" aria-hidden="true" />
+              <p className="text-sm font-bold text-foreground">
                 Nenhum especialista encontrado na clínica
               </p>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Verifique o termo pesquisado no filtro acima.
               </p>
             </div>
@@ -238,49 +241,63 @@ export const ModalVincularEspecialista: React.FC<
               return (
                 <div
                   key={terapeuta.id}
+                  role="button"
+                  tabIndex={jaVinculado || isSubmitting ? -1 : 0}
+                  aria-disabled={jaVinculado || isSubmitting}
                   data-testid={`opcao-especialista-${terapeuta.id}`}
                   onClick={() => {
                     if (!jaVinculado && !isSubmitting) {
                       setSelecionadoId(terapeuta.id);
                     }
                   }}
-                  className={`w-full min-h-14 text-left p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (
+                      (e.key === "Enter" || e.key === " ") &&
+                      !jaVinculado &&
+                      !isSubmitting
+                    ) {
+                      e.preventDefault();
+                      setSelecionadoId(terapeuta.id);
+                    }
+                  }}
+                  className={`w-full min-h-14 text-left p-3.5 rounded-2xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     jaVinculado
-                      ? "border-gray-100 bg-gray-50 opacity-65 cursor-not-allowed"
+                      ? "border-border bg-muted/50 opacity-65 cursor-not-allowed"
                       : isSelecionado
-                        ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20"
-                        : "border-gray-200 bg-white hover:border-indigo-300 hover:bg-gray-50/60"
+                        ? "border-primary bg-primary/10 ring-2 ring-primary/20"
+                        : "border-border bg-card hover:border-primary/50 hover:bg-muted/40"
                   }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-extrabold text-sm text-gray-900">
+                      <span className="font-extrabold text-sm text-foreground">
                         {terapeuta.nome}
                       </span>
                       {jaVinculado && (
                         <Badge
                           data-testid={`badge-ja-vinculado-${terapeuta.id}`}
-                          className="bg-gray-200 text-gray-700 border-none text-[11px] font-bold px-2 py-0.5 rounded-full"
+                          className="bg-muted text-muted-foreground border-none text-xs font-bold px-2 py-0.5 rounded-full"
                         >
                           Já faz parte da equipe
                         </Badge>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-gray-500 font-medium">
-                      <span className="text-indigo-700 font-semibold flex items-center gap-1">
-                        <Stethoscope className="w-3.5 h-3.5" />
+                    <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-muted-foreground font-medium">
+                      <span className="text-primary font-semibold flex items-center gap-1">
+                        <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
                         {terapeuta.especialidade || "Equipe Multidisciplinar"}
                       </span>
-                      <span className="text-gray-300">•</span>
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-gray-600">
-                        <Award className="w-3 h-3 text-gray-400" />
+                      <span className="text-border-neutral" aria-hidden="true">•</span>
+                      <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                        <Award className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
                         {registro}
                       </span>
                     </div>
                   </div>
 
                   {!jaVinculado && (
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center justify-end gap-2 shrink-0">
                       <Button
                         type="button"
                         variant={isSelecionado ? "default" : "outline"}
@@ -293,13 +310,13 @@ export const ModalVincularEspecialista: React.FC<
                         }}
                         className={`min-h-11 min-w-11 text-xs font-semibold rounded-xl ${
                           isSelecionado
-                            ? "bg-indigo-600 text-white"
-                            : "border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                            ? "bg-primary text-primary-foreground"
+                            : "border-primary/30 text-primary hover:bg-primary/10"
                         }`}
                       >
                         {isSelecionado ? (
                           <span className="flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                             Selecionado
                           </span>
                         ) : (
@@ -321,7 +338,7 @@ export const ModalVincularEspecialista: React.FC<
             disabled={isSubmitting}
             onClick={onClose}
             data-testid="btn-cancelar-vinculo"
-            className="min-h-11 px-5 rounded-xl font-bold border-gray-200 text-gray-700"
+            className="min-h-11 px-5 rounded-xl font-bold border-border text-foreground"
           >
             Cancelar
           </Button>
@@ -331,16 +348,16 @@ export const ModalVincularEspecialista: React.FC<
             onClick={handleConfirmar}
             aria-label="Confirmar Vínculo"
             data-testid="btn-confirmar-vinculo"
-            className="min-h-11 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-11 px-6 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Vinculando...
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                Vinculando…
               </>
             ) : (
               <>
-                <UserPlus className="w-4 h-4" />
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
                 Confirmar Vínculo
               </>
             )}

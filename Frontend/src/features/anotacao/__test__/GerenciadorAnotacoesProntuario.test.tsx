@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { GerenciadorAnotacoesProntuario } from "../components/GerenciadorAnotacoesProntuario";
 import { CardAnotacaoClinica } from "../components/CardAnotacaoClinica";
 import { FiltrosAnotacoesClinicas } from "../components/FiltrosAnotacoesClinicas";
@@ -112,7 +113,9 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
       });
 
       expect(
-        screen.getByText("Falha na conexão com o prontuário eletrônico."),
+        screen.getByText(
+          "Não foi possível carregar as anotações clínicas do paciente.",
+        ),
       ).toBeDefined();
 
       // Testa o botão de Retry
@@ -173,16 +176,23 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
       );
     });
 
-    it("deve exibir badge de Sessão Clínica quando a anotação for vinculada à sessão", () => {
+    it("deve exibir badge de Sessão Clínica com Link do React Router quando a anotação for vinculada à sessão", () => {
       render(
-        <CardAnotacaoClinica
-          anotacao={ANOTACAO_AUTOR_LOGADO}
-          usuarioLogadoId={TERAPEUTA_LOGADO_ID}
-        />,
+        <MemoryRouter>
+          <CardAnotacaoClinica
+            anotacao={ANOTACAO_AUTOR_LOGADO}
+            usuarioLogadoId={TERAPEUTA_LOGADO_ID}
+          />
+        </MemoryRouter>,
       );
 
-      expect(screen.getByTestId("badge-sessao")).toBeDefined();
+      const badge = screen.getByTestId("badge-sessao");
+      expect(badge).toBeDefined();
       expect(screen.getByText(/Sessão Clínica/i)).toBeDefined();
+      const link = badge.closest("a");
+      expect(link?.getAttribute("href")).toBe(
+        `/sessao/${ANOTACAO_AUTOR_LOGADO.sessao_id}/resultado`,
+      );
     });
 
     it("deve exibir badge de Prontuário Geral quando a anotação não tiver sessao_id", () => {
@@ -304,6 +314,9 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
       expect(botaoSalvar.disabled).toBe(false);
       expect(screen.getByTestId("contador-caracteres").textContent).toBe(
         "22/2000",
+      );
+      expect(screen.getByTestId("caracteres-restantes").textContent).toBe(
+        "1978 caracteres restantes",
       );
     });
 
@@ -713,6 +726,126 @@ describe("GerenciadorAnotacoesProntuario e Componentes Modulares (Sprint 12)", (
         screen.getByTestId("indicador-pagina-atual").textContent,
       ).toBe("Página 1 de 2");
       expect(screen.getByTestId("card-anotacao-nota-pag-nova")).toBeDefined();
+    });
+  });
+
+  describe("8. Isolamento de Erros de Mutação (403/409) sem Apagar Lista", () => {
+    it("deve exibir erro inline ao falhar criação (409), preservar texto digitado e manter a lista visível", async () => {
+      vi.spyOn(anotacaoService, "listarPorPaciente").mockResolvedValue([
+        ANOTACAO_AUTOR_LOGADO,
+      ]);
+      vi.spyOn(anotacaoService, "criar").mockRejectedValueOnce(
+        Object.assign(new Error("Conflito ao registrar anotação."), {
+          status: 409,
+        }),
+      );
+
+      render(
+        <MemoryRouter>
+          <GerenciadorAnotacoesProntuario
+            pacienteId={PACIENTE_ID}
+            usuarioLogadoId={TERAPEUTA_LOGADO_ID}
+          />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("anotacoes-lista")).toBeDefined();
+      });
+
+      const textarea = screen.getByTestId(
+        "textarea-nova-anotacao",
+      ) as HTMLTextAreaElement;
+      fireEvent.change(textarea, {
+        target: { value: "Texto que deve permanecer preservado." },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("botao-salvar-nova-anotacao"));
+      });
+
+      expect(screen.getByTestId("erro-criar-anotacao").textContent).toContain(
+        "Conflito ao registrar anotação.",
+      );
+      expect(textarea.value).toBe("Texto que deve permanecer preservado.");
+      expect(screen.getByTestId("anotacoes-lista")).toBeDefined();
+      expect(screen.queryByTestId("anotacoes-error")).toBeNull();
+    });
+
+    it("deve exibir erro 403 inline ao falhar edição, manter formulário de edição aberto com texto e manter a lista", async () => {
+      vi.spyOn(anotacaoService, "listarPorPaciente").mockResolvedValue([
+        ANOTACAO_AUTOR_LOGADO,
+      ]);
+      vi.spyOn(anotacaoService, "atualizar").mockRejectedValueOnce(
+        Object.assign(new Error(""), { status: 403 }),
+      );
+
+      render(
+        <MemoryRouter>
+          <GerenciadorAnotacoesProntuario
+            pacienteId={PACIENTE_ID}
+            usuarioLogadoId={TERAPEUTA_LOGADO_ID}
+          />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("anotacoes-lista")).toBeDefined();
+      });
+
+      fireEvent.click(screen.getByTestId("botao-editar-anotacao"));
+      const textareaEdicao = screen.getByTestId(
+        "textarea-edicao",
+      ) as HTMLTextAreaElement;
+      fireEvent.change(textareaEdicao, {
+        target: { value: "Edição rejeitada por 403." },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("botao-salvar-edicao"));
+      });
+
+      expect(screen.getByTestId("container-edicao-inline")).toBeDefined();
+      expect(textareaEdicao.value).toBe("Edição rejeitada por 403.");
+      expect(screen.getByTestId("erro-edicao-anotacao").textContent).toContain(
+        "autor",
+      );
+      expect(screen.getByTestId("anotacoes-lista")).toBeDefined();
+      expect(screen.queryByTestId("anotacoes-error")).toBeNull();
+    });
+
+    it("deve exibir erro inline ao falhar inativação (409) mantendo confirmação aberta e lista visível", async () => {
+      vi.spyOn(anotacaoService, "listarPorPaciente").mockResolvedValue([
+        ANOTACAO_AUTOR_LOGADO,
+      ]);
+      vi.spyOn(anotacaoService, "inativar").mockRejectedValueOnce(
+        Object.assign(new Error("Anotação já inativada."), { status: 409 }),
+      );
+
+      render(
+        <MemoryRouter>
+          <GerenciadorAnotacoesProntuario
+            pacienteId={PACIENTE_ID}
+            usuarioLogadoId={TERAPEUTA_LOGADO_ID}
+          />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("anotacoes-lista")).toBeDefined();
+      });
+
+      fireEvent.click(screen.getByTestId("botao-inativar-anotacao"));
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("botao-confirmar-inativacao"));
+      });
+
+      expect(screen.getByTestId("alerta-confirmar-inativacao")).toBeDefined();
+      expect(
+        screen.getByTestId("erro-inativacao-anotacao").textContent,
+      ).toContain("Anotação já inativada.");
+      expect(screen.getByTestId("anotacoes-lista")).toBeDefined();
+      expect(screen.queryByTestId("anotacoes-error")).toBeNull();
     });
   });
 });

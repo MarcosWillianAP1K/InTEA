@@ -69,7 +69,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
         >
           <div className="w-full max-w-md rounded-2xl border border-destructive/30 bg-card p-6 shadow-sm">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-              <AlertTriangle className="h-6 w-6" />
+              <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             </div>
 
             <h2 className="text-lg font-bold text-foreground">
@@ -81,12 +81,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
                 "Não foi possível renderizar esta seção do sistema clínico. Você pode tentar recarregar ou retornar ao painel principal."}
             </p>
 
-            {this.state.error?.message && (
-              <pre className="mt-4 max-h-32 overflow-auto rounded-lg bg-muted p-2.5 text-left text-[11px] text-destructive wrap-break-word">
-                {this.state.error.message}
-              </pre>
-            )}
-
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Button
                 type="button"
@@ -95,7 +89,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
                 onClick={this.handleReset}
                 className="min-h-11 gap-1.5 text-xs font-semibold cursor-pointer"
               >
-                <RotateCcw className="h-4 w-4" />
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 <span>Tentar novamente</span>
               </Button>
 
@@ -105,7 +99,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
                 onClick={this.handleGoHome}
                 className="min-h-11 gap-1.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
               >
-                <Home className="h-4 w-4" />
+                <Home className="h-4 w-4" aria-hidden="true" />
                 <span>Voltar ao Início</span>
               </Button>
             </div>

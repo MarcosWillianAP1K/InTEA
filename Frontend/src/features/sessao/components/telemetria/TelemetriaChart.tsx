@@ -29,7 +29,7 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
       >
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Activity className="h-4 w-4 text-primary" />
+            <Activity className="h-4 w-4 text-primary" aria-hidden="true" />
             {titulo}
           </CardTitle>
           <CardDescription className="text-xs text-muted-foreground">
@@ -101,7 +101,7 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
       <CardHeader className="pb-2 flex flex-row items-center justify-between">
         <div>
           <CardTitle className="text-sm font-bold text-foreground flex items-center gap-2">
-            <TrendingUp className="h-4 w-4 text-primary" />
+            <TrendingUp className="h-4 w-4 text-primary" aria-hidden="true" />
             {titulo}
           </CardTitle>
           <CardDescription className="text-xs text-muted-foreground">
@@ -110,7 +110,7 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
         </div>
 
         {/* Legenda */}
-        <div className="flex items-center gap-4 text-2xs">
+        <div className="flex items-center gap-4 text-xs tabular-nums">
           <div className="flex items-center gap-1.5 font-medium">
             <span className="w-2.5 h-2.5 rounded-full bg-primary inline-block" />
             <span>
@@ -159,7 +159,7 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
                     x={paddingX - 8}
                     y={y + 3}
                     textAnchor="end"
-                    className="fill-muted-foreground text-[9px] font-mono"
+                    className="fill-muted-foreground text-xs font-mono"
                   >
                     {level}%
                   </text>
@@ -199,7 +199,7 @@ export const TelemetriaChart = React.memo(function TelemetriaChart({
                     x={x}
                     y={height - 8}
                     textAnchor="middle"
-                    className="fill-muted-foreground text-[9px] font-mono"
+                    className="fill-muted-foreground text-xs font-mono"
                   >
                     {p.tempoFormatado}
                   </text>

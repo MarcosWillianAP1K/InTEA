@@ -38,7 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
-import { toast } from "sonner";
+import { mapearErroApi, notificarErro } from "@/shared/utils/feedback";
 
 /**
  * ============================================================================
@@ -56,6 +56,7 @@ export function HistoricoSessoesPage() {
   );
 
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
+  const [jaCarregou, setJaCarregou] = useState(false);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
@@ -98,6 +99,7 @@ export function HistoricoSessoesPage() {
         if (resposta.meta) {
           setMeta(resposta.meta);
         }
+        setJaCarregou(true);
       } catch (err: unknown) {
         if (
           signal?.aborted ||
@@ -108,12 +110,15 @@ export function HistoricoSessoesPage() {
         ) {
           return;
         }
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : "Erro ao carregar histórico de sessões.";
+        const msg = mapearErroApi(
+          err,
+          "Erro ao carregar histórico de sessões."
+        ).mensagem;
         setErro(msg);
-        toast.error("Erro ao carregar histórico de sessões.");
+        notificarErro(err, {
+          fallback: "Erro ao carregar histórico de sessões.",
+          onRetry: () => void carregarSessoes(),
+        });
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -164,8 +169,8 @@ export function HistoricoSessoesPage() {
       case "finalizada":
       case "concluida":
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#6FFBBE] text-slate-900 shadow-xs">
-            <CheckCircle2 className="h-3 w-3" />
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-status-success-bg text-status-success-text shadow-xs">
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
             <span>Completo</span>
           </span>
         );
@@ -173,8 +178,8 @@ export function HistoricoSessoesPage() {
       case "expirada":
       case "interrompida_por_queda":
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#BA1A1A] text-white shadow-xs">
-            <XCircle className="h-3 w-3" />
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-status-danger-bg text-status-danger-text shadow-xs">
+            <XCircle className="h-3 w-3" aria-hidden="true" />
             <span>Falha</span>
           </span>
         );
@@ -188,33 +193,36 @@ export function HistoricoSessoesPage() {
       case "conectado":
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 shadow-xs">
-            <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+            <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
             <span>Em Andamento</span>
           </span>
         );
       case "aguardando_pareamento":
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 shadow-xs">
-            <Clock className="h-3 w-3" />
+            <Clock className="h-3 w-3" aria-hidden="true" />
             <span>Aguardando</span>
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#E1E1E1] text-slate-800 shadow-xs">
-            <Clock className="h-3 w-3" />
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-status-neutral-bg text-status-neutral-text shadow-xs">
+            <Clock className="h-3 w-3" aria-hidden="true" />
             <span>{status}</span>
           </span>
         );
     }
   }
 
+  const carregandoInicial = loading && !jaCarregou;
+  const atualizandoLista = loading && jaCarregou;
+
   return (
     <div className="flex flex-1 flex-col gap-6 w-full max-w-7xl mx-auto py-2 pb-12">
-      {/* Cabeçalho — Figma 77:2190 */}
+      {/* Cabeçalho */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-6 rounded-2xl shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               Histórico de Sessões
             </h1>
@@ -230,12 +238,13 @@ export function HistoricoSessoesPage() {
         {/* Toggle para Super Admin */}
         {isSuperAdmin && (
           <Button
+            type="button"
             variant={verTodasAdmin ? "default" : "outline"}
             size="sm"
             onClick={() => setVerTodasAdmin(!verTodasAdmin)}
-            className="text-xs font-semibold gap-2 cursor-pointer"
+            className="min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer"
           >
-            <ShieldCheck className="h-4 w-4" />
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             <span>{verTodasAdmin ? "Exibindo Todas (Global)" : "Ver Todas as Sessões (Admin)"}</span>
           </Button>
         )}
@@ -244,19 +253,23 @@ export function HistoricoSessoesPage() {
       {/* Barra de Filtros e Busca */}
       <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-card border border-border p-4 rounded-xl shadow-xs">
         <div className="relative w-full md:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Input
+            aria-label="Buscar sessões por paciente, jogo ou PIN"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar na lista (paciente, jogo)..."
-            className="pl-9 h-10 text-xs rounded-lg bg-background border-border"
+            placeholder="Buscar na lista (paciente, jogo)…"
+            className="pl-9 min-h-11 text-xs rounded-lg bg-background border-border"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
           {/* Filtro de Status */}
           <Select value={statusFiltro} onValueChange={setStatusFiltro}>
-            <SelectTrigger className="w-full sm:w-40 h-10 text-xs rounded-lg bg-background border-border">
+            <SelectTrigger
+              aria-label="Filtrar sessões por status"
+              className="w-full sm:w-40 min-h-11 text-xs rounded-lg bg-background border-border"
+            >
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
@@ -271,18 +284,20 @@ export function HistoricoSessoesPage() {
           <div className="relative w-full sm:w-44">
             <Input
               type="date"
+              aria-label="Filtrar sessões por data"
               value={dataFiltro}
               onChange={(e) => setDataFiltro(e.target.value)}
-              className="h-10 text-xs rounded-lg bg-background border-border"
+              className="min-h-11 text-xs rounded-lg bg-background border-border"
             />
           </div>
 
           {dataFiltro && (
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={() => setDataFiltro("")}
-              className="text-xs text-muted-foreground hover:text-foreground h-10"
+              className="text-xs text-muted-foreground hover:text-foreground min-h-11"
             >
               Limpar data
             </Button>
@@ -290,8 +305,14 @@ export function HistoricoSessoesPage() {
         </div>
       </div>
 
-      {/* Tabela historico — Figma 79:750 & Row historico 79:679 */}
-      <div className="rounded-xl border border-border bg-card shadow-xs overflow-hidden">
+      {/* Tabela histórico */}
+      <div
+        data-testid="tabela-historico-sessoes"
+        aria-busy={loading}
+        className={`rounded-xl border border-border bg-card shadow-xs overflow-x-auto transition-opacity ${
+          atualizandoLista ? "opacity-60 pointer-events-none" : ""
+        }`}
+      >
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border">
@@ -303,7 +324,7 @@ export function HistoricoSessoesPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading ? (
+            {carregandoInicial ? (
               Array.from({ length: 4 }).map((_, idx) => (
                 <TableRow key={`skeleton-sessao-${idx}`}>
                   <TableCell className="py-4">
@@ -321,12 +342,12 @@ export function HistoricoSessoesPage() {
                   <TableCell className="text-right pr-6"><Skeleton className="h-8 w-24 rounded-lg ml-auto" /></TableCell>
                 </TableRow>
               ))
-            ) : erro ? (
+            ) : erro && sessoes.length === 0 ? (
               <TableRow data-testid="historico-sessoes-error">
                 <TableCell colSpan={5} className="py-10 text-center">
                   <div className="flex flex-col items-center justify-center gap-3">
                     <div className="h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-                      <AlertCircle className="h-5 w-5" />
+                      <AlertCircle className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <p className="text-sm font-semibold text-foreground">{erro}</p>
                     <Button
@@ -374,7 +395,7 @@ export function HistoricoSessoesPage() {
                           <span className="font-semibold text-xs text-foreground truncate max-w-56">
                             {nomePaciente}
                           </span>
-                          <span className="text-[11px] text-muted-foreground">
+                          <span className="text-xs text-muted-foreground font-mono">
                             PIN: {sessao.session_token || "N/I"}
                           </span>
                         </div>
@@ -384,7 +405,7 @@ export function HistoricoSessoesPage() {
                     {/* COLUNA 2: GAME */}
                     <TableCell className="py-4">
                       <div className="flex items-center gap-2">
-                        <Gamepad2 className="h-4 w-4 text-primary shrink-0" />
+                        <Gamepad2 className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
                         <span className="text-xs font-medium text-foreground">
                           {nomeJogo}
                         </span>
@@ -392,11 +413,11 @@ export function HistoricoSessoesPage() {
                     </TableCell>
 
                     {/* COLUNA 3: DATA */}
-                    <TableCell className="text-xs text-muted-foreground font-medium py-4">
+                    <TableCell className="text-xs text-muted-foreground font-medium tabular-nums py-4">
                       {dataFormatada}
                     </TableCell>
 
-                    {/* COLUNA 4: STATUS (Pill Figma 79:662) */}
+                    {/* COLUNA 4: STATUS */}
                     <TableCell className="py-4">
                       {renderBadgeStatus(sessao.status_sessao)}
                     </TableCell>
@@ -407,23 +428,25 @@ export function HistoricoSessoesPage() {
                       sessao.status_sessao === "conectado" ||
                       sessao.status_sessao === "pausada" ? (
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => navigate(`/sessao/${sessao.id}/monitoramento`)}
-                          className="h-8 px-3 text-xs font-semibold gap-1.5 border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700 hover:bg-amber-100 cursor-pointer"
+                          className="min-h-11 px-3 text-xs font-semibold gap-1.5 border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700 hover:bg-amber-100 cursor-pointer"
                         >
-                          <Activity className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                          <Activity className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                           <span>Cockpit</span>
                         </Button>
                       ) : sessao.status_sessao === "finalizada" ||
                         sessao.status_sessao === "concluida" ? (
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => navigate(`/sessao/${sessao.id}/resultado`)}
-                          className="h-8 px-3 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary cursor-pointer"
+                          className="min-h-11 px-3 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5" />
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Ver Relatório</span>
                         </Button>
                       ) : (
@@ -445,7 +468,7 @@ export function HistoricoSessoesPage() {
 
       {/* Barra de Paginação */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-card border border-border px-6 py-4 rounded-xl shadow-xs">
-        <div className="text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground tabular-nums">
           {meta.total === 0 ? (
             <span>Nenhuma sessão para exibir</span>
           ) : (
@@ -463,7 +486,7 @@ export function HistoricoSessoesPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-center gap-4">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Itens por página:</span>
             <Select
@@ -473,7 +496,10 @@ export function HistoricoSessoesPage() {
                 setPage(1);
               }}
             >
-              <SelectTrigger className="w-20 h-8 text-xs rounded-lg bg-background border-border">
+              <SelectTrigger
+                aria-label="Itens por página"
+                className="w-20 min-h-11 text-xs rounded-lg bg-background border-border"
+              >
                 <SelectValue placeholder="10" />
               </SelectTrigger>
               <SelectContent>
@@ -486,32 +512,34 @@ export function HistoricoSessoesPage() {
 
           <div className="flex items-center gap-2">
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1 || loading}
-              className="h-8 px-2 text-xs gap-1 border-border cursor-pointer disabled:opacity-50"
+              className="min-h-11 min-w-11 px-2.5 text-xs gap-1 border-border cursor-pointer disabled:opacity-50"
               aria-label="Página anterior"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Anterior</span>
             </Button>
 
-            <span className="text-xs text-muted-foreground px-2">
+            <span className="text-xs text-muted-foreground tabular-nums px-2">
               Página <strong className="text-foreground">{meta.page}</strong> de{" "}
               <strong className="text-foreground">{meta.totalPages || 1}</strong>
             </span>
 
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={() => setPage((p) => p + 1)}
               disabled={page >= meta.totalPages || meta.totalPages === 0 || loading}
-              className="h-8 px-2 text-xs gap-1 border-border cursor-pointer disabled:opacity-50"
+              className="min-h-11 min-w-11 px-2.5 text-xs gap-1 border-border cursor-pointer disabled:opacity-50"
               aria-label="Próxima página"
             >
               <span className="hidden sm:inline">Próxima</span>
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
         </div>

@@ -35,8 +35,12 @@ export function NewSection({
             }}
             disabled={isCreating}
           >
-            {isCreating ? <Loader2 className="animate-spin" /> : <Plus />}
-            <span>{isCreating ? "Criando..." : "Nova Sessão"}</span>
+            {isCreating ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Plus aria-hidden="true" />
+            )}
+            <span>{isCreating ? "Criando…" : "Nova Sessão"}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

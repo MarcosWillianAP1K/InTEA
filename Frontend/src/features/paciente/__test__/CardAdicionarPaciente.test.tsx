@@ -20,16 +20,15 @@ describe("Componente CardAdicionarPaciente (Figma: 'Card add paciente' 67:1617)"
     expect(handleClick).toHaveBeenCalledTimes(1);
   });
 
-  it("deve ser acessível e disparar ação com as teclas Enter e Espaço", () => {
+  it("deve renderizar como botão nativo acessível com type='button'", () => {
     const handleClick = vi.fn();
     render(<CardAdicionarPaciente onClick={handleClick} />);
 
     const card = screen.getByTestId("card-adicionar-paciente");
+    expect(card.tagName).toBe("BUTTON");
+    expect(card.getAttribute("type")).toBe("button");
 
-    fireEvent.keyDown(card, { key: "Enter" });
+    fireEvent.click(card);
     expect(handleClick).toHaveBeenCalledTimes(1);
-
-    fireEvent.keyDown(card, { key: " " });
-    expect(handleClick).toHaveBeenCalledTimes(2);
   });
 });

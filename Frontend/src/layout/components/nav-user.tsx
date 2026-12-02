@@ -1,6 +1,7 @@
+import { useState } from "react";
 import {
   ChevronDown,
-  CircleHelp,
+  Loader2,
   LogOut,
   Settings,
 } from "lucide-react";
@@ -38,6 +39,7 @@ interface NavUserContentProps extends NavUserProps {
 function NavUserContent({ user, onNavigateLogin, onNavigateSettings }: NavUserContentProps) {
   const authUser = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const [saindo, setSaindo] = useState(false);
 
   const fixtureMatch = USE_MOCK_DATA
     ? MOCK_CREDENCIAIS_VALIDAS.find(
@@ -74,8 +76,14 @@ function NavUserContent({ user, onNavigateLogin, onNavigateSettings }: NavUserCo
     "—";
 
   const handleLogout = async () => {
-    await logout();
-    onNavigateLogin();
+    if (saindo) return;
+    setSaindo(true);
+    try {
+      await logout();
+      onNavigateLogin();
+    } finally {
+      setSaindo(false);
+    }
   };
 
   return (
@@ -123,7 +131,7 @@ function NavUserContent({ user, onNavigateLogin, onNavigateSettings }: NavUserCo
             <p className="text-[12px] text-foreground leading-tight truncate">
               {displayEmail}
             </p>
-            <div className="pt-1 flex items-center justify-between text-[11px] text-primary">
+            <div className="pt-1 flex items-center justify-between text-xs text-primary">
               <span>{displayRole}</span>
               <span className="font-mono text-foreground/60">{displayRegistro}</span>
             </div>
@@ -137,30 +145,32 @@ function NavUserContent({ user, onNavigateLogin, onNavigateSettings }: NavUserCo
             onSelect={() => onNavigateSettings?.()}
             className="cursor-pointer rounded-lg"
           >
-            <Settings className="mr-2 h-4 w-4" />
+            <Settings className="mr-2 h-4 w-4" aria-hidden="true" />
             <span>Configurações</span>
           </DropdownMenuItem>
         </DropdownMenuGroup>
 
         <DropdownMenuSeparator />
 
-        <DropdownMenuGroup>
-          <DropdownMenuItem className="cursor-pointer rounded-lg">
-            <CircleHelp className="mr-2 h-4 w-4" />
-            <span>Suporte &amp; Ajuda</span>
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-
-        <DropdownMenuSeparator />
-
         <DropdownMenuItem
-          onSelect={() => {
+          disabled={saindo}
+          onSelect={(event) => {
+            event.preventDefault();
             void handleLogout();
           }}
           className="cursor-pointer rounded-lg text-destructive focus:text-destructive focus:bg-destructive/10"
         >
-          <LogOut className="mr-2 h-4 w-4 text-destructive" />
-          <span>Sair da Conta</span>
+          {saindo ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin text-destructive" aria-hidden="true" />
+              <span>Saindo…</span>
+            </>
+          ) : (
+            <>
+              <LogOut className="mr-2 h-4 w-4 text-destructive" aria-hidden="true" />
+              <span>Sair da Conta</span>
+            </>
+          )}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

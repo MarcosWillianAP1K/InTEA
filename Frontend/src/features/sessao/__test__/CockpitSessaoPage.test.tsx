@@ -315,7 +315,7 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("deve redirecionar sessão em Modo Livre para /games com toast informativo", async () => {
+  it("deve redirecionar sessão em Modo Livre para /jogos com toast informativo", async () => {
     montarAmbienteSessaoAtiva({ modoLivre: true });
 
     render(
@@ -339,6 +339,108 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
     expect(toast.info).toHaveBeenCalledWith(
       "Partida em Modo Livre concluída sem persistência em prontuário."
     );
-    expect(mockNavigate).toHaveBeenCalledWith("/games");
+    expect(mockNavigate).toHaveBeenCalledWith("/jogos");
+  });
+
+  it("pede confirmação ao sair do monitoramento com a sessão em andamento", () => {
+    montarAmbienteSessaoAtiva();
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sair do monitoramento" }));
+
+    expect(screen.getByTestId("dialogo-sair-cockpit")).toBeDefined();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continuar monitorando" }));
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sair do monitoramento" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Sair do monitoramento" }).at(-1) as HTMLElement
+    );
+    expect(mockNavigate).toHaveBeenCalledWith("/painel");
+  });
+
+  it("não envia o segundo comando enquanto o primeiro ainda aguarda confirmação", async () => {
+    montarAmbienteSessaoAtiva();
+    const ackPendentes: Array<(res: RespostaComandoAck) => void> = [];
+    mockSocket.emit.mockImplementation(
+      (evento: string, _payload: unknown, ack?: (res: RespostaComandoAck) => void) => {
+        if (evento === "sessao:comando" && typeof ack === "function") {
+          ackPendentes.push(ack);
+        }
+      }
+    );
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+    emitirPapelServidor("terapeuta");
+
+    const botaoPausar = screen.getByTestId("botao-pausar");
+    fireEvent.click(botaoPausar);
+    fireEvent.click(botaoPausar);
+    fireEvent.click(botaoPausar);
+
+    const comandos = mockSocket.emit.mock.calls.filter((c) => c[0] === "sessao:comando");
+    expect(comandos).toHaveLength(1);
+
+    await act(async () => {
+      ackPendentes[0]({ sucesso: true });
+    });
+    expect(useSessionStore.getState().isPausado).toBe(true);
+  });
+
+  it("avisa com opção de tentar de novo quando o servidor não salva a pausa", async () => {
+    montarAmbienteSessaoAtiva();
+    vi.spyOn(sessaoService, "atualizarStatus").mockRejectedValue(
+      Object.assign(new Error("offline"), { isNetworkError: true })
+    );
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+    emitirPapelServidor("terapeuta");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("botao-pausar"));
+    });
+
+    expect(useSessionStore.getState().isPausado).toBe(true);
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/Sem conexão/),
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "Tentar de novo" }),
+      })
+    );
+  });
+
+  it("mostra erro com botão para tentar novamente quando carregar a sessão falha", async () => {
+    const buscar = vi
+      .spyOn(sessaoService, "buscarPorId")
+      .mockRejectedValueOnce(Object.assign(new Error("x"), { status: 500 }))
+      .mockResolvedValue(null);
+    vi.spyOn(sessaoService, "buscarPorToken").mockResolvedValue(null);
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    const alerta = await screen.findByTestId("erro-sincronizacao-cockpit");
+    expect(alerta.textContent).toMatch(/servidor encontrou um problema/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(buscar).toHaveBeenCalledTimes(2));
   });
 });

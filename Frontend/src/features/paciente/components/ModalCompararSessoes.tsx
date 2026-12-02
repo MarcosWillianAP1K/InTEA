@@ -201,7 +201,7 @@ export function ModalCompararSessoes({
             {/* Comparativo Visual dos Jogos Selecionados */}
             <div className="flex flex-col sm:flex-row items-center gap-3 p-4 rounded-xl bg-surface-alt dark:bg-surface-highlight border border-border w-full max-w-lg justify-center">
               <div className="flex flex-col items-center sm:items-start text-xs">
-                <span className="text-[10px] uppercase font-bold text-muted-foreground">
+                <span className="text-xs uppercase font-bold text-muted-foreground">
                   Sessão 1 (Baseline)
                 </span>
                 <span className="font-semibold text-foreground mt-0.5">
@@ -210,11 +210,11 @@ export function ModalCompararSessoes({
               </div>
 
               <div className="flex items-center justify-center h-8 w-8 rounded-full bg-muted text-muted-foreground">
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </div>
 
               <div className="flex flex-col items-center sm:items-end text-xs">
-                <span className="text-[10px] uppercase font-bold text-muted-foreground">
+                <span className="text-xs uppercase font-bold text-muted-foreground">
                   Sessão 2 (Comparada)
                 </span>
                 <span className="font-semibold text-foreground mt-0.5">
@@ -223,7 +223,7 @@ export function ModalCompararSessoes({
               </div>
             </div>
 
-            <p className="text-[11px] text-muted-foreground italic">
+            <p className="text-xs text-muted-foreground italic">
               Por favor, selecione duas partidas do mesmo jogo (ex.: duas
               sessões de "{nomeJogoA}") para calcular os deltas de evolução.
             </p>
@@ -246,19 +246,19 @@ export function ModalCompararSessoes({
                 className="p-4 rounded-xl border border-border bg-surface-alt/60 dark:bg-surface-highlight/40 flex flex-col gap-2.5 shadow-2xs"
                 data-testid="card-sessao-baseline"
               >
-                <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
                   <div className="flex items-center gap-1.5">
                     <div className="h-2 w-2 rounded-full bg-blue-600" />
                     <span className="text-xs font-bold text-foreground">
                       Sessão A (Baseline Histórico)
                     </span>
                   </div>
-                  <Badge variant="outline" className="text-[10px] font-mono">
+                  <Badge variant="outline" className="text-xs font-mono tabular-nums">
                     Token: {sessaoBaseline.session_token || "—"}
                   </Badge>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="flex items-center gap-1.5 text-muted-foreground">
                     <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>{formatarData(sessaoBaseline.data_hora_inicio)}</span>
@@ -312,19 +312,19 @@ export function ModalCompararSessoes({
                 className="p-4 rounded-xl border border-border bg-surface-alt/60 dark:bg-surface-highlight/40 flex flex-col gap-2.5 shadow-2xs"
                 data-testid="card-sessao-recente"
               >
-                <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
                   <div className="flex items-center gap-1.5">
                     <div className="h-2 w-2 rounded-full bg-emerald-600" />
                     <span className="text-xs font-bold text-foreground">
                       Sessão B (Mais Recente)
                     </span>
                   </div>
-                  <Badge variant="outline" className="text-[10px] font-mono">
+                  <Badge variant="outline" className="text-xs font-mono tabular-nums">
                     Token: {sessaoRecente.session_token || "—"}
                   </Badge>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="flex items-center gap-1.5 text-muted-foreground">
                     <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>{formatarData(sessaoRecente.data_hora_inicio)}</span>
@@ -376,8 +376,8 @@ export function ModalCompararSessoes({
 
             {/* Aviso de Intervalo Temporal */}
             {calcularIntervaloDias() && (
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-muted/40 border border-border/60 text-[11px] text-muted-foreground">
-                <Info className="h-3.5 w-3.5 text-primary shrink-0" />
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-muted/40 border border-border/60 text-xs text-muted-foreground">
+                <Info className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
                 <span>{calcularIntervaloDias()}</span>
               </div>
             )}
@@ -391,9 +391,9 @@ export function ModalCompararSessoes({
               labelB="Sessão B (Recente)"
             />
 
-            {/* Rodapé e Botões com Área Mínima de Toque (44x44px) */}
+            {/* Rodapé e Botões com Área Mínima de Toque */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border pt-4">
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 * Deltas em verde indicam evolução clínica favorável conforme a
                 polaridade da métrica.
               </span>

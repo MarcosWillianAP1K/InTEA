@@ -41,14 +41,14 @@ export function FocusLayout({
       className="min-h-screen bg-background text-foreground flex flex-col w-full"
     >
       {showTopbar && (
-        <header className="border-b border-border bg-card/60 backdrop-blur-md sticky top-0 z-20 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <header className="border-b border-border bg-card/60 backdrop-blur-md sticky top-0 z-20 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={handleVoltar}
-              className="rounded-xl text-xs gap-1.5 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+              className="min-h-11 rounded-xl text-xs gap-1.5 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Voltar</span>

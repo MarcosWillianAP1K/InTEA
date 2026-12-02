@@ -1,8 +1,7 @@
 import { useState, type ComponentType } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BadgeAutoriaMultidisciplinar } from "../components/BadgeAutoriaMultidisciplinar";
-import { useAuthStore } from "@/features/autenticacao/store/authStore";
 
 export interface EspecialistaEquipeItem {
   id: string;
@@ -20,12 +19,13 @@ export interface EspecialistaEquipeItem {
 export interface PainelEquipeMultidisciplinarProps {
   especialistas: EspecialistaEquipeItem[];
   usuarioLogadoId?: string | null;
+  isSuperAdmin?: boolean;
   terapeutaResponsavelId?: string | null;
   loading?: boolean;
   erro?: string | null;
   removendoId?: string | null;
   onAbrirModalVincular?: () => void;
-  onDesvincularEspecialista?: (terapeutaId: string) => void;
+  onDesvincularEspecialista?: (terapeutaId: string) => void | Promise<void>;
   onRetry?: () => void;
 }
 
@@ -70,6 +70,7 @@ function resolverRegistroProfissional(
 function PainelEquipeMultidisciplinarContract({
   especialistas,
   usuarioLogadoId,
+  isSuperAdmin = false,
   terapeutaResponsavelId,
   loading = false,
   erro = null,
@@ -78,10 +79,6 @@ function PainelEquipeMultidisciplinarContract({
   onDesvincularEspecialista,
   onRetry,
 }: PainelEquipeMultidisciplinarProps) {
-  const user = useAuthStore((s) => s.user);
-  const isSuperAdmin = Boolean(
-    user?.is_super_admin || user?.role === "super_admin",
-  );
   const bloqueioUltimoEspecialista = especialistas.length <= 1;
   const liderEncontrado = especialistas.find(
     (esp) =>
@@ -94,7 +91,7 @@ function PainelEquipeMultidisciplinarContract({
     liderEncontrado?.id ||
     especialistas[0]?.id ||
     null;
-  const idEfetivoLogado = usuarioLogadoId || user?.id;
+  const idEfetivoLogado = usuarioLogadoId ?? null;
   const isLiderLogado =
     Boolean(idEfetivoLogado && liderId && idEfetivoLogado === liderId) ||
     (especialistas.length === 0 && Boolean(idEfetivoLogado));
@@ -549,8 +546,8 @@ describe("Suíte da Equipe Multidisciplinar (Cards 4.1, 4.2, 4.3 e 4.4 — RF18,
       expect(onDesvincularMock).not.toHaveBeenCalled();
     });
 
-    it("deve habilitar o botão de desvincular quando houver 2 ou mais especialistas e disparar onDesvincularEspecialista com o ID correto", () => {
-      const onDesvincularMock = vi.fn();
+    it("deve exigir diálogo de confirmação ao clicar em Desvincular e só disparar onDesvincularEspecialista após confirmar", async () => {
+      const onDesvincularMock = vi.fn().mockResolvedValue(undefined);
 
       render(
         <PainelEquipeMultidisciplinar
@@ -569,9 +566,47 @@ describe("Suíte da Equipe Multidisciplinar (Cards 4.1, 4.2, 4.3 e 4.4 — RF18,
       expect(botoesDesvincular[0].disabled).toBe(false);
       expect(botoesDesvincular[1].disabled).toBe(false);
 
+      // Primeiro clique abre diálogo sem chamar callback
       fireEvent.click(botoesDesvincular[1]);
-      expect(onDesvincularMock).toHaveBeenCalledTimes(1);
-      expect(onDesvincularMock).toHaveBeenCalledWith(segundoEspecialista.id);
+      expect(onDesvincularMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId("dialog-confirmar-desvincular")).toBeTruthy();
+
+      // Cancelar fecha sem chamar callback
+      fireEvent.click(screen.getByTestId("btn-cancelar-desvincular"));
+      expect(onDesvincularMock).not.toHaveBeenCalled();
+
+      // Abre de novo e confirma
+      fireEvent.click(botoesDesvincular[1]);
+      fireEvent.click(screen.getByTestId("btn-confirmar-desvincular"));
+
+      await waitFor(() => {
+        expect(onDesvincularMock).toHaveBeenCalledTimes(1);
+        expect(onDesvincularMock).toHaveBeenCalledWith(segundoEspecialista.id);
+      });
+    });
+
+    it("deve exibir erro inline no diálogo de confirmação quando desvincular falhar e manter o diálogo aberto", async () => {
+      const erro409 = Object.assign(
+        new Error("Conflito ao desvincular especialista."),
+        { status: 409 },
+      );
+      const onDesvincularMock = vi.fn().mockRejectedValueOnce(erro409);
+
+      render(
+        <PainelEquipeMultidisciplinar
+          especialistas={[terapeutaLogado, segundoEspecialista]}
+          usuarioLogadoId={terapeutaLogado.id}
+          loading={false}
+          onDesvincularEspecialista={onDesvincularMock}
+        />,
+      );
+
+      fireEvent.click(screen.getByTestId(`btn-desvincular-${segundoEspecialista.id}`));
+      fireEvent.click(screen.getByTestId("btn-confirmar-desvincular"));
+
+      const alertaErro = await screen.findByTestId("erro-desvincular-dialog");
+      expect(alertaErro.textContent).toContain("Conflito ao desvincular especialista.");
+      expect(screen.getByTestId("dialog-confirmar-desvincular")).toBeTruthy();
     });
 
     it("deve acionar onAbrirModalVincular ao clicar no botão 'Adicionar Especialista'", () => {
@@ -594,12 +629,11 @@ describe("Suíte da Equipe Multidisciplinar (Cards 4.1, 4.2, 4.3 e 4.4 — RF18,
     });
 
     it("deve ocultar os botões de 'Adicionar Especialista' e 'Desvincular' quando o usuarioLogadoId pertence a um especialista comum (não líder e não SuperAdmin)", () => {
-      useAuthStore.setState({ user: null, isAuthenticated: false });
-
       render(
         <PainelEquipeMultidisciplinar
           especialistas={[terapeutaLogado, segundoEspecialista]}
           usuarioLogadoId={segundoEspecialista.id}
+          isSuperAdmin={false}
           terapeutaResponsavelId={terapeutaLogado.id}
           loading={false}
         />,
@@ -616,25 +650,12 @@ describe("Suíte da Equipe Multidisciplinar (Cards 4.1, 4.2, 4.3 e 4.4 — RF18,
       ).toBeNull();
     });
 
-    it("deve exibir os botões de 'Adicionar Especialista' e 'Desvincular' para SuperAdmin mesmo não sendo o líder da equipe", () => {
-      useAuthStore.setState({
-        user: {
-          id: terceiroEspecialista.id,
-          nome: terceiroEspecialista.nome,
-          email: "admin@intea.com.br",
-          clinica_id: "clinica-01",
-          crefito: "CREFONO-8/99887",
-          is_super_admin: true,
-          status_ativo: true,
-          role: "super_admin",
-        },
-        isAuthenticated: true,
-      });
-
+    it("deve exibir os botões de 'Adicionar Especialista' e 'Desvincular' para SuperAdmin via prop mesmo não sendo o líder da equipe", () => {
       render(
         <PainelEquipeMultidisciplinar
           especialistas={[terapeutaLogado, segundoEspecialista]}
           usuarioLogadoId={terceiroEspecialista.id}
+          isSuperAdmin={true}
           terapeutaResponsavelId={terapeutaLogado.id}
           loading={false}
         />,
@@ -649,8 +670,6 @@ describe("Suíte da Equipe Multidisciplinar (Cards 4.1, 4.2, 4.3 e 4.4 — RF18,
       expect(
         screen.getByTestId(`btn-desvincular-${segundoEspecialista.id}`),
       ).toBeTruthy();
-
-      useAuthStore.setState({ user: null, isAuthenticated: false });
     });
   });
 

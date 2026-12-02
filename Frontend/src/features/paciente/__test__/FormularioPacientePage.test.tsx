@@ -185,8 +185,10 @@ describe("FormularioPacientePage (/pacientes/cadastrar e /pacientes/:id/editar)"
     });
   });
 
-  it("deve exibir estado de erro se o paciente não existir no modo edição", async () => {
-    vi.spyOn(pacienteService, "buscarPorId").mockResolvedValue(null);
+  it("deve exibir estado de erro com botão 'Tentar novamente' se o paciente não existir no modo edição", async () => {
+    const spyBuscar = vi
+      .spyOn(pacienteService, "buscarPorId")
+      .mockResolvedValueOnce(null);
 
     render(
       <MemoryRouter initialEntries={["/pacientes/id-inexistente/editar"]}>
@@ -198,5 +200,70 @@ describe("FormularioPacientePage (/pacientes/cadastrar e /pacientes/:id/editar)"
 
     expect(await screen.findByTestId("formulario-paciente-erro")).toBeDefined();
     expect(screen.getByText("Paciente não encontrado para edição.")).toBeDefined();
+
+    const btnRetry = screen.getByTestId("btn-retry-formulario-paciente");
+    fireEvent.click(btnRetry);
+
+    await waitFor(() => {
+      expect(spyBuscar).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("deve exibir erro 409 inline no formulário sem apagar campos, desabilitar upload e confirmar descarte ao sair com alterações", async () => {
+    vi.spyOn(pacienteService, "criar").mockRejectedValueOnce(
+      Object.assign(new Error("Já existe um paciente cadastrado com este CPF."), {
+        status: 409,
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/pacientes/cadastrar"]}>
+        <Routes>
+          <Route path="/pacientes/cadastrar" element={<FormularioPacientePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Cadastrar Novo Paciente" }),
+    ).toBeDefined();
+
+    // Controles de foto e laudo desabilitados com aviso explícito
+    const btnFoto = screen.getByTestId("btn-upload-foto-desabilitado") as HTMLButtonElement;
+    expect(btnFoto.disabled).toBe(true);
+    expect(
+      screen.getAllByText("Envio de foto e laudo estará disponível em breve.").length,
+    ).toBe(2);
+
+    // Preenche formulário mínimo
+    fireEvent.click(screen.getByTestId("select-clinica-paciente"));
+    fireEvent.click(await screen.findByRole("option", { name: "Clínica Alpha" }));
+
+    const inputNome = screen.getAllByPlaceholderText("Nome completo")[0] as HTMLInputElement;
+    fireEvent.change(inputNome, { target: { value: "Paciente Conflito" } });
+    fireEvent.change(screen.getAllByPlaceholderText("DD/MM/AAAA")[0], {
+      target: { value: "10/05/2018" },
+    });
+    fireEvent.change(screen.getAllByPlaceholderText("000.000.000-00")[0], {
+      target: { value: "52998224725" },
+    });
+
+    fireEvent.click(screen.getByTestId("btn-submit-paciente"));
+
+    const alerta = await screen.findByTestId("erro-formulario-paciente");
+    expect(alerta.textContent).toContain(
+      "Já existe um paciente cadastrado com este CPF.",
+    );
+    expect(inputNome.value).toBe("Paciente Conflito");
+
+    // Ao clicar em Cancelar com alterações não salvas, abre diálogo de confirmação
+    fireEvent.click(screen.getByRole("button", { name: /^Cancelar$/i }));
+    expect(await screen.findByTestId("dialog-descartar-alteracoes")).toBeDefined();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    // Ao confirmar descarte sem histórico anterior (idx=0), navega para /pacientes
+    window.history.replaceState({ idx: 0 }, "");
+    fireEvent.click(screen.getByTestId("btn-confirmar-descartar"));
+    expect(mockNavigate).toHaveBeenCalledWith("/pacientes");
   });
 });

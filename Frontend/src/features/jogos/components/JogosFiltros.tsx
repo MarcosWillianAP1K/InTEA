@@ -64,36 +64,41 @@ export function JogosFiltros({
     <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 w-full">
       {/* BUSCA À ESQUERDA */}
       <div className="relative w-full md:w-80">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <Input
-          placeholder="Buscar jogo por nome ou objetivo..."
+          aria-label="Buscar jogo por nome ou objetivo"
+          placeholder="Buscar jogo por nome ou objetivo…"
           value={termoBusca}
           onChange={(e) => setTermoBusca(e.target.value)}
           onKeyDown={handleKeyDown}
-          className="pl-9 pr-8 bg-card text-foreground border-border focus-visible:border-primary focus-visible:ring-primary/30"
+          className="pl-9 pr-12 min-h-11 bg-card text-foreground border-border focus-visible:border-primary focus-visible:ring-primary/30"
         />
         {termoBusca && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            aria-label="Limpar busca"
             onClick={handleLimparBusca}
-            className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+            className="absolute right-0 top-1/2 -translate-y-1/2 min-h-11 min-w-11 p-0 text-muted-foreground hover:text-foreground"
             title="Limpar busca"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         )}
       </div>
 
       {/* FILTROS À DIREITA */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
         {/* SELECT OBJETIVO TERAPÊUTICO */}
         <Select
           value={filtros.objetivo || "todos"}
           onValueChange={onFiltroObjetivo}
         >
-          <SelectTrigger className="w-48 bg-card text-foreground border-border focus:border-primary">
+          <SelectTrigger
+            aria-label="Filtrar jogos por objetivo clínico"
+            className="w-full sm:w-48 min-h-11 bg-card text-foreground border-border focus-visible:border-primary"
+          >
             <SelectValue placeholder="Todos os objetivos" />
           </SelectTrigger>
           <SelectContent>

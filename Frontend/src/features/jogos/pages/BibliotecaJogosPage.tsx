@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import type { Jogo, FiltrosJogos } from "../types";
 import { jogosService } from "../services/jogos.service";
@@ -7,9 +7,11 @@ import { JogosFiltros } from "../components/JogosFiltros";
 import { useSessionStore } from "@/features/sessao";
 import { sessaoService } from "@/features/sessao/services/sessao.service";
 import { USE_MOCK_DATA } from "@/core/api/http-client";
+import { mapearErroApi, notificarErro } from "@/shared/utils/feedback";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
-import { Cast, Copy, Check, X, AlertCircle } from "lucide-react";
+import { Skeleton } from "@/shared/components/ui/skeleton";
+import { Cast, Copy, Check, X, AlertCircle, Loader2 } from "lucide-react";
 
 const ALFABETO_PIN_MODO_LIVRE = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -51,11 +53,21 @@ export function BibliotecaJogosPage() {
   });
   const [sessaoLivre, setSessaoLivre] = useState<SessaoModoLivreAtiva | null>(null);
   const [iniciandoModoLivreId, setIniciandoModoLivreId] = useState<string | null>(null);
+  const [cancelandoModoLivre, setCancelandoModoLivre] = useState(false);
   const [copiadoLivre, setCopiadoLivre] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [objetivosCatalogo, setObjetivosCatalogo] = useState<string[]>([]);
 
   const abrirModalPreSessao = useSessionStore((state) => state.abrirModalPreSessao);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const carregarJogos = useCallback(
     async (signal?: AbortSignal) => {
@@ -102,12 +114,15 @@ export function BibliotecaJogosPage() {
         ) {
           return;
         }
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : "Erro ao carregar a biblioteca de jogos.";
+        const msg = mapearErroApi(
+          err,
+          "Erro ao carregar a biblioteca de jogos."
+        ).mensagem;
         setErro(msg);
-        toast.error("Erro ao carregar a biblioteca de jogos");
+        notificarErro(err, {
+          fallback: "Erro ao carregar a biblioteca de jogos.",
+          onRetry: () => void carregarJogos(),
+        });
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -139,10 +154,6 @@ export function BibliotecaJogosPage() {
     setIniciandoModoLivreId(jogo.id);
     const pinInicial = gerarCodigoPareamentoSeguro();
 
-    toast.info(
-      `"${jogo.titulo}" aberto em Modo Livre (sem gravação de prontuário)`,
-    );
-
     try {
       const sessaoCriada = await sessaoService.iniciarSessao({
         jogo_id: jogo.id,
@@ -157,25 +168,77 @@ export function BibliotecaJogosPage() {
           sessaoId: sessaoCriada.id,
           codigoPareamento: sessaoCriada.session_token || pinInicial,
         });
-      } else if (USE_MOCK_DATA || import.meta.env.MODE === "test") {
+        toast.info(
+          `"${jogo.titulo}" aberto em Modo Livre (sem gravação de prontuário)`
+        );
+      } else if (USE_MOCK_DATA) {
         setSessaoLivre({
           jogo,
           codigoPareamento: pinInicial,
         });
+        toast.info(
+          `"${jogo.titulo}" aberto em Modo Livre (sem gravação de prontuário)`
+        );
       } else {
-        toast.error("Não foi possível iniciar o Modo Livre no servidor.");
+        notificarErro(null, {
+          fallback: "Não foi possível iniciar o Modo Livre no servidor.",
+          onRetry: () => void handleModoLivre(jogo),
+        });
       }
-    } catch {
-      if (USE_MOCK_DATA || import.meta.env.MODE === "test") {
+    } catch (err: unknown) {
+      if (USE_MOCK_DATA) {
         setSessaoLivre({
           jogo,
           codigoPareamento: pinInicial,
         });
+        toast.info(
+          `"${jogo.titulo}" aberto em Modo Livre (sem gravação de prontuário)`
+        );
       } else {
-        toast.error("Não foi possível iniciar o Modo Livre no servidor.");
+        notificarErro(err, {
+          fallback: "Não foi possível iniciar o Modo Livre no servidor.",
+          onRetry: () => void handleModoLivre(jogo),
+        });
       }
     } finally {
       setIniciandoModoLivreId(null);
+    }
+  }
+
+  async function handleFecharModoLivre() {
+    if (!sessaoLivre || cancelandoModoLivre) return;
+
+    const idParaCancelar = sessaoLivre.sessaoId;
+    if (!idParaCancelar) {
+      setSessaoLivre(null);
+      return;
+    }
+
+    setCancelandoModoLivre(true);
+    try {
+      const resposta = await sessaoService.cancelarSessao(
+        idParaCancelar,
+        "Encerrado pelo terapeuta na biblioteca de jogos"
+      );
+      if (resposta && "sucesso" in resposta && resposta.sucesso === false) {
+        notificarErro(
+          { status: 400, message: resposta.message },
+          {
+            fallback: "Não foi possível encerrar a sessão em Modo Livre.",
+            onRetry: () => void handleFecharModoLivre(),
+          }
+        );
+        return;
+      }
+      setSessaoLivre(null);
+      toast.success("Sessão em Modo Livre encerrada.");
+    } catch (err: unknown) {
+      notificarErro(err, {
+        fallback: "Não foi possível encerrar a sessão em Modo Livre.",
+        onRetry: () => void handleFecharModoLivre(),
+      });
+    } finally {
+      setCancelandoModoLivre(false);
     }
   }
 
@@ -184,10 +247,11 @@ export function BibliotecaJogosPage() {
     try {
       await navigator.clipboard.writeText(sessaoLivre.codigoPareamento);
       setCopiadoLivre(true);
-      toast.success("Código de Modo Livre copiado!");
-      setTimeout(() => setCopiadoLivre(false), 2000);
-    } catch {
-      toast.error("Não foi possível copiar o código.");
+      toast.success("Código de Modo Livre copiado.");
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiadoLivre(false), 2000);
+    } catch (err: unknown) {
+      notificarErro(err, { fallback: "Não foi possível copiar o código." });
     }
   }
 
@@ -199,18 +263,18 @@ export function BibliotecaJogosPage() {
           data-testid="painel-modo-livre-ativo"
           className="rounded-2xl border border-amber-300/80 bg-amber-50/70 dark:bg-amber-950/20 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
         >
-          <div className="flex items-start gap-3.5">
+          <div className="flex items-start gap-3.5 min-w-0">
             <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
-              <Cast className="h-5 w-5" />
+              <Cast className="h-5 w-5" aria-hidden="true" />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-bold text-foreground">
+                <h2 className="text-sm font-bold text-foreground wrap-break-word">
                   Modo Livre Ativo: {sessaoLivre.jogo.titulo}
                 </h2>
                 <Badge
                   variant="outline"
-                  className="bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-300 text-[11px] font-semibold"
+                  className="bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-300 text-2xs font-semibold"
                 >
                   Sem vínculo de prontuário
                 </Badge>
@@ -221,10 +285,10 @@ export function BibliotecaJogosPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <span
               data-testid="pin-modo-livre"
-              className="font-mono text-base font-extrabold tracking-widest text-primary bg-card px-3.5 py-2 rounded-xl border border-border"
+              className="font-mono tabular-nums text-base font-extrabold tracking-widest text-primary bg-card px-3.5 py-2 rounded-xl border border-border"
             >
               {sessaoLivre.codigoPareamento}
             </span>
@@ -232,14 +296,15 @@ export function BibliotecaJogosPage() {
               type="button"
               variant="outline"
               size="sm"
+              disabled={cancelandoModoLivre}
               onClick={() => void handleCopiarPinLivre()}
               className="min-h-11 px-3 rounded-xl gap-1.5 text-xs font-semibold cursor-pointer"
               title="Copiar código de Modo Livre"
             >
               {copiadoLivre ? (
-                <Check className="h-4 w-4 text-emerald-600" />
+                <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
               ) : (
-                <Copy className="h-4 w-4" />
+                <Copy className="h-4 w-4" aria-hidden="true" />
               )}
               <span>Copiar PIN</span>
             </Button>
@@ -248,12 +313,22 @@ export function BibliotecaJogosPage() {
               variant="ghost"
               size="sm"
               data-testid="btn-fechar-modo-livre"
-              onClick={() => setSessaoLivre(null)}
+              disabled={cancelandoModoLivre}
+              onClick={() => void handleFecharModoLivre()}
               className="min-h-11 px-3 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
               title="Encerrar Modo Livre"
             >
-              <X className="h-4 w-4 mr-1" />
-              <span>Fechar</span>
+              {cancelandoModoLivre ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
+                  <span>Encerrando…</span>
+                </>
+              ) : (
+                <>
+                  <X className="h-4 w-4 mr-1" aria-hidden="true" />
+                  <span>Fechar</span>
+                </>
+              )}
             </Button>
           </div>
         </div>
@@ -271,12 +346,28 @@ export function BibliotecaJogosPage() {
 
       {/* LISTA DE JOGOS */}
       {loading ? (
-        <div className="flex flex-col gap-3.5">
+        <div
+          data-testid="biblioteca-jogos-skeleton"
+          aria-busy="true"
+          className="flex flex-col gap-3.5"
+        >
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-24 w-full animate-pulse rounded-2xl bg-muted/60 border border-border"
-            />
+              className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-border bg-card p-4.5 shadow-xs"
+            >
+              <div className="flex items-center gap-4 w-full sm:w-auto">
+                <Skeleton className="h-16 w-20 rounded-xl shrink-0" />
+                <div className="space-y-2 flex-1">
+                  <Skeleton className="h-5 w-44 rounded-md" />
+                  <Skeleton className="h-3.5 w-64 max-w-full rounded-md" />
+                </div>
+              </div>
+              <div className="flex items-center gap-3 w-full sm:w-auto">
+                <Skeleton className="h-11 w-28 rounded-xl" />
+                <Skeleton className="h-11 w-32 rounded-xl" />
+              </div>
+            </div>
           ))}
         </div>
       ) : erro ? (
@@ -286,7 +377,7 @@ export function BibliotecaJogosPage() {
           className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 py-12 px-4 text-center"
         >
           <div className="h-11 w-11 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-            <AlertCircle className="h-5 w-5" />
+            <AlertCircle className="h-5 w-5" aria-hidden="true" />
           </div>
           <p className="text-sm font-semibold text-foreground">{erro}</p>
           <Button

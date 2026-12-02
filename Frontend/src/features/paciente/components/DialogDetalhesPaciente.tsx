@@ -110,7 +110,7 @@ export function DialogDetalhesPaciente({
           {/* QUADRO CLÍNICO */}
           <div className="bg-primary/5 p-3.5 rounded-xl border border-primary/15">
             <div className="flex items-center gap-2 font-semibold text-primary dark:text-blue-400 mb-1 text-xs uppercase tracking-wider">
-              <Brain className="h-4 w-4 text-primary" />
+              <Brain className="h-4 w-4 text-primary" aria-hidden="true" />
               Quadro Clínico e Funcional
             </div>
             <p className="text-foreground/90 leading-relaxed text-xs">
@@ -122,7 +122,7 @@ export function DialogDetalhesPaciente({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3 rounded-xl border bg-card">
               <div className="flex items-center gap-1.5 font-semibold text-xs text-muted-foreground mb-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 Estilo de Comunicação
               </div>
               <p className="text-xs text-foreground/90 leading-relaxed">
@@ -132,7 +132,7 @@ export function DialogDetalhesPaciente({
 
             <div className="p-3 rounded-xl border bg-card">
               <div className="flex items-center gap-1.5 font-semibold text-xs text-muted-foreground mb-1.5">
-                <HeartPulse className="h-3.5 w-3.5 text-primary" />
+                <HeartPulse className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 Sensibilidades Sensoriais
               </div>
               <div className="flex flex-wrap gap-1">
@@ -140,7 +140,7 @@ export function DialogDetalhesPaciente({
                   <Badge
                     key={idx}
                     variant="secondary"
-                    className="text-[10px] font-normal"
+                    className="text-xs font-normal"
                   >
                     {sens}
                   </Badge>
@@ -162,7 +162,7 @@ export function DialogDetalhesPaciente({
             <div>
               <span className="text-muted-foreground block">Contato:</span>
               <span className="font-semibold text-foreground flex items-center gap-1">
-                <Phone className="h-3 w-3 text-primary" />
+                <Phone className="h-3 w-3 text-primary" aria-hidden="true" />
                 {patient.responsiblePhone}
               </span>
             </div>
@@ -178,8 +178,8 @@ export function DialogDetalhesPaciente({
               <span className="text-muted-foreground block">
                 Última Atividade:
               </span>
-              <span className="font-semibold text-foreground flex items-center gap-1 font-mono">
-                <Calendar className="h-3 w-3 text-primary" />
+              <span className="font-semibold text-foreground flex items-center gap-1 font-mono tabular-nums">
+                <Calendar className="h-3 w-3 text-primary" aria-hidden="true" />
                 {patient.lastSessionDate}
               </span>
             </div>
@@ -188,7 +188,7 @@ export function DialogDetalhesPaciente({
           {/* OBSERVAÇÕES */}
           <div className="p-3 rounded-xl border bg-card">
             <div className="flex items-center gap-1.5 font-semibold text-xs text-muted-foreground mb-1">
-              <Info className="h-3.5 w-3.5 text-primary" />
+              <Info className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
               Observações Clínicas
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
@@ -199,23 +199,24 @@ export function DialogDetalhesPaciente({
 
         <div className="flex justify-end gap-2 pt-2 border-t">
           <Button
+            type="button"
             variant="outline"
-            size="sm"
             onClick={() => onOpenChange(false)}
+            className="min-h-11 px-4 text-xs cursor-pointer"
           >
             Fechar
           </Button>
           <Button
-            size="sm"
+            type="button"
             onClick={() => {
               if (onSelectPatient) {
                 onSelectPatient(patient);
               }
               onOpenChange(false);
             }}
-            className="bg-primary hover:bg-primary-hover text-primary-foreground font-semibold"
+            className="min-h-11 px-4 text-xs bg-primary hover:bg-primary-hover text-primary-foreground font-semibold cursor-pointer"
           >
-            <Check className="h-3.5 w-3.5 mr-1" />
+            <Check className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
             Selecionar este Paciente
           </Button>
         </div>

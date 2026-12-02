@@ -257,7 +257,7 @@ describe("Página: PerfilPacientePage (Prontuário e Equipe Especialista)", () =
     expect(screen.getByText("Vincular Especialista da Clínica")).toBeDefined();
   });
 
-  it("deve exibir indicador de Consentimento LGPD (Responsável Legal), permitir registrar TCLE e manter fluxo contínuo sem abas", async () => {
+  it("deve consultar e registrar Consentimento LGPD (TCLE) via API sem localStorage, exibir data e manter botão desabilitado quando vigente", async () => {
     vi.spyOn(pacienteService, "buscarPorId").mockResolvedValue(MOCK_PACIENTE);
     vi.spyOn(sessaoService, "listar").mockResolvedValue({
       data: MOCK_SESSOES,
@@ -265,6 +265,16 @@ describe("Página: PerfilPacientePage (Prontuário e Equipe Especialista)", () =
     });
     vi.spyOn(pacienteService, "listarTerapeutasVinculados").mockResolvedValue([]);
     vi.spyOn(terapeutaService, "listar").mockResolvedValue([]);
+    const obterConsentimentoSpy = vi
+      .spyOn(pacienteService, "obterConsentimento")
+      .mockResolvedValue({ vigente: false, registrado_em: null });
+    const registrarConsentimentoSpy = vi
+      .spyOn(pacienteService, "registrarConsentimento")
+      .mockResolvedValue({
+        vigente: true,
+        registrado_em: "2026-12-02T14:30:00.000Z",
+      });
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
     await act(async () => {
       render(
@@ -276,19 +286,33 @@ describe("Página: PerfilPacientePage (Prontuário e Equipe Especialista)", () =
       );
     });
 
-    const badgeLgpd = screen.getByTestId("badge-consentimento-lgpd");
-    expect(badgeLgpd.textContent).toContain("Consentimento LGPD");
+    expect(obterConsentimentoSpy).toHaveBeenCalledWith("paciente-uuid-1234");
 
-    const btnRegistrarLgpd = screen.getByTestId("btn-registrar-consentimento-lgpd");
+    const badgeLgpd = screen.getByTestId("badge-consentimento-lgpd");
+    expect(badgeLgpd.textContent).toContain("Consentimento LGPD: Pendente");
+
+    const btnRegistrarLgpd = screen.getByTestId(
+      "btn-registrar-consentimento-lgpd",
+    ) as HTMLButtonElement;
+    expect(btnRegistrarLgpd.disabled).toBe(false);
+
     await act(async () => {
       fireEvent.click(btnRegistrarLgpd);
     });
 
+    expect(registrarConsentimentoSpy).toHaveBeenCalledWith("paciente-uuid-1234");
+    expect(setItemSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining("lgpd_tcle_paciente_"),
+      expect.anything(),
+    );
+
     expect(screen.getByTestId("badge-consentimento-lgpd").textContent).toContain(
       "Consentimento LGPD: Ativo"
     );
+    expect(btnRegistrarLgpd.disabled).toBe(true);
+    expect(btnRegistrarLgpd.textContent).toContain("TCLE registrado em 02/12/2026");
 
-    // Garantia da remoção de abas obsoletas (Problema 1)
+    // Garantia da remoção de abas obsoletas
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByTestId("tab-prontuario-anotacoes")).toBeNull();
     expect(screen.queryByTestId("tab-sessoes-evolucao")).toBeNull();
@@ -299,6 +323,49 @@ describe("Página: PerfilPacientePage (Prontuário e Equipe Especialista)", () =
     expect(screen.getByTestId("secao-prontuario")).toBeDefined();
     expect(screen.getByTestId("secao-anotacoes")).toBeDefined();
     expect(screen.getByTestId("secao-sessoes")).toBeDefined();
+  });
+
+  it("deve exibir erro inline quando registrarConsentimento falhar e aviso não bloqueante quando dados parciais falharem", async () => {
+    vi.spyOn(pacienteService, "buscarPorId").mockResolvedValue(MOCK_PACIENTE);
+    vi.spyOn(sessaoService, "listar").mockRejectedValueOnce(
+      new Error("Timeout"),
+    );
+    vi.spyOn(pacienteService, "listarTerapeutasVinculados").mockResolvedValue([]);
+    vi.spyOn(terapeutaService, "listar").mockResolvedValue([]);
+    vi.spyOn(pacienteService, "obterConsentimento").mockResolvedValue({
+      vigente: false,
+      registrado_em: null,
+    });
+    vi.spyOn(pacienteService, "registrarConsentimento").mockRejectedValueOnce(
+      Object.assign(new Error("Sem permissão para registrar TCLE."), {
+        status: 403,
+      }),
+    );
+
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={["/pacientes/paciente-uuid-1234"]}>
+          <Routes>
+            <Route path="/pacientes/:id" element={<PerfilPacientePage />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const avisoParcial = screen.getByTestId("aviso-dados-parciais");
+    expect(avisoParcial.textContent).toContain(
+      "Alguns dados não puderam ser carregados.",
+    );
+    expect(screen.getByTestId("btn-retry-dados-parciais")).toBeDefined();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("btn-registrar-consentimento-lgpd"));
+    });
+
+    const erroConsent = screen.getByTestId("erro-consentimento-lgpd");
+    expect(erroConsent.textContent).toContain(
+      "Sem permissão para registrar TCLE.",
+    );
   });
 
   it("deve renderizar a imagem na bolinha de perfil do paciente quando possuir photoUrl", async () => {

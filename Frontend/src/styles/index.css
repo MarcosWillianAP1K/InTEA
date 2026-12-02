@@ -163,6 +163,9 @@
 }
 
 .dark {
+  /* Controles nativos (select, date, scrollbar) seguem o tema escuro */
+  color-scheme: dark;
+
   /* 1. Primárias e Marca */
   --primary: #4B8DF8;
   --primary-foreground: #FFFFFF;

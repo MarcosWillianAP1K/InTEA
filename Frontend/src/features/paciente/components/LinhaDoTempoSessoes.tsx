@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useMemo, useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Clock,
   CheckCircle2,
@@ -20,11 +19,6 @@ import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import type { SessaoHistoricoItem, EspecialistaHistorico } from "../types/historico.types";
 
-// ============================================================================
-// COMPONENTE: LinhaDoTempoSessoes (Linha do Tempo Cronológica de Intervenções)
-// Pure & Props-Driven: Componente determinístico orientado a props
-// ============================================================================
-
 export interface LinhaDoTempoSessoesProps {
   /** Chronological list of sessions recorded for the patient or selected game. */
   sessoes: SessaoHistoricoItem[];
@@ -38,8 +32,10 @@ export interface LinhaDoTempoSessoesProps {
   especialistas?: EspecialistaHistorico[];
   /** Callback invoked when the selected specialist filter changes inside the component. */
   onFiltrarEspecialista?: (terapeutaId?: string) => void;
-  /** Optional custom navigation callback for opening a session report. */
+  /** Navigation callback for opening a finished session report. */
   onNavegarResultado?: (sessaoId: string) => void;
+  /** Navigation callback for opening an active session monitoring cockpit. */
+  onNavegarCockpit?: (sessaoId: string) => void;
   /** Additional CSS class names. */
   className?: string;
 }
@@ -102,10 +98,9 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
   especialistas,
   onFiltrarEspecialista,
   onNavegarResultado,
+  onNavegarCockpit,
   className,
 }) => {
-  const navigate = useNavigate();
-
   // Especialistas disponíveis (populado dinamicamente de sessoes se lista externa não for fornecida)
   const especialistasDisponiveis = useMemo(() => {
     if (especialistas && especialistas.length > 0) {
@@ -136,8 +131,7 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
     setFiltroEspecialistaInterno(especialistaFiltroId);
   }, [especialistaFiltroId]);
 
-  const especialistaAtivoId =
-    filtroEspecialistaInterno;
+  const especialistaAtivoId = filtroEspecialistaInterno;
 
   const handleMudarEspecialista = (novoId?: string) => {
     setFiltroEspecialistaInterno(novoId);
@@ -151,22 +145,26 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
   }, [sessoes, especialistaAtivoId]);
 
   const handleVerRelatorio = (sessaoId: string) => {
-    if (onNavegarResultado) {
-      onNavegarResultado(sessaoId);
-    } else {
-      navigate(`/sessao/${sessaoId}/resultado`);
-    }
+    onNavegarResultado?.(sessaoId);
   };
 
-  // Estado de Carregamento (Skeleton Loader proporcional / Zero CLS)
-  if (isLoading) {
+  const handleAbrirCockpit = (sessaoId: string) => {
+    onNavegarCockpit?.(sessaoId);
+  };
+
+  const atualizandoLista = isLoading && sessoes.length > 0;
+
+  // Estado de Carregamento inicial (Skeleton Loader proporcional / Zero CLS)
+  if (isLoading && sessoes.length === 0) {
     return (
       <div
         data-testid="linha-do-tempo-skeleton"
+        role="status"
         className={cn("rounded-2xl border border-border bg-card p-5 shadow-2xs space-y-4", className)}
         aria-busy="true"
         aria-label="Carregando linha do tempo de sessões"
       >
+        <span className="sr-only">Carregando linha do tempo de sessões…</span>
         <div className="flex items-center justify-between pb-3 border-b border-border">
           <Skeleton className="h-5 w-48 rounded-lg" />
           <Skeleton className="h-5 w-24 rounded-lg" />
@@ -192,9 +190,9 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
       >
         <div data-testid="linha-do-tempo-vazia" className="flex flex-col items-center justify-center gap-2.5">
           <div className="h-10 w-10 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground">
-            <Clock className="h-5 w-5" />
+            <Clock className="h-5 w-5" aria-hidden="true" />
           </div>
-          <h4 className="text-sm font-bold text-foreground">Nenhuma sessão registrada</h4>
+          <h3 className="text-sm font-bold text-foreground">Nenhuma sessão registrada</h3>
           <p className="text-xs text-muted-foreground max-w-sm">
             {nomeJogoFiltro
               ? `O paciente ainda não possui sessões registradas para o jogo "${nomeJogoFiltro}".`
@@ -208,7 +206,12 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
   return (
     <div
       data-testid="linha-do-tempo-sessoes"
-      className={cn("rounded-2xl border border-border bg-card shadow-2xs overflow-hidden", className)}
+      aria-busy={atualizandoLista || undefined}
+      className={cn(
+        "rounded-2xl border border-border bg-card shadow-2xs overflow-hidden transition-opacity",
+        atualizandoLista ? "opacity-60" : "",
+        className,
+      )}
       aria-label="Linha do tempo cronológica de sessões do paciente"
     >
       {/* Cabeçalho da Linha do Tempo */}
@@ -218,17 +221,17 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
             <Clock className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-foreground">
+            <h2 className="text-xs font-bold text-foreground">
               Linha do Tempo de Intervenções
-            </h3>
-            <p className="text-[11px] text-muted-foreground">
+            </h2>
+            <p className="text-xs text-muted-foreground">
               {nomeJogoFiltro ? `Sessões de ${nomeJogoFiltro}` : "Histórico cronológico universal"}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Seletor de Especialista da Equipe Multidisciplinar (Issue #187) */}
+          {/* Seletor de Especialista da Equipe Multidisciplinar */}
           {especialistasDisponiveis.length > 0 && (
             <div className="flex items-center gap-1.5">
               <UserCheck className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
@@ -237,7 +240,7 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
                 data-testid="select-filtro-especialista-timeline"
                 value={especialistaAtivoId || ""}
                 onChange={(e) => handleMudarEspecialista(e.target.value || undefined)}
-                className="min-h-11 h-11 px-2.5 py-1 text-xs rounded-xl border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer font-medium"
+                className="min-h-11 h-11 px-2.5 py-1 text-xs rounded-xl border border-border bg-background text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary transition-colors cursor-pointer font-medium"
               >
                 <option value="">Todas as Sessões da Equipe Multidisciplinar</option>
                 {especialistasDisponiveis.map((esp) => (
@@ -249,7 +252,7 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
             </div>
           )}
 
-          <Badge variant="outline" className="text-xs font-semibold px-2 py-0.5 shrink-0">
+          <Badge variant="outline" className="text-xs font-semibold px-2 py-0.5 shrink-0 tabular-nums">
             {sessoesExibidas.length} {sessoesExibidas.length === 1 ? "sessão" : "sessões"}
           </Badge>
         </div>
@@ -263,11 +266,11 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
             className="p-8 text-center flex flex-col items-center justify-center gap-2.5"
           >
             <div className="h-10 w-10 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground">
-              <User className="h-5 w-5" />
+              <User className="h-5 w-5" aria-hidden="true" />
             </div>
-            <h4 className="text-sm font-bold text-foreground">
+            <h3 className="text-sm font-bold text-foreground">
               Nenhuma sessão encontrada para este especialista
-            </h4>
+            </h3>
             <p className="text-xs text-muted-foreground max-w-sm">
               Não há intervenções registradas para o profissional selecionado com os filtros atuais.
             </p>
@@ -336,54 +339,53 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
                 />
 
                 {/* Card da Sessão */}
-                <div className="p-3.5 sm:p-4 rounded-xl border border-border/70 bg-card hover:bg-muted/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-border/70 bg-card hover:bg-muted/20 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
                   {/* Informações Principais da Sessão */}
                   <div className="space-y-1.5 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      {/* Badge de Status Semântico: Amarelo para Em Andamento, Verde para Concluída */}
                       {isPausada ? (
                         <Badge
                           data-testid="badge-status-pausada"
-                          className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-[11px] font-semibold gap-1 px-2 py-0.5"
+                          className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-xs font-semibold gap-1 px-2 py-0.5"
                         >
                           <span>Em Pausa</span>
                         </Badge>
                       ) : isEmAndamento ? (
                         <Badge
                           data-testid="badge-status-em-andamento"
-                          className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-[11px] font-semibold gap-1 px-2 py-0.5"
+                          className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-xs font-semibold gap-1 px-2 py-0.5"
                         >
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
                           <span>Em Andamento</span>
                         </Badge>
                       ) : isFinalizada ? (
                         <Badge
                           data-testid="badge-status-concluida"
-                          className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-[11px] font-semibold gap-1 px-2 py-0.5"
+                          className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20 text-xs font-semibold gap-1 px-2 py-0.5"
                         >
-                          <CheckCircle2 className="h-3 w-3" />
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                           <span>Concluída</span>
                         </Badge>
                       ) : isInterrompida ? (
                         <Badge
                           data-testid="badge-status-interrompida"
-                          className="bg-destructive/10 text-destructive border-destructive/20 text-[11px] font-semibold gap-1 px-2 py-0.5"
+                          className="bg-destructive/10 text-destructive border-destructive/20 text-xs font-semibold gap-1 px-2 py-0.5"
                         >
-                          <AlertTriangle className="h-3 w-3" />
+                          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                           <span>Interrompida</span>
                         </Badge>
                       ) : (
                         <Badge
                           variant="outline"
-                          className="text-[11px] font-semibold text-muted-foreground gap-1 px-2 py-0.5"
+                          className="text-xs font-semibold text-muted-foreground gap-1 px-2 py-0.5"
                         >
                           <span>{sessao.status_sessao}</span>
                         </Badge>
                       )}
 
                       {/* Data e Hora */}
-                      <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-                        <Calendar className="h-3 w-3 text-muted-foreground" />
+                      <span className="text-xs font-semibold text-foreground flex items-center gap-1 tabular-nums">
+                        <Calendar className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                         <span>{data}</span>
                         {hora && <span className="text-muted-foreground font-normal">às {hora}</span>}
                       </span>
@@ -391,8 +393,8 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
 
                     {/* Metadados adicionais: Duração e Terapeuta */}
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <Timer className="h-3 w-3 text-primary" />
+                      <span className="flex items-center gap-1 tabular-nums">
+                        <Timer className="h-3 w-3 text-primary" aria-hidden="true" />
                         <span>Duração: {formatarDuracao(duracaoCalculada)}</span>
                       </span>
 
@@ -401,10 +403,10 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
                           data-testid={`terapeuta-info-${sessao.sessao_id}`}
                           className="flex items-center gap-1 font-medium text-foreground/90"
                         >
-                          <User className="h-3 w-3 text-primary" />
+                          <User className="h-3 w-3 text-primary" aria-hidden="true" />
                           <span>{sessao.terapeuta_nome}</span>
                           {sessao.especialidade && (
-                            <span className="text-[11px] text-muted-foreground font-normal">
+                            <span className="text-xs text-muted-foreground font-normal">
                               ({sessao.especialidade})
                             </span>
                           )}
@@ -414,31 +416,31 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
                           data-testid={`terapeuta-info-${sessao.sessao_id}`}
                           className="flex items-center gap-1"
                         >
-                          <User className="h-3 w-3 text-muted-foreground" />
+                          <User className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                           <span>Terapeuta #{sessao.terapeuta_id.slice(0, 8)}</span>
                         </span>
                       ) : null}
 
-                      <span className="text-[11px] font-mono text-muted-foreground/70">
-                        ID: {sessao.sessao_id.slice(0, 8)}...
+                      <span className="text-xs font-mono text-muted-foreground/70 tabular-nums">
+                        ID: {sessao.sessao_id.slice(0, 8)}…
                       </span>
                     </div>
                   </div>
 
-                  {/* Botão de Ação: Atalho para Cockpit (se em andamento) ou Relatório (se finalizada) (RNF07: Toque >= 44x44px) */}
+                  {/* Botão de Ação */}
                   <div className="flex items-center self-end sm:self-center shrink-0">
                     {isEmAndamento ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => navigate(`/sessao/${sessao.sessao_id}/monitoramento`)}
+                        onClick={() => handleAbrirCockpit(sessao.sessao_id)}
                         data-testid={`btn-cockpit-${sessao.sessao_id}`}
-                        className="min-h-11 px-3.5 text-xs font-semibold gap-1.5 border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700 hover:bg-amber-100 cursor-pointer transition-all shadow-2xs select-none"
+                        className="min-h-11 px-3.5 text-xs font-semibold gap-1.5 border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700 hover:bg-amber-100 cursor-pointer transition-colors shadow-2xs select-none"
                       >
-                        <Activity className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                        <Activity className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                         <span>Cockpit</span>
-                        <ArrowRight className="h-3 w-3 ml-0.5" />
+                        <ArrowRight className="h-3 w-3 ml-0.5" aria-hidden="true" />
                       </Button>
                     ) : isFinalizada || sessao.status_sessao === "concluida" ? (
                       <Button
@@ -447,11 +449,11 @@ export const LinhaDoTempoSessoes: React.FC<LinhaDoTempoSessoesProps> = ({
                         size="sm"
                         onClick={() => handleVerRelatorio(sessao.sessao_id)}
                         data-testid={`btn-ver-relatorio-${sessao.sessao_id}`}
-                        className="min-h-11 px-3.5 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary cursor-pointer transition-all shadow-2xs select-none"
+                        className="min-h-11 px-3.5 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary cursor-pointer transition-colors shadow-2xs select-none"
                       >
-                        <FileText className="h-3.5 w-3.5" />
+                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Ver Resultados</span>
-                        <ArrowRight className="h-3 w-3 ml-0.5" />
+                        <ArrowRight className="h-3 w-3 ml-0.5" aria-hidden="true" />
                       </Button>
                     ) : (
                       <span

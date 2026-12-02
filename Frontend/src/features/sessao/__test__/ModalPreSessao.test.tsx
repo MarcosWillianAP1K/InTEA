@@ -148,7 +148,8 @@ describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () =>
     });
 
     expect(screen.queryByTestId("pin-display")).toBeNull();
-    expect(toast.error).toHaveBeenCalledWith("Já existe uma sessão ativa para este paciente.");
+    // O erro fica inline no modal; toast duplicado atrás do diálogo não é exibido.
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("deve permitir alterar o nível de estresse e alternar gatilhos a evitar", async () => {
@@ -578,5 +579,205 @@ describe("Testes de Componentes e Validação no Vitest (ModalPreSessao)", () =>
     expect(await screen.findByTestId("aviso-erro-manifesto")).toBeDefined();
     expect(screen.getByRole("button", { name: /Som Alto/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /Vibração/i })).toBeDefined();
+  });
+});
+
+describe("ModalPreSessao: ciclo de vida e feedback", () => {
+  function abrirComSessaoAguardando() {
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-1",
+        titulo: "Aventura das Cores",
+      });
+      useSessionStore.getState().selecionarPaciente({ id: "pac-001", nome: "Pedro Augusto" });
+      useSessionStore.getState().setSessaoId("uuid-sessao-1");
+      useSessionStore.getState().iniciarPareamento({
+        sessionToken: "849-291",
+        tempoValidadeSegundos: 900,
+      });
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useSessionStore.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("Cancelar cancela no backend a sessão que aguardava pareamento", async () => {
+    const spy = vi
+      .spyOn(sessaoService, "cancelarSessao")
+      .mockResolvedValue({ sucesso: true });
+    abrirComSessaoAguardando();
+    render(<ModalPreSessao />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Cancelar$/i }));
+
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith("uuid-sessao-1", expect.stringMatching(/cancelada/i)),
+    );
+    expect(useSessionStore.getState().sessaoId).toBeNull();
+    expect(useSessionStore.getState().isModalAberto).toBe(false);
+  });
+
+  it("fechar com ESC também cancela a sessão pendente", async () => {
+    const spy = vi
+      .spyOn(sessaoService, "cancelarSessao")
+      .mockResolvedValue({ sucesso: true });
+    abrirComSessaoAguardando();
+    render(<ModalPreSessao />);
+
+    fireEvent.keyDown(screen.getByTestId("modal-pre-sessao"), { key: "Escape" });
+
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(useSessionStore.getState().status).toBe("cancelada");
+  });
+
+  it("avisa com opção de tentar de novo quando o cancelamento no servidor falha", async () => {
+    vi.spyOn(sessaoService, "cancelarSessao").mockRejectedValue(
+      Object.assign(new Error("Failed to fetch"), { isNetworkError: true }),
+    );
+    abrirComSessaoAguardando();
+    render(<ModalPreSessao />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Cancelar$/i }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/Sem conexão/),
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Tentar de novo" }),
+        }),
+      ),
+    );
+  });
+
+  it("depois de falhar ao iniciar, o botão continua habilitado para nova tentativa", async () => {
+    const spy = vi
+      .spyOn(sessaoService, "atualizarStatus")
+      .mockRejectedValueOnce(
+        Object.assign(new Error("boom"), { status: 500 }),
+      )
+      .mockResolvedValueOnce({
+        id: "uuid-sessao-1",
+        terapeuta_id: "ter-1",
+        paciente_id: "pac-001",
+        jogo_id: "jogo-1",
+        session_token: "849-291",
+        modo_sessao: "sessao_clinica",
+        status_sessao: "em_andamento",
+      });
+    abrirComSessaoAguardando();
+    act(() => {
+      useSessionStore.getState().confirmarConexaoDispositivo({
+        deviceId: "tablet-1",
+        modelo: "Galaxy Tab",
+        tipoDispositivo: "tablet",
+        bateria: 90,
+        conectadoEm: "2026-12-02T10:00:00.000Z",
+      });
+    });
+    render(<ModalPreSessao />);
+
+    const botao = screen.getByRole("button", { name: /Confirmar e Iniciar Intervenção/i });
+    await act(async () => {
+      fireEvent.click(botao);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("erro-pre-sessao").textContent).toMatch(/servidor encontrou um problema/);
+    });
+    expect(screen.getByTestId("erro-pre-sessao").textContent).not.toMatch(/boom/);
+    expect((botao as HTMLButtonElement).disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(botao);
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(useSessionStore.getState().status).toBe("em_andamento");
+  });
+
+  it("mostra por quanto tempo o código de pareamento continua válido", () => {
+    abrirComSessaoAguardando();
+    render(<ModalPreSessao />);
+
+    expect(screen.getByTestId("validade-codigo").textContent).toMatch(
+      /Código válido por 1[45]:\d{2}/,
+    );
+  });
+
+  it("quando o código expira, oferece gerar um novo e cancela a sessão antiga", async () => {
+    vi.spyOn(sessaoService, "gerarCodigoPareamento").mockResolvedValue("111-222");
+    const cancelar = vi
+      .spyOn(sessaoService, "cancelarSessao")
+      .mockResolvedValue({ sucesso: true });
+    vi.spyOn(sessaoService, "iniciarSessao").mockResolvedValue({
+      id: "uuid-sessao-2",
+      terapeuta_id: "ter-1",
+      paciente_id: "pac-001",
+      jogo_id: "jogo-1",
+      session_token: "111-222",
+      modo_sessao: "sessao_clinica",
+      status_sessao: "aguardando_pareamento",
+    });
+
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-1",
+        titulo: "Aventura das Cores",
+      });
+      useSessionStore.getState().selecionarPaciente({ id: "pac-001", nome: "Pedro Augusto" });
+      useSessionStore.getState().setSessaoId("uuid-sessao-1");
+      useSessionStore.getState().iniciarPareamento({
+        sessionToken: "849-291",
+        expiraEm: new Date(Date.now() - 1000).toISOString(),
+      });
+    });
+    render(<ModalPreSessao />);
+
+    expect(await screen.findByText("Código expirado.")).toBeDefined();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("btn-gerar-novo-codigo"));
+    });
+
+    await waitFor(() => expect(screen.getByTestId("pin-display").textContent).toBe("111-222"));
+    expect(cancelar).toHaveBeenCalledWith("uuid-sessao-1", expect.any(String));
+    expect(useSessionStore.getState().sessaoId).toBe("uuid-sessao-2");
+  });
+
+  it("falha ao carregar a lista de jogos mostra erro com botão para tentar novamente", async () => {
+    const listar = vi
+      .spyOn(jogosService, "listar")
+      .mockRejectedValueOnce(new Error("falhou"))
+      .mockResolvedValue([]);
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao();
+    });
+    render(<ModalPreSessao />);
+
+    const alerta = await screen.findByTestId("erro-lista-jogos");
+    expect(alerta.textContent).toMatch(/lista de jogos/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/i }));
+    await waitFor(() => expect(listar).toHaveBeenCalledTimes(2));
+  });
+
+  it("avisa quando o contexto sugerido do paciente não pôde ser carregado", async () => {
+    vi.spyOn(sessaoService, "obterContextoSugerido").mockRejectedValue(new Error("falhou"));
+    act(() => {
+      useSessionStore.getState().abrirModalPreSessao({
+        id: "jogo-1",
+        titulo: "Aventura das Cores",
+      });
+      useSessionStore.getState().selecionarPaciente({ id: "pac-009", nome: "Gabriel" });
+    });
+    render(<ModalPreSessao />);
+
+    const aviso = await screen.findByTestId("aviso-contexto-sugerido");
+    expect(aviso.textContent).toMatch(/contexto sugerido/);
   });
 });

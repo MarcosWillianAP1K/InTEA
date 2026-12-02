@@ -74,12 +74,12 @@ export function CardSessaoAtiva({
   return (
     <div
       data-testid="card-sessao-ativa"
-      className={`flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 p-4 rounded-2xl border border-border bg-card shadow-xs transition-all ${className}`}
+      className={`flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 p-4 rounded-2xl border border-border bg-card shadow-xs transition-colors ${className}`}
     >
       {/* 1. Identificação do Jogo e do Paciente */}
       <div className="flex items-center gap-3.5 min-w-0">
         <div className="flex items-center justify-center rounded-xl bg-primary/10 text-primary p-3 shrink-0">
-          <Gamepad2 className="h-6 w-6 stroke-2" />
+          <Gamepad2 className="h-6 w-6 stroke-2" aria-hidden="true" />
         </div>
 
         <div className="flex flex-col min-w-0">
@@ -111,7 +111,7 @@ export function CardSessaoAtiva({
             data-testid="card-jogo-titulo"
             className="text-xs text-muted-foreground truncate"
           >
-            {jogoTitulo} • <span className="font-mono text-2xs">ID: {sessaoId}</span>
+            {jogoTitulo} • <span className="font-mono text-xs">ID: {sessaoId}</span>
           </span>
         </div>
       </div>
@@ -120,6 +120,7 @@ export function CardSessaoAtiva({
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border">
           <Clock
+            aria-hidden="true"
             className={`h-4 w-4 ${
               isPausado
                 ? "text-amber-500"
@@ -130,7 +131,7 @@ export function CardSessaoAtiva({
           />
           <span
             data-testid="card-sessao-ativa-tempo"
-            className="font-mono text-sm font-bold text-foreground"
+            className="font-mono tabular-nums text-sm font-bold text-foreground"
           >
             {tempoExibido}
           </span>
@@ -162,7 +163,7 @@ export function CardSessaoAtiva({
             onClick={onAcessarCockpit}
             className="flex items-center gap-1.5 text-xs font-semibold rounded-xl min-h-11 px-3.5"
           >
-            <Activity className="h-4 w-4 text-primary" />
+            <Activity className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>Cockpit</span>
           </Button>
         )}
@@ -181,7 +182,7 @@ export function CardSessaoAtiva({
           }
           className="flex items-center gap-2 text-xs font-semibold rounded-xl min-h-11 min-w-11 px-4 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <FileText className="h-4 w-4" />
+          <FileText className="h-4 w-4" aria-hidden="true" />
           <span>Anotar</span>
         </Button>
       </div>

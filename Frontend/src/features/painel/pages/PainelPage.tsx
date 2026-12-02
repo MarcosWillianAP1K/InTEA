@@ -32,6 +32,7 @@ import {
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
 import { usePacienteStore } from "@/features/paciente/store/paciente.store";
 import { SessionSocketManager, traduzirErroComando } from "@/core/web.socket";
+import { mapearErroApi, notificarErro } from "@/shared/utils/feedback";
 import { toast } from "sonner";
 
 /**
@@ -48,9 +49,17 @@ export function PainelPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [modalAnotacaoAtivaAberto, setModalAnotacaoAtivaAberto] = useState(false);
   const [concluindoSessaoId, setConcluindoSessaoId] = useState<string | null>(null);
+  const [alternandoPausaId, setAlternandoPausaId] = useState<string | null>(null);
 
   const abrirModalPreSessao = useSessionStore((state) => state.abrirModalPreSessao);
-  const { patients, setSelectedPatientId, fetchPatients } = usePacienteStore();
+  const selecionarPaciente = useSessionStore((state) => state.selecionarPaciente);
+  const {
+    patients,
+    loading: loadingPacientes,
+    error: erroPacientes,
+    setSelectedPatientId,
+    fetchPatients,
+  } = usePacienteStore();
 
   const sessaoEmAndamento = sessoesRecentes.find(
     (s) => s.status === "em_andamento" || s.status === "pausada"
@@ -95,11 +104,10 @@ export function PainelPage() {
       ) {
         return;
       }
-      console.error("Erro ao carregar dados do dashboard:", err);
-      const mensagem =
-        err instanceof Error && err.message
-          ? err.message
-          : "Não foi possível carregar os indicadores do painel clínico.";
+      const mensagem = mapearErroApi(
+        err,
+        "Não foi possível carregar os indicadores do painel clínico."
+      ).mensagem;
       setErro(mensagem);
     } finally {
       if (!signal?.aborted) {
@@ -128,11 +136,19 @@ export function PainelPage() {
     abrirModalPreSessao();
   }
 
+  function handleIniciarSessaoPaciente(paciente: Patient) {
+    abrirModalPreSessao();
+    selecionarPaciente({ id: paciente.id, nome: paciente.name });
+  }
+
   const handleTogglePausa = async (
     sessaoId: string,
     statusAtual: StatusSessaoResumo,
     sessionToken?: string
   ) => {
+    if (alternandoPausaId === sessaoId) return;
+    setAlternandoPausaId(sessaoId);
+
     const isPausada = statusAtual === "pausada";
     const novoStatus: StatusSessaoResumo = isPausada ? "em_andamento" : "pausada";
     const storeState = useSessionStore.getState();
@@ -141,49 +157,67 @@ export function PainelPage() {
       sessionToken ||
       (isMesmaSessaoAtiva ? storeState.pareamento?.sessionToken : undefined);
 
-    // 1. Se houver socket conectado e PIN disponível, exige ack do servidor
-    const manager = SessionSocketManager.getInstance();
-    if (pinSessao && manager.getSocket()?.connected) {
-      const ack = await manager.enviarComando({
-        tipo: isPausada ? "retomar" : "pausar",
-        sessionToken: pinSessao,
-      });
+    try {
+      // 1. Se houver socket conectado e PIN disponível, exige ack do servidor
+      const manager = SessionSocketManager.getInstance();
+      if (pinSessao && manager.getSocket()?.connected) {
+        const ack = await manager.enviarComando({
+          tipo: isPausada ? "retomar" : "pausar",
+          sessionToken: pinSessao,
+        });
 
-      if (!ack.sucesso) {
-        toast.error(traduzirErroComando(ack));
+        if (!ack.sucesso) {
+          notificarErro(
+            { status: 400, message: traduzirErroComando(ack) },
+            {
+              fallback: "Não foi possível enviar o comando para o tablet.",
+              onRetry: () => void handleTogglePausa(sessaoId, statusAtual, sessionToken),
+            }
+          );
+          return;
+        }
+      }
+
+      // 2. Atualização otimista na lista de sessões recentes
+      setSessoesRecentes((prev) =>
+        prev.map((s) => (s.id === sessaoId ? { ...s, status: novoStatus } : s))
+      );
+
+      // 3. Persistência no Banco de Dados (sempre com UUID)
+      try {
+        await sessaoService.atualizarStatus(sessaoId, novoStatus);
+      } catch (err: unknown) {
+        setSessoesRecentes((prev) =>
+          prev.map((s) => (s.id === sessaoId ? { ...s, status: statusAtual } : s))
+        );
+        notificarErro(err, {
+          fallback: "Não foi possível atualizar o status da sessão no servidor.",
+          onRetry: () => void handleTogglePausa(sessaoId, statusAtual, sessionToken),
+        });
         return;
       }
-    }
 
-    // 2. Atualização otimista na lista de sessões recentes
-    setSessoesRecentes((prev) =>
-      prev.map((s) => (s.id === sessaoId ? { ...s, status: novoStatus } : s))
-    );
-
-    // 3. Persistência no Banco de Dados (sempre com UUID)
-    try {
-      await sessaoService.atualizarStatus(sessaoId, novoStatus);
-    } catch {
-      setSessoesRecentes((prev) =>
-        prev.map((s) => (s.id === sessaoId ? { ...s, status: statusAtual } : s))
-      );
-      toast.error("Não foi possível atualizar o status da sessão no servidor.");
-      return;
-    }
-
-    // 4. Sincroniza store Zustand apenas se for a sessão ativa correspondente
-    if (isMesmaSessaoAtiva) {
-      if (isPausada) {
-        storeState.retomarSessao();
-      } else {
-        storeState.pausarSessao();
+      // 4. Sincroniza store Zustand apenas se for a sessão ativa correspondente
+      if (isMesmaSessaoAtiva) {
+        if (isPausada) {
+          storeState.retomarSessao();
+        } else {
+          storeState.pausarSessao();
+        }
       }
-    }
 
-    if (isPausada) {
-      toast.success("Intervenção retomada.");
-    } else {
-      toast.info("Intervenção pausada.");
+      if (isPausada) {
+        toast.success("Intervenção retomada.");
+      } else {
+        toast.info("Intervenção pausada.");
+      }
+    } catch (err: unknown) {
+      notificarErro(err, {
+        fallback: "Não foi possível alterar a pausa da sessão.",
+        onRetry: () => void handleTogglePausa(sessaoId, statusAtual, sessionToken),
+      });
+    } finally {
+      setAlternandoPausaId(null);
     }
   };
 
@@ -193,7 +227,10 @@ export function PainelPage() {
     try {
       const resposta = await sessaoService.finalizar(sessaoId);
       if (!resposta.sucesso) {
-        toast.error(resposta.error || "Não foi possível concluir a sessão.");
+        notificarErro(
+          { status: 400, message: resposta.error },
+          { fallback: "Não foi possível concluir a sessão." }
+        );
         return;
       }
       setSessoesRecentes((prev) =>
@@ -201,10 +238,13 @@ export function PainelPage() {
           item.id === sessaoId ? { ...item, status: "finalizada" } : item,
         ),
       );
-      toast.success("Sessão concluída com sucesso.");
+      toast.success("Sessão concluída.");
       navigate(`/sessao/${sessaoId}/resultado`);
-    } catch {
-      toast.error("Erro ao concluir sessão. Tente novamente.");
+    } catch (err: unknown) {
+      notificarErro(err, {
+        fallback: "Erro ao concluir sessão. Tente novamente.",
+        onRetry: () => void handleConcluirSessao(sessaoId),
+      });
     } finally {
       setConcluindoSessaoId(null);
     }
@@ -219,11 +259,11 @@ export function PainelPage() {
           className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
         >
           <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <h3 className="text-sm font-bold text-foreground">
+              <h2 className="text-sm font-bold text-foreground">
                 Falha ao carregar o painel clínico
-              </h3>
+              </h2>
               <p className="text-xs text-muted-foreground mt-0.5">{erro}</p>
             </div>
           </div>
@@ -233,7 +273,7 @@ export function PainelPage() {
             onClick={() => void carregarDados()}
             className="min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
           >
-            <RotateCw className="h-3.5 w-3.5" />
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             Tentar novamente
           </Button>
         </div>
@@ -299,23 +339,24 @@ export function PainelPage() {
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => handleVerPerfil(pacienteDestaque.id)}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-white px-4 py-2.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:bg-slate-50 dark:bg-muted dark:hover:bg-muted/80 cursor-pointer"
+                className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl border-border bg-card px-4 text-xs font-semibold text-foreground shadow-xs hover:bg-muted cursor-pointer"
               >
                 Ver Perfil
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
 
-              <button
+              <Button
                 type="button"
-                onClick={handleNovaSessao}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover cursor-pointer"
+                onClick={() => handleIniciarSessaoPaciente(pacienteDestaque)}
+                className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover cursor-pointer"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Iniciar Sessão
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -327,10 +368,10 @@ export function PainelPage() {
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-semibold uppercase tracking-wider">Sessões Realizadas</span>
             <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center dark:bg-primary/20">
-              <Calendar className="h-4 w-4" />
+              <Calendar className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-primary">
+          <div className="text-3xl font-extrabold tabular-nums text-primary">
             {loading ? (
               <Skeleton className="h-9 w-16 rounded-md" />
             ) : (
@@ -346,10 +387,10 @@ export function PainelPage() {
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-semibold uppercase tracking-wider">Pacientes Ativos</span>
             <div className="h-8 w-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center dark:bg-emerald-950/40 dark:text-emerald-400">
-              <Users className="h-4 w-4" />
+              <Users className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? (
               <Skeleton className="h-9 w-16 rounded-md" />
             ) : (
@@ -365,10 +406,10 @@ export function PainelPage() {
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-semibold uppercase tracking-wider">Jogos Integrados</span>
             <div className="h-8 w-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center dark:bg-purple-950/40 dark:text-purple-400">
-              <Gamepad2 className="h-4 w-4" />
+              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? (
               <Skeleton className="h-9 w-16 rounded-md" />
             ) : (
@@ -384,10 +425,10 @@ export function PainelPage() {
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-semibold uppercase tracking-wider">Alertas Clínicos</span>
             <div className="h-8 w-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center dark:bg-amber-950/40 dark:text-amber-400">
-              <Activity className="h-4 w-4" />
+              <Activity className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? (
               <Skeleton className="h-9 w-16 rounded-md" />
             ) : (
@@ -400,75 +441,137 @@ export function PainelPage() {
         </div>
       </section>
 
-      {/* 3. SEÇÃO SESSÕES RECENTES (Figma Frame: 'Sessões' & 'sessão - InTEA') */}
+      {/* 3. SEÇÃO SESSÕES RECENTES */}
       <section className="shrink-0 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h3 className="text-lg font-bold tracking-tight text-foreground">
+            <h2 className="text-lg font-bold tracking-tight text-foreground">
               Sessões Clínicas Recentes
-            </h3>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:bg-muted dark:text-muted-foreground">
+            </h2>
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
               {sessoesRecentes.length}
             </span>
           </div>
 
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={handleNovaSessao}
-            className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+            className="min-h-11 px-3 text-xs font-semibold text-primary hover:text-primary flex items-center gap-1 cursor-pointer"
           >
             Nova Intervenção
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
         </div>
 
-        <div className="flex flex-col gap-3">
-          {sessoesRecentes.map((sessao) => (
-            <CardSessaoTimer
-              key={sessao.id}
-              sessaoId={sessao.id}
-              pacienteNome={sessao.pacienteNome}
-              jogoTitulo={sessao.jogoNome}
-              duracaoSegundos={sessao.duracaoSegundos}
-              dataHoraInicio={sessao.dataHora}
-              status={sessao.status}
-              concluindo={concluindoSessaoId === sessao.id}
-              onTogglePausa={() =>
-                void handleTogglePausa(sessao.id, sessao.status, sessao.sessionToken)
-              }
-              onCockpitClick={() => navigate(`/sessao/${sessao.id}/monitoramento`)}
-              onConcluirClick={() => void handleConcluirSessao(sessao.id)}
-              onVerRelatorioClick={() => navigate(`/sessao/${sessao.id}/resultado`)}
-            />
-          ))}
-        </div>
+        {loading ? (
+          <div
+            data-testid="sessoes-recentes-skeleton"
+            aria-busy="true"
+            className="flex flex-col gap-3"
+          >
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 px-5 py-4 rounded-xl bg-card border border-border shadow-xs"
+              >
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-11 w-11 rounded-lg shrink-0" />
+                  <div className="space-y-2">
+                    <Skeleton className="h-3.5 w-36 rounded" />
+                    <Skeleton className="h-4 w-52 rounded" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-10 w-28 rounded-lg" />
+                  <Skeleton className="h-8 w-24 rounded-full" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : erro && sessoesRecentes.length === 0 ? (
+          <div
+            data-testid="sessoes-recentes-error"
+            role="alert"
+            className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 flex flex-col sm:flex-row items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-3 text-xs text-foreground">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0" aria-hidden="true" />
+              <span>{erro}</span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void carregarDados()}
+              className="min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Tentar novamente
+            </Button>
+          </div>
+        ) : sessoesRecentes.length === 0 ? (
+          <div
+            data-testid="sessoes-recentes-empty"
+            className="rounded-2xl border border-dashed border-border bg-card/50 py-10 px-4 text-center flex flex-col items-center gap-3"
+          >
+            <div className="h-10 w-10 rounded-full bg-muted text-muted-foreground flex items-center justify-center">
+              <Calendar className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-semibold text-foreground">Nenhuma sessão recente</p>
+            <p className="text-xs text-muted-foreground max-w-sm">
+              Inicie uma nova intervenção terapêutica para acompanhar a telemetria e o progresso clínico aqui.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {sessoesRecentes.map((sessao) => (
+              <CardSessaoTimer
+                key={sessao.id}
+                sessaoId={sessao.id}
+                pacienteNome={sessao.pacienteNome}
+                jogoTitulo={sessao.jogoNome}
+                duracaoSegundos={sessao.duracaoSegundos}
+                dataHoraInicio={sessao.dataHora}
+                status={sessao.status}
+                concluindo={concluindoSessaoId === sessao.id}
+                alternandoPausa={alternandoPausaId === sessao.id}
+                onTogglePausa={() =>
+                  void handleTogglePausa(sessao.id, sessao.status, sessao.sessionToken)
+                }
+                onCockpitClick={() => navigate(`/sessao/${sessao.id}/monitoramento`)}
+                onConcluirClick={() => void handleConcluirSessao(sessao.id)}
+                onVerRelatorioClick={() => navigate(`/sessao/${sessao.id}/resultado`)}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* 4. SEÇÃO MEUS PACIENTES (Tabela resumida fiel ao Figma 'Tabela de pacientes') */}
+      {/* 4. SEÇÃO MEUS PACIENTES */}
       <section className="shrink-0 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h3 className="text-lg font-bold tracking-tight text-foreground">
+            <h2 className="text-lg font-bold tracking-tight text-foreground">
               Meus Pacientes
-            </h3>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:bg-muted dark:text-muted-foreground">
+            </h2>
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
               {listaPacientes.length}
             </span>
           </div>
 
           <Link
             to="/pacientes"
-            className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+            className="min-h-11 inline-flex items-center gap-1 px-2 text-xs font-semibold text-primary hover:underline"
           >
             Ver todos os pacientes
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/75 border-b border-border text-muted-foreground font-semibold dark:bg-muted/50">
+              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
                 <tr>
                   <th className="px-6 py-3.5">Nome do Paciente</th>
                   <th className="px-6 py-3.5">Diagnóstico / Plano</th>
@@ -478,41 +581,89 @@ export function PainelPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {listaPacientes.slice(0, 5).map((p) => (
-                  <tr key={p.id} className="transition-colors hover:bg-slate-50/50 dark:hover:bg-muted/30">
-                    <td className="px-6 py-4 font-semibold text-foreground flex items-center gap-3">
-                      <AvatarClinico
-                        nome={p.name}
-                        src={p.photoUrl || null}
-                        size="sm"
-                      />
-                      <span>{p.name}</span>
-                    </td>
-                    <td className="px-6 py-4 text-muted-foreground">
-                      <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                        {p.category}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-muted-foreground">
-                      {p.lastSessionDate || "Sem registros recentes"}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-2xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        {p.clinicalStatus}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleVerPerfil(p.id)}
-                        className="rounded-lg border border-border bg-white px-3 py-1 text-2xs font-semibold text-foreground hover:bg-slate-50 dark:bg-muted dark:hover:bg-muted/80 shadow-2xs cursor-pointer"
-                      >
-                        Ver Perfil
-                      </button>
+                {loading || loadingPacientes ? (
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <tr key={`skeleton-paciente-${idx}`} data-testid="meus-pacientes-skeleton">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="h-8 w-8 rounded-full" />
+                          <Skeleton className="h-4 w-36 rounded" />
+                        </div>
+                      </td>
+                      <td className="px-6 py-4"><Skeleton className="h-5 w-24 rounded-md" /></td>
+                      <td className="px-6 py-4"><Skeleton className="h-4 w-28 rounded" /></td>
+                      <td className="px-6 py-4"><Skeleton className="h-5 w-20 rounded-full" /></td>
+                      <td className="px-6 py-4 text-right"><Skeleton className="h-9 w-24 rounded-lg ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : erroPacientes && listaPacientes.length === 0 ? (
+                  <tr data-testid="meus-pacientes-error">
+                    <td colSpan={5} className="px-6 py-8 text-center">
+                      <div className="flex flex-col items-center justify-center gap-3">
+                        <AlertCircle className="h-5 w-5 text-destructive" aria-hidden="true" />
+                        <p className="text-xs font-semibold text-foreground">{erroPacientes}</p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void fetchPatients()}
+                          className="min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          Tentar novamente
+                        </Button>
+                      </div>
                     </td>
                   </tr>
-                ))}
+                ) : listaPacientes.length === 0 ? (
+                  <tr data-testid="meus-pacientes-empty">
+                    <td colSpan={5} className="px-6 py-10 text-center">
+                      <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                        <Users className="h-5 w-5 opacity-60" aria-hidden="true" />
+                        <p className="text-sm font-semibold text-foreground">Nenhum paciente ainda</p>
+                        <p className="text-xs text-muted-foreground">
+                          Os pacientes vinculados à sua agenda aparecerão aqui.
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  listaPacientes.slice(0, 5).map((p) => (
+                    <tr key={p.id} className="transition-colors hover:bg-muted/30">
+                      <td className="px-6 py-4 font-semibold text-foreground flex items-center gap-3">
+                        <AvatarClinico
+                          nome={p.name}
+                          src={p.photoUrl || null}
+                          size="sm"
+                        />
+                        <span>{p.name}</span>
+                      </td>
+                      <td className="px-6 py-4 text-muted-foreground">
+                        <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 font-medium text-foreground">
+                          {p.category}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-muted-foreground tabular-nums">
+                        {p.lastSessionDate || "Sem registros recentes"}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-2xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                          {p.clinicalStatus}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleVerPerfil(p.id)}
+                          className="min-h-11 rounded-lg border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted shadow-2xs cursor-pointer"
+                        >
+                          Ver Perfil
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

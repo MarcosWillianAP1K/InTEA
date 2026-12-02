@@ -11,6 +11,8 @@ import type { SerieMetricaJogo } from "@/features/paciente/types/historico.types
 import { GraficoBarrasCategorico } from "@/features/paciente/components/GraficoBarrasCategorico";
 import { IndicadorBooleanoMetrica } from "@/features/paciente/components/IndicadorBooleanoMetrica";
 import { BlocoAnotacoesClinicas } from "@/features/sessao/components/resultado/BlocoAnotacoesClinicas";
+import { BotaoExportarRelatorio } from "@/features/sessao/components/resultado/BotaoExportarRelatorio";
+import { mapearErroApi } from "@/shared/utils/feedback";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -25,13 +27,13 @@ import {
   TrendingDown,
   Minus,
   Sparkles,
-  Printer,
   AlertTriangle,
   FileQuestion,
   RefreshCw,
   Award,
   Zap,
   Activity,
+  Info,
 } from "lucide-react";
 
 const REGEX_UUID =
@@ -238,6 +240,7 @@ export function ResultadoSessaoPage({
     initialData || null
   );
   const [seriesHistoricoJogo, setSeriesHistoricoJogo] = useState<SerieMetricaJogo[]>([]);
+  const [erroComparativo, setErroComparativo] = useState<string | null>(null);
   const [metricaFiltroId, setMetricaFiltroId] = useState<string>("todas");
 
   const carregarDados = useCallback(async () => {
@@ -279,15 +282,19 @@ export function ResultadoSessaoPage({
         );
       } else {
         setDados(null);
-        setErro(
-          resposta.error ||
-            "Não foi possível carregar os resultados consolidados da sessão."
+        const erroTraduzido = mapearErroApi(
+          { status: resposta.status, message: resposta.error },
+          "Não foi possível carregar os resultados consolidados da sessão."
         );
+        setErro(erroTraduzido.mensagem);
       }
-    } catch {
+    } catch (err: unknown) {
       setDados(null);
       setErro(
-        "Erro de comunicação com o servidor. Verifique sua conexão e tente novamente."
+        mapearErroApi(
+          err,
+          "Erro de comunicação com o servidor. Verifique sua conexão e tente novamente."
+        ).mensagem
       );
     } finally {
       setLoading(false);
@@ -315,11 +322,13 @@ export function ResultadoSessaoPage({
       !REGEX_UUID.test(jogId)
     ) {
       setSeriesHistoricoJogo([]);
+      setErroComparativo(null);
       return;
     }
 
     let cancelado = false;
     async function buscarComparativoSessoesAnteriores() {
+      setErroComparativo(null);
       try {
         const params: Record<string, string> = {};
         if (dados?.id && REGEX_UUID.test(String(dados.id))) {
@@ -338,8 +347,14 @@ export function ResultadoSessaoPage({
         if (Array.isArray(series) && series.length > 0) {
           setSeriesHistoricoJogo(series);
         }
-      } catch {
-        // Silencioso caso offline ou em ambiente de teste sem servidor
+      } catch (err: unknown) {
+        if (cancelado) return;
+        setErroComparativo(
+          mapearErroApi(
+            err,
+            "Não foi possível carregar o comparativo com sessões anteriores. Exibindo apenas os dados desta sessão."
+          ).mensagem
+        );
       }
     }
 
@@ -375,15 +390,15 @@ export function ResultadoSessaoPage({
         </div>
 
         {/* Skeleton Cabeçalho */}
-        <div className="rounded-2xl border border-border bg-card p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <Skeleton className="h-16 w-16 rounded-full" />
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-6 w-48 rounded-md" />
-              <Skeleton className="h-4 w-64 rounded-md" />
+        <div className="rounded-2xl border border-border bg-card p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 overflow-hidden">
+          <div className="flex items-center gap-4 min-w-0 w-full sm:w-auto">
+            <Skeleton className="h-16 w-16 rounded-full shrink-0" />
+            <div className="flex flex-col gap-2 min-w-0 flex-1">
+              <Skeleton className="h-6 w-48 max-w-full rounded-md" />
+              <Skeleton className="h-4 w-64 max-w-full rounded-md" />
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 shrink-0">
             <Skeleton className="h-8 w-28 rounded-xl" />
             <Skeleton className="h-8 w-24 rounded-xl" />
           </div>
@@ -394,11 +409,11 @@ export function ResultadoSessaoPage({
           {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-3"
+              className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-3 min-w-0"
             >
-              <Skeleton className="h-4 w-28 rounded-md" />
-              <Skeleton className="h-8 w-20 rounded-md" />
-              <Skeleton className="h-3 w-36 rounded-md" />
+              <Skeleton className="h-4 w-28 max-w-full rounded-md" />
+              <Skeleton className="h-8 w-20 max-w-full rounded-md" />
+              <Skeleton className="h-3 w-36 max-w-full rounded-md" />
             </div>
           ))}
         </div>
@@ -436,11 +451,11 @@ export function ResultadoSessaoPage({
       >
         <div className="max-w-md rounded-2xl border border-border bg-card p-8 shadow-sm">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <FileQuestion className="h-7 w-7" />
+            <FileQuestion className="h-7 w-7" aria-hidden="true" />
           </div>
-          <h2 className="text-lg font-bold text-foreground">
+          <h1 className="text-lg font-bold text-foreground">
             Relatório Ainda Não Disponível
-          </h2>
+          </h1>
           <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
             {indisponivelMotivo}
           </p>
@@ -453,7 +468,7 @@ export function ResultadoSessaoPage({
               onClick={() => navigate("/historico")}
               className="min-h-11 gap-2"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Voltar ao Histórico
             </Button>
             <Button
@@ -462,7 +477,7 @@ export function ResultadoSessaoPage({
               onClick={() => navigate("/jogos")}
               className="min-h-11 gap-2"
             >
-              <Gamepad2 className="h-4 w-4" />
+              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
               Ir para Jogos
             </Button>
           </div>
@@ -482,11 +497,11 @@ export function ResultadoSessaoPage({
       >
         <div className="max-w-md w-full rounded-2xl border border-border bg-card p-8 text-center flex flex-col items-center gap-4 shadow-xl">
           <div className="p-3.5 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
-            <AlertTriangle className="h-8 w-8" />
+            <AlertTriangle className="h-8 w-8" aria-hidden="true" />
           </div>
-          <h2 className="text-xl font-bold tracking-tight text-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
             Falha ao Carregar Resultados
-          </h2>
+          </h1>
           <p className="text-xs text-muted-foreground leading-relaxed">
             {erro ||
               "Não foi possível acessar as informações consolidadas desta sessão. Verifique os dados ou tente novamente."}
@@ -495,8 +510,8 @@ export function ResultadoSessaoPage({
             <Button
               type="button"
               variant="outline"
-              onClick={() => navigate("/games")}
-              className="flex-1 rounded-xl text-xs py-2.5 h-auto cursor-pointer"
+              onClick={() => navigate("/jogos")}
+              className="flex-1 min-h-11 rounded-xl text-xs cursor-pointer"
             >
               Ir para Jogos
             </Button>
@@ -504,9 +519,9 @@ export function ResultadoSessaoPage({
               type="button"
               data-testid="btn-tentar-novamente"
               onClick={carregarDados}
-              className="flex-1 rounded-xl text-xs py-2.5 h-auto flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-1 min-h-11 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Tentar Novamente</span>
             </Button>
           </div>
@@ -539,19 +554,19 @@ export function ResultadoSessaoPage({
       >
         <div className="max-w-md w-full rounded-2xl border border-border bg-card p-8 text-center flex flex-col items-center gap-4 shadow-xl">
           <div className="p-3.5 rounded-2xl bg-muted text-muted-foreground">
-            <FileQuestion className="h-8 w-8" />
+            <FileQuestion className="h-8 w-8" aria-hidden="true" />
           </div>
-          <h2 className="text-xl font-bold tracking-tight text-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
             Nenhuma Métrica Consolidada
-          </h2>
+          </h1>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Esta sessão foi finalizada, mas não foram registrados eventos de
             telemetria suficientes para calcular o desempenho ou parecer da IA.
           </p>
           <Button
             type="button"
-            onClick={() => navigate("/games")}
-            className="rounded-xl text-xs px-6 py-2.5 h-auto mt-2 cursor-pointer"
+            onClick={() => navigate("/jogos")}
+            className="min-h-11 rounded-xl text-xs px-6 mt-2 cursor-pointer"
           >
             Voltar para Biblioteca
           </Button>
@@ -874,52 +889,88 @@ export function ResultadoSessaoPage({
       className="min-h-screen bg-background text-foreground p-4 sm:p-8 flex flex-col gap-6 max-w-7xl mx-auto"
     >
       {/* Barra Superior de Navegação e Ações Rápidas */}
-      <nav aria-label="Navegação da sessão" className="flex items-center justify-between gap-4 pb-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => navigate("/games")}
-          className="flex items-center gap-2 rounded-xl text-xs py-2 px-3.5 h-auto border-border text-foreground hover:bg-muted cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Voltar para Jogos</span>
-        </Button>
+      <nav
+        aria-label="Navegação da sessão"
+        className="flex flex-wrap items-center justify-between gap-3 pb-2"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          {!isModoLivre && dados.paciente ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => navigate("/historico")}
+                className="min-h-11 flex items-center gap-2 rounded-xl text-xs px-3.5 border-border text-foreground hover:bg-muted cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Voltar ao histórico de sessões</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => navigate(`/pacientes/${dados.paciente!.id}/historico`)}
+                className="min-h-11 flex items-center gap-2 rounded-xl text-xs px-3.5 border-border text-foreground hover:bg-muted cursor-pointer"
+              >
+                <User className="h-4 w-4" aria-hidden="true" />
+                <span>Ver histórico do paciente</span>
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate("/jogos")}
+              className="min-h-11 flex items-center gap-2 rounded-xl text-xs px-3.5 border-border text-foreground hover:bg-muted cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Voltar para Jogos</span>
+            </Button>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           {exportarSlot ? (
             exportarSlot
           ) : (
-            <Button
-              type="button"
-              data-testid="botao-imprimir-relatorio"
-              variant="outline"
-              onClick={() => window.print()}
-              className="flex items-center gap-2 rounded-xl text-xs py-2 px-3.5 h-auto border-border cursor-pointer"
-            >
-              <Printer className="h-4 w-4" />
-              <span>Imprimir Relatório</span>
-            </Button>
+            <BotaoExportarRelatorio
+              sessaoId={dados.id || identificadorSessao}
+              pacienteNome={dados.paciente?.nome}
+              jogoTitulo={tituloJogo}
+              dadosLaudo={dados}
+            />
           )}
         </div>
       </nav>
 
-      {/* Cabeçalho Clínico da Sessão (RF14, RF21, RN01) */}
+      {/* Selo fixo de Modo Livre (RN01) */}
+      {isModoLivre && (
+        <div
+          data-testid="aviso-modo-livre"
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-300 flex items-center gap-2.5"
+        >
+          <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Modo livre: nada desta sessão é salvo no prontuário</span>
+        </div>
+      )}
+
+      {/* Cabeçalho Clínico da Sessão */}
       <header
         data-testid="cabecalho-clinico"
         className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-card-foreground"
       >
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 min-w-0 flex-1">
           <div className="h-16 w-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
             {isModoLivre ? (
-              <Gamepad2 className="h-8 w-8" />
+              <Gamepad2 className="h-8 w-8" aria-hidden="true" />
             ) : (
-              <User className="h-8 w-8" />
+              <User className="h-8 w-8" aria-hidden="true" />
             )}
           </div>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground wrap-break-word">
                 {nomePaciente}
               </h1>
               {isModoLivre ? (
@@ -942,40 +993,40 @@ export function ResultadoSessaoPage({
 
             <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
               <span className="flex items-center gap-1.5">
-                <Gamepad2 className="h-3.5 w-3.5 text-primary" />
+                <Gamepad2 className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
                 <strong className="text-foreground">{tituloJogo}</strong>
               </span>
-              <span className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" />
+              <span className="flex items-center gap-1.5 tabular-nums">
+                <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Duração: {duracaoFormatada}</span>
               </span>
-              <span className="flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5" />
+              <span className="flex items-center gap-1.5 tabular-nums">
+                <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{dataFormatadaSessao}</span>
               </span>
             </div>
           </div>
         </div>
 
-        {/* Informações do Terapeuta Responsável / Equipe Multidisciplinar (RF21, RN04) */}
+        {/* Informações do Terapeuta Responsável / Equipe Multidisciplinar */}
         <div
           data-testid="terapeuta-responsavel-header"
-          className="flex flex-col md:items-end justify-center pl-4 md:border-l border-border/80 text-xs text-muted-foreground gap-0.5"
+          className="flex flex-col md:items-end justify-center pl-4 md:border-l border-border/80 text-xs text-muted-foreground gap-0.5 shrink-0"
         >
-          <span className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground/80">
+          <span className="text-xs uppercase tracking-wider font-semibold text-muted-foreground/80">
             Especialista Condutor (Equipe Multidisciplinar)
           </span>
           <span className="text-sm font-bold text-foreground">
             {nomeTerapeuta}
           </span>
-          <span className="font-mono text-[11px] text-primary">
+          <span className="font-mono text-xs text-primary">
             {registroTerapeuta}
           </span>
           {isConduzidaPorOutroEspecialista && (
             <Badge
               data-testid="badge-sessao-outro-especialista"
               variant="outline"
-              className="mt-1 text-[10px] font-bold bg-indigo-50 text-indigo-700 border-indigo-200"
+              className="mt-1 text-2xs font-bold bg-primary/10 text-primary border-primary/20"
             >
               Sessão conduzida por especialista da equipe
             </Badge>
@@ -995,12 +1046,12 @@ export function ResultadoSessaoPage({
               <div className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-3 shadow-2xs">
                 <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
                   <span>Tempo de Atividade</span>
-                  <Clock className="h-4 w-4 text-primary" />
+                  <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
                 </div>
-                <span className="text-2xl font-bold font-mono text-foreground">
+                <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
                   {duracaoFormatada}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Tempo total de engajamento ativo
                 </span>
               </div>
@@ -1009,12 +1060,12 @@ export function ResultadoSessaoPage({
               <div className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-3 shadow-2xs">
                 <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
                   <span>Taxa de Conclusão</span>
-                  <Award className="h-4 w-4 text-emerald-500" />
+                  <Award className="h-4 w-4 text-emerald-500" aria-hidden="true" />
                 </div>
-                <span className="text-2xl font-bold font-mono text-foreground">
+                <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
                   {taxaConclusao !== null ? `${taxaConclusao.toFixed(1)}%` : "—"}
                 </span>
-                <span className="text-[11px] text-muted-foreground font-medium">
+                <span className="text-xs text-muted-foreground font-medium">
                   {taxaConclusao === null
                     ? "Sem dados suficientes"
                     : taxaConclusao >= 70
@@ -1029,12 +1080,12 @@ export function ResultadoSessaoPage({
               <div className="rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-3 shadow-2xs">
                 <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
                   <span>Intervenções DDA</span>
-                  <Zap className="h-4 w-4 text-amber-500" />
+                  <Zap className="h-4 w-4 text-amber-500" aria-hidden="true" />
                 </div>
-                <span className="text-2xl font-bold font-mono text-foreground">
+                <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
                   {intervencoesDda}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Ajustes dinâmicos de dificuldade
                 </span>
               </div>
@@ -1046,14 +1097,14 @@ export function ResultadoSessaoPage({
               >
                 <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
                   <span>Regularidade de Interação</span>
-                  <Brain className="h-4 w-4 text-purple-500" />
+                  <Brain className="h-4 w-4 text-purple-500" aria-hidden="true" />
                 </div>
-                <span className="text-2xl font-bold font-mono text-foreground">
+                <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
                   {estabilidadeFoco !== null
                     ? `${rotuloEstabilidadeFoco} (${Math.round(estabilidadeFoco)}%)`
                     : "—"}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {estabilidadeFoco !== null
                     ? "Constância do ritmo de interação na sessão"
                     : "Sem dados suficientes"}
@@ -1069,16 +1120,16 @@ export function ResultadoSessaoPage({
                     key={`card-bruto-${m.id_metrica}`}
                     className="rounded-xl border border-border/80 bg-card/70 px-4 py-3.5 flex items-center justify-between gap-3 shadow-2xs"
                   >
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
-                        <Activity className="h-3.5 w-3.5 text-primary" />
-                        <span>{formatarNomeMetrica(m.id_metrica)} (Mediana da Sessão)</span>
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                        <Activity className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                        <span className="truncate">{formatarNomeMetrica(m.id_metrica)} (Mediana da Sessão)</span>
                       </span>
-                      <span className="text-lg font-bold font-mono text-foreground">
+                      <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                         {m.valor_dominante}
                       </span>
                     </div>
-                    <Badge variant="outline" className="text-[10px] font-semibold capitalize">
+                    <Badge variant="outline" className="text-2xs font-semibold capitalize shrink-0">
                       {m.tendencia || "estável"}
                     </Badge>
                   </div>
@@ -1122,13 +1173,13 @@ export function ResultadoSessaoPage({
             </div>
             {listaFinalGraficos.length > 0 && (
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="outline" className="text-[11px] font-semibold bg-primary/10 text-primary border-primary/20">
+                <Badge variant="outline" className="text-2xs font-semibold bg-primary/10 text-primary border-primary/20">
                   {listaFinalGraficos.length === 1
                     ? primeiroGrafico.nomeMetrica
                     : `${listaFinalGraficos.length} Métricas`}
                 </Badge>
                 {listaFinalGraficos.length === 1 && (
-                  <Badge variant="outline" className="text-[11px] font-mono">
+                  <Badge variant="outline" className="text-2xs font-mono">
                     {primeiroGrafico.unidadeMetrica}
                   </Badge>
                 )}
@@ -1136,18 +1187,30 @@ export function ResultadoSessaoPage({
             )}
           </div>
 
+          {erroComparativo && (
+            <div
+              data-testid="aviso-erro-comparativo"
+              role="status"
+              className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{erroComparativo}</span>
+            </div>
+          )}
+
           {/* Filtro rápido quando há múltiplas métricas do jogo */}
           {todosGraficosMetricas.length > 1 && (
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-semibold text-muted-foreground">
+              <span className="text-xs font-semibold text-muted-foreground">
                 Exibir métricas:
               </span>
               <Button
                 type="button"
                 size="sm"
                 variant={metricaFiltroId === "todas" ? "default" : "outline"}
+                aria-pressed={metricaFiltroId === "todas"}
                 onClick={() => setMetricaFiltroId("todas")}
-                className="h-7 px-2.5 text-xs rounded-lg cursor-pointer"
+                className="min-h-11 px-3 text-xs rounded-lg cursor-pointer"
               >
                 Todas ({todosGraficosMetricas.length})
               </Button>
@@ -1157,8 +1220,9 @@ export function ResultadoSessaoPage({
                   type="button"
                   size="sm"
                   variant={metricaFiltroId === g.idMetrica ? "default" : "outline"}
+                  aria-pressed={metricaFiltroId === g.idMetrica}
                   onClick={() => setMetricaFiltroId(g.idMetrica)}
-                  className="h-7 px-2.5 text-xs rounded-lg cursor-pointer"
+                  className="min-h-11 px-3 text-xs rounded-lg cursor-pointer"
                 >
                   {g.nomeMetrica}
                 </Button>
@@ -1173,7 +1237,7 @@ export function ResultadoSessaoPage({
               data-testid="slot-grafico-default"
               className="w-full min-h-48 flex flex-col items-center justify-center gap-2 p-6 bg-muted/20 rounded-xl border border-border/60 text-center"
             >
-              <FileQuestion className="h-6 w-6 text-muted-foreground" />
+              <FileQuestion className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
               <p className="text-xs text-muted-foreground">
                 Sem dados suficientes para exibir o gráfico de métricas desta sessão.
               </p>
@@ -1273,7 +1337,7 @@ export function ResultadoSessaoPage({
                         <span className="text-xs font-bold text-foreground">
                           {`Gráfico por Data — ${grafico.nomeMetrica}`}
                         </span>
-                        <Badge variant="outline" className="text-[10px] font-mono">
+                        <Badge variant="outline" className="text-2xs font-mono">
                           {grafico.unidadeMetrica}
                         </Badge>
                       </div>
@@ -1420,7 +1484,7 @@ export function ResultadoSessaoPage({
                       ))}
                     </svg>
 
-                    <div className="flex flex-wrap items-center justify-between w-full gap-4 text-[11px] text-muted-foreground mt-2 pt-2 border-t border-border/40">
+                    <div className="flex flex-wrap items-center justify-between w-full gap-4 text-xs text-muted-foreground mt-2 pt-2 border-t border-border/40">
                       <div className="flex items-center gap-4">
                         <span className="flex items-center gap-1.5">
                           <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
@@ -1435,7 +1499,7 @@ export function ResultadoSessaoPage({
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-[11px]">
+                      <span className="font-mono text-xs tabular-nums">
                         Data: {dataFormatadaSessao} • {pontosCoordenadas.length}{" "}
                         {pontosCoordenadas.length === 1 ? "ponto registrado" : "pontos registrados"}
                       </span>
@@ -1454,7 +1518,7 @@ export function ResultadoSessaoPage({
         >
           <div className="flex items-center gap-2.5 border-b border-border/60 pb-3">
             <div className="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400">
-              <Sparkles className="h-5 w-5" />
+              <Sparkles className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h2 id="titulo-insights-ia" className="text-base font-bold text-foreground tracking-tight">
@@ -1473,7 +1537,7 @@ export function ResultadoSessaoPage({
               {/* Tendências das Métricas */}
               {dados.dados_ia?.metricas_agregadas && (
                 <div className="flex flex-col gap-2">
-                  <span className="text-[11px] uppercase font-semibold text-muted-foreground">
+                  <span className="text-xs uppercase font-semibold text-muted-foreground">
                     Tendências Observadas:
                   </span>
                   <div className="flex flex-wrap gap-2">
@@ -1483,18 +1547,18 @@ export function ResultadoSessaoPage({
                         className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted/60 text-xs text-foreground"
                       >
                         {m.tendencia === "crescente" && (
-                          <TrendingUp className="h-3 w-3 text-emerald-500" />
+                          <TrendingUp className="h-3 w-3 text-emerald-500 shrink-0" aria-hidden="true" />
                         )}
                         {m.tendencia === "decrescente" && (
-                          <TrendingDown className="h-3 w-3 text-rose-500" />
+                          <TrendingDown className="h-3 w-3 text-rose-500 shrink-0" aria-hidden="true" />
                         )}
                         {m.tendencia === "estavel" && (
-                          <Minus className="h-3 w-3 text-blue-500" />
+                          <Minus className="h-3 w-3 text-blue-500 shrink-0" aria-hidden="true" />
                         )}
                         <span>
                           {formatarNomeMetrica(m.id_metrica)}:
                         </span>
-                        <strong className="font-semibold">
+                        <strong className="font-semibold tabular-nums">
                           {m.valor_dominante}
                         </strong>
                       </div>
@@ -1505,7 +1569,7 @@ export function ResultadoSessaoPage({
 
               {/* Lista de observações da análise de IA */}
               <div className="flex flex-col gap-2.5 mt-1">
-                <span className="text-[11px] uppercase font-semibold text-muted-foreground">
+                <span className="text-xs uppercase font-semibold text-muted-foreground">
                   Pareceres do Motor:
                 </span>
                 {dados.dados_ia?.analises_ia && dados.dados_ia.analises_ia.length > 0 ? (
@@ -1514,7 +1578,7 @@ export function ResultadoSessaoPage({
                       key={idx}
                       className="p-3 rounded-xl bg-muted/40 border border-border/80 text-xs text-foreground leading-relaxed flex items-start gap-2"
                     >
-                      <Brain className="h-4 w-4 text-purple-500 shrink-0 mt-0.5" />
+                      <Brain className="h-4 w-4 text-purple-500 shrink-0 mt-0.5" aria-hidden="true" />
                       <span>{obs}</span>
                     </div>
                   ))
@@ -1529,57 +1593,59 @@ export function ResultadoSessaoPage({
         </section>
       </div>
 
-      {/* SLOT 4: Bloco de Anotações Clínicas do Terapeuta (RF16, RF21, RN05) */}
-      <section aria-labelledby="titulo-bloco-anotacoes-secao" className="space-y-4">
-        <h2 id="titulo-bloco-anotacoes-secao" className="sr-only">Anotações Clínicas</h2>
+      {/* SLOT 4: Bloco de Anotações Clínicas do Terapeuta (omitido em Modo Livre — RN01) */}
+      {(!isModoLivre || Boolean(anotacoesSlot)) && (
+        <section aria-labelledby="titulo-bloco-anotacoes-secao" className="space-y-4">
+          <h2 id="titulo-bloco-anotacoes-secao" className="sr-only">Anotações Clínicas</h2>
 
-        {/* Parecer Original em Modo Somente Leitura quando logado como outro membro da Equipe Multidisciplinar */}
-        {isAutorDiferenteDaNotaPrincipal && anotacaoPrincipal && (
-          <div
-            data-testid="parecer-original-somente-leitura"
-            className="rounded-2xl border border-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/30 dark:border-indigo-800 p-5 flex flex-col gap-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Badge className="bg-indigo-600 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                  Parecer Original (Somente Leitura)
-                </Badge>
-                <span className="text-xs font-bold text-foreground">
-                  Autoria: {anotacaoPrincipal.terapeuta_nome || nomeTerapeuta}
-                </span>
-                {anotacaoPrincipal.registro_profissional && (
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    ({anotacaoPrincipal.registro_profissional})
+          {/* Parecer Original em Modo Somente Leitura quando logado como outro membro da Equipe Multidisciplinar */}
+          {!isModoLivre && isAutorDiferenteDaNotaPrincipal && anotacaoPrincipal && (
+            <div
+              data-testid="parecer-original-somente-leitura"
+              className="rounded-2xl border border-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/30 dark:border-indigo-800 p-5 flex flex-col gap-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge className="bg-primary text-primary-foreground text-2xs font-bold px-2.5 py-0.5 rounded-full">
+                    Parecer Original (Somente Leitura)
+                  </Badge>
+                  <span className="text-xs font-bold text-foreground">
+                    Autoria: {anotacaoPrincipal.terapeuta_nome || nomeTerapeuta}
                   </span>
-                )}
+                  {anotacaoPrincipal.registro_profissional && (
+                    <span className="font-mono text-xs text-muted-foreground">
+                      ({anotacaoPrincipal.registro_profissional})
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                  Registro clínico original protegido (autoria inviolável)
+                </span>
               </div>
-              <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                Registro clínico original protegido (autoria inviolável)
-              </span>
+              <p className="text-xs sm:text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap wrap-break-word bg-card/80 dark:bg-card/60 rounded-xl p-3.5 border border-indigo-100 dark:border-indigo-900">
+                {anotacaoPrincipal.conteudo}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Como integrante da <strong>Equipe Multidisciplinar</strong>, você pode registrar abaixo uma observação clínica complementar identificada sob sua própria autoria.
+              </p>
             </div>
-            <p className="text-xs sm:text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap bg-white/80 dark:bg-card/60 rounded-xl p-3.5 border border-indigo-100 dark:border-indigo-900">
-              {anotacaoPrincipal.conteudo}
-            </p>
-            <p className="text-[11px] text-muted-foreground">
-              Como integrante da <strong>Equipe Multidisciplinar</strong>, você pode registrar abaixo uma observação clínica complementar identificada sob sua própria autoria.
-            </p>
-          </div>
-        )}
+          )}
 
-        {anotacoesSlot ? (
-          anotacoesSlot
-        ) : (
-          <BlocoAnotacoesClinicas
-            sessaoId={dados.id || identificadorSessao}
-            pacienteId={dados.paciente?.id}
-            anotacaoId={anotacaoId}
-            anotacaoInicial={anotacaoInicial}
-            anotacoesSessao={dados.anotacoes}
-            terapeutaNome={nomeAutorEditor}
-            terapeutaRegistro={registroAutorEditor}
-          />
-        )}
-      </section>
+          {anotacoesSlot ? (
+            anotacoesSlot
+          ) : (
+            <BlocoAnotacoesClinicas
+              sessaoId={dados.id || identificadorSessao}
+              pacienteId={dados.paciente?.id}
+              anotacaoId={anotacaoId}
+              anotacaoInicial={anotacaoInicial}
+              anotacoesSessao={dados.anotacoes}
+              terapeutaNome={nomeAutorEditor}
+              terapeutaRegistro={registroAutorEditor}
+            />
+          )}
+        </section>
+      )}
     </main>
   );
 }

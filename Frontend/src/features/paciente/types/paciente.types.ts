@@ -241,6 +241,12 @@ export interface VincularTerapeutaDTO {
   terapeuta_id: string;
 }
 
+/** Estado vigente do consentimento parental (TCLE), derivado da trilha imutável no backend. */
+export interface EstadoConsentimento {
+  vigente: boolean;
+  registrado_em: string | null;
+}
+
 export interface PacienteRespostaApi {
   data:
     | Paciente

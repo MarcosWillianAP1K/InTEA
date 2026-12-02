@@ -152,38 +152,54 @@ export function FiltrosAnotacoesClinicas({
       data-testid="filtros-anotacoes-clinicas"
       className={`flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4 shadow-xs ${className}`}
     >
-      <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+      <div className="flex flex-col md:flex-row md:flex-wrap items-stretch md:items-center gap-3">
         {/* Campo de Busca Textual */}
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+        <div className="relative flex-1 min-w-0">
+          <label htmlFor="filtro-anotacao-busca" className="sr-only">
+            Buscar anotações clínicas
+          </label>
+          <Search
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
+            aria-hidden="true"
+          />
           <Input
+            id="filtro-anotacao-busca"
             type="search"
             data-testid="input-busca-anotacao"
-            placeholder="Buscar por termo clínico, sintoma ou palavra-chave..."
+            placeholder="Buscar por termo clínico, sintoma ou palavra-chave…"
             value={termoBusca}
             onChange={handleBuscaChange}
             onKeyDown={handleBuscaKeyDown}
             disabled={desabilitado}
-            className="pl-9.5 pr-8 min-h-11 rounded-xl bg-background border-border text-sm"
+            className="pl-9.5 pr-11 min-h-11 rounded-xl bg-background border-border text-sm"
           />
           {termoBusca && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={handleLimparBusca}
               disabled={desabilitado}
-              className="absolute right-1 top-1/2 -translate-y-1/2 h-11 w-11 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer rounded-lg"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 text-muted-foreground hover:text-foreground cursor-pointer rounded-lg"
               title="Limpar busca"
               aria-label="Limpar termo de busca"
             >
-              <X className="h-4 w-4" />
-            </button>
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Button>
           )}
         </div>
 
         {/* Seletor de Origem (Gerais vs Sessão) */}
-        <div className="relative min-w-[170px]">
-          <Layers className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+        <div className="relative w-full sm:w-auto sm:min-w-44">
+          <label htmlFor="filtro-anotacao-origem" className="sr-only">
+            Filtrar por origem da anotação
+          </label>
+          <Layers
+            className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
+            aria-hidden="true"
+          />
           <select
+            id="filtro-anotacao-origem"
             data-testid="select-filtro-origem"
             value={valorOrigem}
             onChange={handleOrigemChange}
@@ -196,9 +212,13 @@ export function FiltrosAnotacoesClinicas({
           </select>
         </div>
 
-        {/* Filtro por Intervalo de Datas (RF19) */}
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {/* Filtro por Intervalo de Datas */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 text-xs text-muted-foreground w-full sm:w-auto">
+          <label htmlFor="filtro-anotacao-data-inicio" className="sr-only">
+            Data de início
+          </label>
           <Input
+            id="filtro-anotacao-data-inicio"
             type="date"
             data-testid="input-filtro-data-inicio"
             title="Data de Início"
@@ -211,10 +231,14 @@ export function FiltrosAnotacoesClinicas({
               })
             }
             disabled={desabilitado}
-            className="min-h-11 min-w-[125px] rounded-xl bg-background border-border text-xs"
+            className="min-h-11 w-full sm:w-auto sm:min-w-32 rounded-xl bg-background border-border text-xs"
           />
           <span>até</span>
+          <label htmlFor="filtro-anotacao-data-fim" className="sr-only">
+            Data de fim
+          </label>
           <Input
+            id="filtro-anotacao-data-fim"
             type="date"
             data-testid="input-filtro-data-fim"
             title="Data de Fim"
@@ -227,15 +251,22 @@ export function FiltrosAnotacoesClinicas({
               })
             }
             disabled={desabilitado}
-            className="min-h-11 min-w-[125px] rounded-xl bg-background border-border text-xs"
+            className="min-h-11 w-full sm:w-auto sm:min-w-32 rounded-xl bg-background border-border text-xs"
           />
         </div>
 
-        {/* Seletor de Especialista / Autor (RF21) */}
+        {/* Seletor de Especialista / Autor */}
         {autoresDisponiveis.length > 0 && (
-          <div className="relative min-w-[200px]">
-            <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+          <div className="relative w-full sm:w-auto sm:min-w-50">
+            <label htmlFor="filtro-anotacao-autor" className="sr-only">
+              Filtrar por especialista autor
+            </label>
+            <User
+              className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
+              aria-hidden="true"
+            />
             <select
+              id="filtro-anotacao-autor"
               data-testid="select-filtro-autor"
               value={filtros.terapeutaId || ""}
               onChange={handleAutorChange}
@@ -255,16 +286,20 @@ export function FiltrosAnotacoesClinicas({
 
       {/* Linha Inferior: Opção de Inativos e Botão de Limpar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+        <label
+          htmlFor="filtro-anotacao-inativos"
+          className="flex min-h-11 items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none"
+        >
           <input
+            id="filtro-anotacao-inativos"
             type="checkbox"
             data-testid="checkbox-incluir-inativos"
             checked={Boolean(filtros.incluirInativos)}
             onChange={handleToggleInativos}
             disabled={desabilitado}
-            className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer disabled:cursor-not-allowed"
+            className="h-4 w-4 rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed"
           />
-          <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+          <Eye className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           <span>Exibir anotações inativas (Histórico)</span>
         </label>
 
@@ -278,7 +313,7 @@ export function FiltrosAnotacoesClinicas({
             className="min-h-11 min-w-11 px-3 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
             data-testid="botao-limpar-filtros"
           >
-            <X className="h-3.5 w-3.5 mr-1" />
+            <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
             Limpar Filtros
           </Button>
         )}

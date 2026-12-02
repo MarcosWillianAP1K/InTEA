@@ -136,6 +136,21 @@ describe("Card 4.2 — GraficoEvolutivoResultado (Front-end 2 — Luma Maiara)",
       fireEvent.mouseLeave(ponto3);
       expect(screen.queryByTestId("tooltip-ponto-ativo")).toBeNull();
     });
+
+    it("deve permitir ativar e fechar o ponto pelo teclado (Enter e Espaço) com role='button' e aria-label", () => {
+      render(<GraficoEvolutivoResultado tentativas={tentativasExemplo} />);
+
+      const ponto1 = screen.getByTestId("ponto-tentativa-1");
+      expect(ponto1.getAttribute("role")).toBe("button");
+      expect(ponto1.getAttribute("tabindex")).toBe("0");
+      expect(ponto1.getAttribute("aria-label")).toContain("Tentativa 1");
+
+      fireEvent.keyDown(ponto1, { key: "Enter" });
+      expect(screen.getByTestId("tooltip-ponto-ativo")).toBeDefined();
+
+      fireEvent.keyDown(ponto1, { key: " " });
+      expect(screen.queryByTestId("tooltip-ponto-ativo")).toBeNull();
+    });
   });
 
   describe("Conformidade com RN01 (Modo Livre)", () => {

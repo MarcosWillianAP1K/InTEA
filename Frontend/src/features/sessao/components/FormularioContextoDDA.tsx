@@ -10,6 +10,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 
 export interface FormularioContextoDDAProps {
   nivelEstresse: number;
@@ -130,13 +132,13 @@ export function FormularioContextoDDA({
       <div className="flex flex-col gap-1.5 border-b border-border/60 pb-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 text-primary">
-            <Brain className="h-5 w-5 stroke-[2.2]" />
+            <Brain className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
             <h3 className="text-base font-bold text-foreground tracking-tight">
               Contexto Clínico DDA (Pré-Sessão)
             </h3>
           </div>
 
-          {/* Alternador / Fallback Parametrizado (Figura 5) */}
+          {/* Alternador / Fallback Parametrizado */}
           {onToggleFallback && (
             <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none">
               <input
@@ -145,9 +147,9 @@ export function FormularioContextoDDA({
                 checked={usarFallback}
                 onChange={(e) => onToggleFallback(e.target.checked)}
                 disabled={desabilitado}
-                className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer disabled:cursor-not-allowed"
+                className="h-4 w-4 rounded border-border text-primary focus-visible:ring-primary cursor-pointer disabled:cursor-not-allowed"
               />
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
               <span>Usar Parâmetros Padrão Homologados</span>
             </label>
           )}
@@ -167,7 +169,7 @@ export function FormularioContextoDDA({
           data-testid="banner-fallback-ativo"
           className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground flex items-center gap-2"
         >
-          <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
+          <Sparkles className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
           <span>
             <strong>Fallback Homologado Ativo:</strong> O motor DDA assumirá nível de estresse 1 (Baixo), herdará os gatilhos cadastrados no prontuário do paciente e o objetivo padrão do jogo.
           </span>
@@ -191,36 +193,37 @@ export function FormularioContextoDDA({
             </Badge>
             <span
               data-testid="valor-estresse"
-              className="font-bold text-primary px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-xs min-w-7 text-center"
+              className="font-bold tabular-nums text-primary px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-xs min-w-7 text-center"
             >
               {nivelEstresse}
             </span>
           </div>
         </div>
 
-        {/* Botões de 1 a 5 com alvos de toque ergonômicos (RNF07) */}
-        <div className="grid grid-cols-5 gap-2">
+        {/* Botões de 1 a 5 com alvos de toque ergonômicos */}
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
           {[1, 2, 3, 4, 5].map((lvl) => {
             const selecionado = nivelEstresse === lvl;
             return (
-              <button
+              <Button
                 key={lvl}
                 type="button"
+                variant={selecionado ? "default" : "outline"}
                 onClick={() => onNivelEstresseChange(lvl)}
                 disabled={camposDesabilitados}
-                className={`min-h-11 min-w-11 flex flex-col items-center justify-center rounded-xl border text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`min-h-11 min-w-11 h-auto py-1.5 flex flex-col items-center justify-center gap-0 rounded-xl border text-sm font-bold tabular-nums transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                   selecionado
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm scale-[1.02]"
+                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
                     : "bg-background text-muted-foreground border-border hover:bg-accent hover:text-foreground"
                 }`}
                 aria-pressed={selecionado}
                 aria-label={`Definir nível de estresse para ${lvl}`}
               >
                 <span>{lvl}</span>
-                <span className="text-[10px] font-normal opacity-80">
+                <span className="text-xs font-normal opacity-80">
                   {lvl <= 2 ? "Baixo" : lvl === 3 ? "Médio" : "Alto"}
                 </span>
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -237,7 +240,7 @@ export function FormularioContextoDDA({
           </div>
           <span
             data-testid="contador-gatilhos-dda"
-            className="text-xs text-muted-foreground"
+            className="text-xs text-muted-foreground tabular-nums"
           >
             {totalGatilhosSelecionados} selecionado(s)
           </span>
@@ -251,9 +254,9 @@ export function FormularioContextoDDA({
             aria-label="Carregando gatilhos suportados pelo jogo"
           >
             {[0, 1, 2].map((idx) => (
-              <div
+              <Skeleton
                 key={idx}
-                className="min-h-11 rounded-xl border border-border bg-muted/60 animate-pulse p-3"
+                className="min-h-11 rounded-xl border border-border p-3"
               />
             ))}
           </div>
@@ -269,14 +272,15 @@ export function FormularioContextoDDA({
             {gatilhosFiltrados.map(({ codigo, nome, icone: Icone, descricao }) => {
               const ativo = gatilhosAtivos.includes(codigo);
               return (
-                <button
+                <Button
                   key={codigo}
                   type="button"
+                  variant="outline"
                   onClick={() => onToggleGatilho(codigo)}
                   disabled={camposDesabilitados}
-                  className={`min-h-11 min-w-11 flex items-center gap-2.5 p-3 rounded-xl border text-xs text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`min-h-11 min-w-11 h-auto flex items-center justify-start gap-2.5 p-3 rounded-xl border text-xs text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                     ativo
-                      ? "bg-destructive/15 text-destructive border-destructive/30 font-semibold shadow-xs"
+                      ? "bg-destructive/15 text-destructive border-destructive/30 font-semibold shadow-xs hover:bg-destructive/20 hover:text-destructive"
                       : "bg-background text-muted-foreground border-border hover:bg-accent hover:text-foreground"
                   }`}
                   aria-pressed={ativo}
@@ -287,13 +291,13 @@ export function FormularioContextoDDA({
                       ativo ? "bg-destructive/20 text-destructive" : "bg-muted text-muted-foreground"
                     }`}
                   >
-                    <Icone className="h-4 w-4" />
+                    <Icone className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="truncate">{nome}</span>
-                    <span className="text-[10px] text-muted-foreground truncate">{descricao}</span>
+                    <span className="text-xs font-normal text-muted-foreground truncate">{descricao}</span>
                   </div>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -307,7 +311,7 @@ export function FormularioContextoDDA({
             htmlFor="select-objetivo-clinico"
             className="flex items-center gap-1.5 font-bold text-foreground cursor-pointer"
           >
-            <Target className="h-3.5 w-3.5 text-primary" />
+            <Target className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             <span>Objetivo Clínico da Sessão</span>
           </label>
           <span className="text-xs text-muted-foreground">
@@ -317,9 +321,9 @@ export function FormularioContextoDDA({
 
         <div className="relative">
           {carregandoCapacidades ? (
-            <div
+            <Skeleton
               data-testid="skeleton-objetivo-dda"
-              className="w-full min-h-11 rounded-xl border border-border bg-muted/60 animate-pulse"
+              className="w-full min-h-11 rounded-xl border border-border"
               aria-busy="true"
               aria-label="Carregando objetivos suportados pelo jogo"
             />

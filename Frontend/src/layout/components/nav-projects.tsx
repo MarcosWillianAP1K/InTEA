@@ -27,18 +27,25 @@ export function NavProjects({
   }[];
 }) {
   const { pathname } = useLocation();
+  const normalizarUrl = (url: string) => (url.length > 1 ? url.replace(/\/+$/, "") : url);
+  const pathnameNorm = normalizarUrl(pathname);
+
+  const urlAtiva = projects.reduce<string | null>((melhor, item) => {
+    const itemUrl = normalizarUrl(item.url);
+    const corresponde =
+      pathnameNorm === itemUrl ||
+      pathnameNorm.startsWith(`${itemUrl}/`) ||
+      (itemUrl.includes("/monitoramento") && pathnameNorm.includes("/monitoramento"));
+    if (!corresponde) return melhor;
+    if (!melhor || itemUrl.length > melhor.length) return itemUrl;
+    return melhor;
+  }, null);
 
   return (
     <SidebarGroup>
       <SidebarMenu className="gap-2">
         {projects.map((item) => {
-          const isActive =
-            pathname === item.url ||
-            (item.url === "/painel" && (pathname === "/" || pathname === "/painel")) ||
-            (item.url.includes("/monitoramento") && pathname.includes("/monitoramento")) ||
-            (item.url === "/jogos" && (pathname === "/jogos" || pathname === "/games")) ||
-            (item.url === "/pacientes" && (pathname === "/pacientes" || pathname === "/patients")) ||
-            (item.url === "/configuracoes" && (pathname === "/configuracoes" || pathname === "/settings"));
+          const isActive = normalizarUrl(item.url) === urlAtiva;
 
           return (
             <SidebarMenuItem key={item.name}>
@@ -57,6 +64,7 @@ export function NavProjects({
                 <Link to={item.url} className="flex items-center justify-between w-full">
                   <div className="flex items-center gap-2">
                     <item.icon
+                      aria-hidden="true"
                       className={cn(
                         "h-4 w-4",
                         item.isLive && "text-emerald-600 dark:text-emerald-400 animate-pulse",

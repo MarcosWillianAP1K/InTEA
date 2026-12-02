@@ -14,6 +14,8 @@ import { HistoricoSessoesPage } from "@/features/sessao/pages/HistoricoSessoesPa
 import { SettingsPage } from "@/features/configuracoes/pages/settingsPage";
 import { AuditoriaAdminPage, CadastroTerapeutaAdminPage } from "@/features/admin";
 import { SuperAdminGuard } from "./admin.routes";
+import { RedirecionarRaiz, RedirecionarParaRotaCanonica } from "./redirects";
+import { NotFoundPage } from "./NotFoundPage";
 import { useAuthStore } from "@/features/autenticacao";
 import { useSessionPersistence } from "@/features/sessao/hooks/useSessionPersistence";
 
@@ -77,10 +79,14 @@ export function Routes() {
   return (
     <RouterRoutes>
       {/* Porta de Entrada Principal: Login e Redirecionamento da Raiz (terapeutas são cadastrados pelo admin) */}
-      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/" element={<RedirecionarRaiz />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/redefinir-senha" element={<RedefinirSenhaPage />} />
-      <Route path="/reset-password" element={<RedefinirSenhaPage />} />
+      {/* Aliases legados em inglês: redirecionam para a rota canônica em português */}
+      <Route path="/reset-password" element={<RedirecionarParaRotaCanonica to="/redefinir-senha" />} />
+      <Route path="/patients" element={<RedirecionarParaRotaCanonica to="/pacientes" />} />
+      <Route path="/games" element={<RedirecionarParaRotaCanonica to="/jogos" />} />
+      <Route path="/settings" element={<RedirecionarParaRotaCanonica to="/configuracoes" />} />
 
       {/* Rotas Protegidas (Requer Autenticação Ativa) */}
       <Route element={<ProtectedRoute />}>
@@ -88,14 +94,11 @@ export function Routes() {
         <Route element={<SidebarLayout />}>
           <Route path="/painel" element={<PainelPage />} />
           <Route path="/pacientes" element={<PacientesPage />} />
-          <Route path="/patients" element={<PacientesPage />} />
           <Route path="/pacientes/:id" element={<PerfilPacientePage />} />
           <Route path="/pacientes/:id/historico" element={<HistoricoPacientePage />} />
           <Route path="/jogos" element={<BibliotecaJogosPage />} />
-          <Route path="/games" element={<BibliotecaJogosPage />} />
           <Route path="/historico" element={<HistoricoSessoesPage />} />
           <Route path="/configuracoes" element={<SettingsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
         </Route>
 
         {/* Rotas Administrativas Exclusivas de SuperAdmin (RF07, RF08) */}
@@ -123,7 +126,7 @@ export function Routes() {
       </Route>
 
       {/* Fallback de rota não encontrada */}
-      <Route path="*" element={<Navigate to="/login" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </RouterRoutes>
   );
 }

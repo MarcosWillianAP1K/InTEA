@@ -1,11 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
-  FileText,
   Loader2,
   Plus,
   Save,
-  Trash2,
   Upload,
 } from "lucide-react";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
@@ -38,6 +36,9 @@ export interface FormularioPacienteProps {
   clinicas: ClinicaAdminItem[];
   carregandoClinicas?: boolean;
   submitting?: boolean;
+  erroEnvio?: string | null;
+  onClearErroEnvio?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onSubmit: (
     dto: CriarPacienteDTO | AtualizarPacienteDTO,
     meta: { clinicaNome?: string },
@@ -149,11 +150,20 @@ export function FormularioPaciente({
   clinicas,
   carregandoClinicas = false,
   submitting = false,
+  erroEnvio = null,
+  onClearErroEnvio,
+  onDirtyChange,
   onSubmit,
   onCancel,
 }: FormularioPacienteProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const laudoInputRef = useRef<HTMLInputElement>(null);
+  const erroAlertRef = useRef<HTMLDivElement>(null);
+  const clinicaTriggerRef = useRef<HTMLButtonElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const birthDateInputRef = useRef<HTMLInputElement>(null);
+  const cpfInputRef = useRef<HTMLInputElement>(null);
+  const respBirthDateInputRef = useRef<HTMLInputElement>(null);
+  const respExtraBirthDateInputRef = useRef<HTMLInputElement>(null);
+  const condicaoCustomRef = useRef<HTMLInputElement>(null);
 
   const responsaveisLista: Responsavel[] = Array.isArray(pacienteInicial?.responsaveis)
     ? pacienteInicial.responsaveis
@@ -173,15 +183,16 @@ export function FormularioPaciente({
       pacienteInicial?.estado_clinico,
   );
 
-  // Clínica institucional (obrigatória mesmo para SuperAdmin)
-  const [clinicaId, setClinicaId] = useState<string>(
-    pacienteInicial?.clinica_id || "",
-  );
+  const clinicaInicial =
+    pacienteInicial?.clinica_id ||
+    (modo === "criar" && clinicas.length === 1 ? clinicas[0].id : "");
 
-  // Dados básicos do paciente
-  const [photoPreview, setPhotoPreview] = useState<string>(
-    pacienteInicial?.foto_url || pacienteInicial?.photoUrl || "",
-  );
+  // Clínica institucional (obrigatória mesmo para SuperAdmin)
+  const [clinicaId, setClinicaId] = useState<string>(clinicaInicial);
+
+  // Dados básicos do paciente (foto existente do banco, sem upload local)
+  const photoUrlExistente =
+    pacienteInicial?.foto_url || pacienteInicial?.photoUrl || "";
   const [name, setName] = useState(pacienteInicial?.nome || "");
   const [birthDate, setBirthDate] = useState(
     isoToBrDate(pacienteInicial?.data_nascimento),
@@ -298,10 +309,104 @@ export function FormularioPaciente({
       : [],
   );
   const [customTrigger, setCustomTrigger] = useState("");
-
-  // Laudo representativo
-  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [erroValidacao, setErroValidacao] = useState<string | null>(null);
+  const [campoComErro, setCampoComErro] = useState<string | null>(null);
+
+  const snapshotInicialRef = useRef<string | null>(null);
+
+  const snapshotAtual = useMemo(
+    () =>
+      JSON.stringify({
+        clinicaId,
+        name,
+        birthDate,
+        phone,
+        cpf,
+        cep,
+        city,
+        state,
+        address,
+        neighborhood,
+        number,
+        complemento,
+        condicaoSelecionada,
+        condicaoCustom,
+        observacoesGerais,
+        respName,
+        respParentesco,
+        respBirthDate,
+        respPhone,
+        respCpf,
+        respEmail,
+        respCep,
+        respCity,
+        respState,
+        respAddress,
+        respNeighborhood,
+        respNumber,
+        respSameAddress,
+        respExtraName,
+        respExtraParentesco,
+        respExtraBirthDate,
+        respExtraPhone,
+        respExtraCpf,
+        respExtraCep,
+        respExtraCity,
+        respExtraState,
+        respExtraAddress,
+        respExtraNeighborhood,
+        respExtraNumber,
+        respExtraSameAddress,
+        selectedTriggers,
+      }),
+    [
+      clinicaId,
+      name,
+      birthDate,
+      phone,
+      cpf,
+      cep,
+      city,
+      state,
+      address,
+      neighborhood,
+      number,
+      complemento,
+      condicaoSelecionada,
+      condicaoCustom,
+      observacoesGerais,
+      respName,
+      respParentesco,
+      respBirthDate,
+      respPhone,
+      respCpf,
+      respEmail,
+      respCep,
+      respCity,
+      respState,
+      respAddress,
+      respNeighborhood,
+      respNumber,
+      respSameAddress,
+      respExtraName,
+      respExtraParentesco,
+      respExtraBirthDate,
+      respExtraPhone,
+      respExtraCpf,
+      respExtraCep,
+      respExtraCity,
+      respExtraState,
+      respExtraAddress,
+      respExtraNeighborhood,
+      respExtraNumber,
+      respExtraSameAddress,
+      selectedTriggers,
+    ],
+  );
+
+  if (snapshotInicialRef.current === null) {
+    snapshotInicialRef.current = snapshotAtual;
+  }
 
   // Se houver apenas 1 clínica disponível no modo criação, facilita a seleção mantendo o campo visível
   useEffect(() => {
@@ -310,13 +415,17 @@ export function FormularioPaciente({
     }
   }, [clinicas, clinicaId, modo]);
 
+  const isDirty = snapshotInicialRef.current !== snapshotAtual;
+
   useEffect(() => {
-    return () => {
-      if (photoPreview.startsWith("blob:")) {
-        URL.revokeObjectURL(photoPreview);
-      }
-    };
-  }, [photoPreview]);
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (erroEnvio) {
+      erroAlertRef.current?.focus();
+    }
+  }, [erroEnvio]);
 
   const handlePatientCepChange = async (val: string) => {
     const formatted = formatCep(val);
@@ -382,36 +491,60 @@ export function FormularioPaciente({
     }
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setPhotoPreview(url);
+  const reportarErroValidacao = (
+    mensagem: string,
+    campo: string,
+    elementoFoco?: HTMLElement | null,
+  ) => {
+    setErroValidacao(mensagem);
+    setCampoComErro(campo);
+    if (elementoFoco) {
+      elementoFoco.focus();
+    } else {
+      requestAnimationFrame(() => erroAlertRef.current?.focus());
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErroValidacao(null);
+    setCampoComErro(null);
+    onClearErroEnvio?.();
 
     if (!clinicaId) {
-      setErroValidacao("Selecione a clínica institucional do paciente.");
+      reportarErroValidacao(
+        "Selecione a clínica institucional do paciente.",
+        "clinica",
+        clinicaTriggerRef.current,
+      );
       return;
     }
 
     if (name.trim().length < 2) {
-      setErroValidacao("Informe o nome completo do paciente (mínimo 2 caracteres).");
+      reportarErroValidacao(
+        "Informe o nome completo do paciente (mínimo 2 caracteres).",
+        "name",
+        nameInputRef.current,
+      );
       return;
     }
 
     const isoBirthDate = brDateToIso(birthDate);
     if (!isoBirthDate) {
-      setErroValidacao("Informe uma data de nascimento válida no formato DD/MM/AAAA.");
+      reportarErroValidacao(
+        "Informe uma data de nascimento válida no formato DD/MM/AAAA.",
+        "birthDate",
+        birthDateInputRef.current,
+      );
       return;
     }
 
     if (cpf.replace(/\D/g, "").length !== 11) {
-      setErroValidacao("Informe um CPF válido com 11 dígitos para o paciente.");
+      reportarErroValidacao(
+        "Informe um CPF válido com 11 dígitos para o paciente.",
+        "cpf",
+        cpfInputRef.current,
+      );
       return;
     }
 
@@ -419,7 +552,11 @@ export function FormularioPaciente({
     if (respBirthDate.trim()) {
       isoRespBirthDate = brDateToIso(respBirthDate);
       if (!isoRespBirthDate) {
-        setErroValidacao("A data de nascimento do responsável principal é inválida.");
+        reportarErroValidacao(
+          "A data de nascimento do responsável principal é inválida.",
+          "respBirthDate",
+          respBirthDateInputRef.current,
+        );
         return;
       }
     }
@@ -428,13 +565,21 @@ export function FormularioPaciente({
     if (respExtraBirthDate.trim()) {
       isoRespExtraBirthDate = brDateToIso(respExtraBirthDate);
       if (!isoRespExtraBirthDate) {
-        setErroValidacao("A data de nascimento do responsável extra é inválida.");
+        reportarErroValidacao(
+          "A data de nascimento do responsável extra é inválida.",
+          "respExtraBirthDate",
+          respExtraBirthDateInputRef.current,
+        );
         return;
       }
     }
 
     if (condicaoSelecionada === "Outro" && !condicaoCustom.trim()) {
-      setErroValidacao("Especifique o diagnóstico/condição clínica ao selecionar 'Outro'.");
+      reportarErroValidacao(
+        "Especifique o diagnóstico/condição clínica ao selecionar 'Outro'.",
+        "condicaoCustom",
+        condicaoCustomRef.current,
+      );
       return;
     }
 
@@ -513,15 +658,19 @@ export function FormularioPaciente({
   };
 
   const totalLaudosExistentes = pacienteInicial?.laudos?.length ?? 0;
+  const mensagemErroFormulario = erroValidacao || erroEnvio;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 text-sm">
-      {erroValidacao && (
+    <form onSubmit={handleSubmit} className="space-y-6 text-sm" noValidate>
+      {mensagemErroFormulario && (
         <div
+          ref={erroAlertRef}
+          tabIndex={-1}
           role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-medium text-destructive"
+          data-testid="erro-formulario-paciente"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
         >
-          {erroValidacao}
+          {mensagemErroFormulario}
         </div>
       )}
 
@@ -542,18 +691,23 @@ export function FormularioPaciente({
           </label>
           <Select
             value={clinicaId || undefined}
-            onValueChange={setClinicaId}
+            onValueChange={(val) => {
+              setClinicaId(val);
+              if (campoComErro === "clinica") setCampoComErro(null);
+            }}
             disabled={carregandoClinicas}
           >
             <SelectTrigger
+              ref={clinicaTriggerRef}
               id="clinica-paciente-select"
               data-testid="select-clinica-paciente"
-              className="h-10 bg-muted/30"
+              aria-invalid={campoComErro === "clinica" || undefined}
+              className="min-h-11 bg-muted/30"
             >
               <SelectValue
                 placeholder={
                   carregandoClinicas
-                    ? "Carregando clínicas..."
+                    ? "Carregando clínicas…"
                     : "Selecione a clínica institucional"
                 }
               />
@@ -578,170 +732,218 @@ export function FormularioPaciente({
         </div>
 
         <div className="flex flex-col md:flex-row gap-6 items-start">
-          {/* Avatar representativo */}
+          {/* Avatar (upload desabilitado até ativação do bucket) */}
           <div className="flex flex-col items-center gap-2 shrink-0 self-center md:self-start">
-            <button
+            <Button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
-              title="Selecionar foto representativa (sem persistência em bucket)"
+              variant="ghost"
+              disabled
+              aria-label="Envio de foto indisponível no momento"
+              data-testid="btn-upload-foto-desabilitado"
+              className="h-auto w-auto p-0 rounded-full opacity-75 disabled:cursor-not-allowed"
             >
               <AvatarClinico
                 nome={name.trim() || "Novo Paciente"}
-                src={photoPreview || null}
+                src={photoUrlExistente || null}
                 size="lg"
-                className="h-24 w-24 text-xl border-2 border-dashed border-primary/40"
+                className="h-24 w-24 text-xl border-2 border-dashed border-border"
               />
-            </button>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handlePhotoUpload}
-              accept="image/*"
-              className="hidden"
-            />
-            <span className="text-xs text-muted-foreground text-center max-w-36">
-              Foto representativa (sem bucket ativo)
+            </Button>
+            <span className="text-xs text-muted-foreground text-center max-w-44">
+              Envio de foto e laudo estará disponível em breve.
             </span>
           </div>
 
           <div className="flex-1 w-full space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-6 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+              <div className="sm:col-span-2 lg:col-span-6 space-y-1">
+                <label
+                  htmlFor="paciente-nome"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Nome completo *
                 </label>
                 <Input
+                  ref={nameInputRef}
+                  id="paciente-nome"
                   placeholder="Nome completo"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  aria-invalid={campoComErro === "name" || undefined}
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-3 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-3 space-y-1">
+                <label
+                  htmlFor="paciente-data-nascimento"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Data de Nascimento *
                 </label>
                 <Input
+                  ref={birthDateInputRef}
+                  id="paciente-data-nascimento"
                   placeholder="DD/MM/AAAA"
                   value={birthDate}
                   onChange={(e) => setBirthDate(formatDateInput(e.target.value))}
                   maxLength={10}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  aria-invalid={campoComErro === "birthDate" || undefined}
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-3 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-3 space-y-1">
+                <label
+                  htmlFor="paciente-telefone"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Telefone de Contato
                 </label>
                 <Input
+                  id="paciente-telefone"
                   placeholder="(00) 00000-0000"
                   value={phone}
                   onChange={(e) => setPhone(formatPhone(e.target.value))}
                   maxLength={15}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-3 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+              <div className="lg:col-span-3 space-y-1">
+                <label
+                  htmlFor="paciente-cpf"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   CPF *
                 </label>
                 <Input
+                  ref={cpfInputRef}
+                  id="paciente-cpf"
                   placeholder="000.000.000-00"
                   value={cpf}
                   onChange={(e) => setCpf(formatCpf(e.target.value))}
                   maxLength={14}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  aria-invalid={campoComErro === "cpf" || undefined}
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-3 space-y-1 relative">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-3 space-y-1 relative">
+                <label
+                  htmlFor="paciente-cep"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   CEP
                 </label>
                 <div className="relative">
                   <Input
+                    id="paciente-cep"
                     placeholder="00000-000"
                     value={cep}
                     onChange={(e) => void handlePatientCepChange(e.target.value)}
                     maxLength={9}
-                    className="h-10 bg-muted/30 focus-visible:border-primary"
+                    className="min-h-11 bg-muted/30 focus-visible:border-primary"
                   />
                   {loadingCep && (
-                    <Loader2 className="h-4 w-4 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2" />
+                    <Loader2
+                      className="h-4 w-4 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
                   )}
                 </div>
               </div>
-              <div className="md:col-span-4 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-4 space-y-1">
+                <label
+                  htmlFor="paciente-cidade"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Cidade
                 </label>
                 <Input
+                  id="paciente-cidade"
                   placeholder="Cidade"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-2 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-2 space-y-1">
+                <label
+                  htmlFor="paciente-estado"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Estado (UF)
                 </label>
                 <Input
+                  id="paciente-estado"
                   placeholder="UF"
                   value={state}
                   onChange={(e) => setState(e.target.value)}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-5 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+              <div className="sm:col-span-2 lg:col-span-5 space-y-1">
+                <label
+                  htmlFor="paciente-endereco"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Endereço
                 </label>
                 <Input
+                  id="paciente-endereco"
                   placeholder="Rua / Avenida"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-3 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-3 space-y-1">
+                <label
+                  htmlFor="paciente-bairro"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Bairro
                 </label>
                 <Input
+                  id="paciente-bairro"
                   placeholder="Bairro"
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-2 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-2 space-y-1">
+                <label
+                  htmlFor="paciente-numero"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Número
                 </label>
                 <Input
+                  id="paciente-numero"
                   placeholder="Nº"
                   value={number}
                   onChange={(e) => setNumber(e.target.value)}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
-              <div className="md:col-span-2 space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
+              <div className="lg:col-span-2 space-y-1">
+                <label
+                  htmlFor="paciente-complemento"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Complemento
                 </label>
                 <Input
-                  placeholder="Apto, bloco..."
+                  id="paciente-complemento"
+                  placeholder="Apto, bloco…"
                   value={complemento}
                   onChange={(e) => setComplemento(e.target.value)}
-                  className="h-10 bg-muted/30 focus-visible:border-primary"
+                  className="min-h-11 bg-muted/30 focus-visible:border-primary"
                 />
               </div>
             </div>
@@ -772,7 +974,7 @@ export function FormularioPaciente({
               <SelectTrigger
                 id="condicao-clinica-select"
                 data-testid="select-condicao-clinica"
-                className="h-10 bg-muted/30"
+                className="min-h-11 bg-muted/30"
               >
                 <SelectValue placeholder="Selecione a condição clínica" />
               </SelectTrigger>
@@ -798,62 +1000,72 @@ export function FormularioPaciente({
                 Especifique a condição clínica *
               </label>
               <Input
+                ref={condicaoCustomRef}
                 id="condicao-clinica-custom"
                 data-testid="input-condicao-outro"
                 placeholder="Ex: Apraxia de Fala"
                 value={condicaoCustom}
                 onChange={(e) => setCondicaoCustom(e.target.value)}
-                className="h-10 bg-muted/30 focus-visible:border-primary"
+                aria-invalid={campoComErro === "condicaoCustom" || undefined}
+                className="min-h-11 bg-muted/30 focus-visible:border-primary"
               />
             </div>
           )}
         </div>
 
         <div className="space-y-2">
-          <label className="text-xs font-semibold text-foreground">
+          <span className="text-xs font-semibold text-foreground block">
             Possíveis Gatilhos Sensoriais
-          </label>
+          </span>
           <div className="flex flex-wrap items-center gap-2.5">
             {DEFAULT_TRIGGERS.map((trigger) => {
               const isSelected = selectedTriggers.includes(trigger);
               return (
-                <button
+                <Button
                   key={trigger}
                   type="button"
+                  variant={isSelected ? "default" : "outline"}
+                  aria-pressed={isSelected}
                   onClick={() => handleToggleTrigger(trigger)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-11 rounded-lg text-xs font-medium transition-all cursor-pointer border ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-11 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                     isSelected
                       ? "bg-primary text-primary-foreground border-primary shadow-xs"
                       : "bg-muted/40 text-foreground/80 border-border hover:bg-muted"
                   }`}
                 >
                   {isSelected ? (
-                    <Check className="w-3.5 h-3.5" />
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
                   {trigger}
-                </button>
+                </Button>
               );
             })}
 
             {selectedTriggers
               .filter((t) => !DEFAULT_TRIGGERS.includes(t))
               .map((custom) => (
-                <button
+                <Button
                   key={custom}
                   type="button"
+                  variant="default"
+                  aria-pressed={true}
                   onClick={() => handleToggleTrigger(custom)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-11 rounded-lg text-xs font-medium bg-primary text-primary-foreground border border-primary shadow-xs cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   {custom}
-                </button>
+                </Button>
               ))}
 
             <div className="flex items-center gap-1.5">
+              <label htmlFor="paciente-outro-gatilho" className="sr-only">
+                Adicionar outro gatilho sensorial
+              </label>
               <Input
-                placeholder="+ Outro gatilho..."
+                id="paciente-outro-gatilho"
+                placeholder="+ Outro gatilho…"
                 value={customTrigger}
                 onChange={(e) => setCustomTrigger(e.target.value)}
                 onKeyDown={(e) => {
@@ -862,16 +1074,17 @@ export function FormularioPaciente({
                     handleAddCustomTrigger();
                   }
                 }}
-                className="h-10 w-40 text-xs bg-muted/30"
+                className="min-h-11 w-full sm:w-40 text-xs bg-muted/30"
               />
               {customTrigger && (
                 <Button
                   type="button"
                   size="sm"
+                  aria-label="Adicionar gatilho personalizado"
                   onClick={handleAddCustomTrigger}
-                  className="min-h-11 px-3 text-xs bg-primary hover:bg-primary-hover text-primary-foreground cursor-pointer"
+                  className="min-h-11 min-w-11 px-3 text-xs bg-primary hover:bg-primary-hover text-primary-foreground cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 </Button>
               )}
             </div>
@@ -889,9 +1102,9 @@ export function FormularioPaciente({
             id="observacoes-gerais-paciente"
             value={observacoesGerais}
             onChange={(e) => setObservacoesGerais(e.target.value)}
-            placeholder="Anotações de acolhimento, preferências de comunicação e recomendações iniciais..."
+            placeholder="Anotações de acolhimento, preferências de comunicação e recomendações iniciais…"
             rows={3}
-            className="w-full rounded-xl border border-input bg-muted/30 px-3 py-2 text-sm focus-visible:outline-none focus-visible:border-primary"
+            className="w-full rounded-xl border border-input bg-muted/30 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary"
           />
         </div>
 
@@ -904,50 +1117,20 @@ export function FormularioPaciente({
               </span>
             </span>
             {modo === "editar" && (
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground tabular-nums">
                 Laudos registrados: {totalLaudosExistentes}
               </span>
             )}
           </div>
           <div
-            onClick={() => laudoInputRef.current?.click()}
-            className="border-2 border-dashed border-primary/30 rounded-2xl p-5 bg-muted/20 hover:bg-primary/5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors text-center"
+            aria-disabled="true"
+            data-testid="upload-laudo-desabilitado"
+            className="border-2 border-dashed border-border rounded-2xl p-5 bg-muted/20 flex flex-col items-center justify-center gap-2 opacity-75 cursor-not-allowed text-center"
           >
-            <input
-              type="file"
-              ref={laudoInputRef}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) setUploadedFileName(file.name);
-              }}
-              accept=".pdf,.doc,.docx,.png,.jpg"
-              className="hidden"
-            />
-            {uploadedFileName ? (
-              <div className="flex items-center gap-2 text-foreground font-medium">
-                <FileText className="h-5 w-5 text-primary" />
-                <span>{uploadedFileName}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setUploadedFileName(null);
-                  }}
-                  className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            ) : (
-              <>
-                <Upload className="h-6 w-6 text-primary" />
-                <span className="text-xs text-muted-foreground">
-                  Seleção representativa de arquivo (upload remoto aguarda ativação do bucket)
-                </span>
-              </>
-            )}
+            <Upload className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            <span className="text-xs text-muted-foreground font-medium">
+              Envio de foto e laudo estará disponível em breve.
+            </span>
           </div>
         </div>
       </section>
@@ -960,157 +1143,213 @@ export function FormularioPaciente({
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-4 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-4 space-y-1">
+            <label
+              htmlFor="resp-nome"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Nome completo
             </label>
             <Input
+              id="resp-nome"
               placeholder="Nome do responsável"
               value={respName}
               onChange={(e) => setRespName(e.target.value)}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-parentesco"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Parentesco
             </label>
             <Input
+              id="resp-parentesco"
               placeholder="Ex: Mãe, Pai"
               value={respParentesco}
               onChange={(e) => setRespParentesco(e.target.value)}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-data-nascimento"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Data Nasc
             </label>
             <Input
+              ref={respBirthDateInputRef}
+              id="resp-data-nascimento"
               placeholder="DD/MM/AAAA"
               value={respBirthDate}
               onChange={(e) => setRespBirthDate(formatDateInput(e.target.value))}
               maxLength={10}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              aria-invalid={campoComErro === "respBirthDate" || undefined}
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-telefone"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Telefone
             </label>
             <Input
+              id="resp-telefone"
               placeholder="(00) 00000-0000"
               value={respPhone}
               onChange={(e) => setRespPhone(formatPhone(e.target.value))}
               maxLength={15}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-cpf"
+              className="text-xs font-medium text-muted-foreground"
+            >
               CPF
             </label>
             <Input
+              id="resp-cpf"
               placeholder="000.000.000-00"
               value={respCpf}
               onChange={(e) => setRespCpf(formatCpf(e.target.value))}
               maxLength={14}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-3 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-4 space-y-1">
+            <label
+              htmlFor="resp-email"
+              className="text-xs font-medium text-muted-foreground"
+            >
               E-mail
             </label>
             <Input
+              id="resp-email"
               type="email"
               placeholder="responsavel@email.com"
               value={respEmail}
               onChange={(e) => setRespEmail(e.target.value)}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1 relative">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1 relative">
+            <label
+              htmlFor="resp-cep"
+              className="text-xs font-medium text-muted-foreground"
+            >
               CEP
             </label>
             <div className="relative">
               <Input
+                id="resp-cep"
                 placeholder="00000-000"
                 value={respSameAddress ? cep : respCep}
                 onChange={(e) => void handleRespCepChange(e.target.value)}
                 disabled={respSameAddress}
                 maxLength={9}
-                className="h-10 bg-muted/30 focus-visible:border-primary"
+                className="min-h-11 bg-muted/30 focus-visible:border-primary"
               />
               {loadingRespCep && !respSameAddress && (
-                <Loader2 className="h-4 w-4 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2" />
+                <Loader2
+                  className="h-4 w-4 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
               )}
             </div>
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-4 space-y-1">
+            <label
+              htmlFor="resp-cidade"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Cidade
             </label>
             <Input
+              id="resp-cidade"
               placeholder="Cidade"
               value={respSameAddress ? city : respCity}
               onChange={(e) => setRespCity(e.target.value)}
               disabled={respSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-estado"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Estado
             </label>
             <Input
+              id="resp-estado"
               aria-label="Estado do responsável"
               placeholder="UF"
               value={respSameAddress ? state : respState}
               onChange={(e) => setRespState(e.target.value)}
               disabled={respSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-6 space-y-1">
+            <label
+              htmlFor="resp-endereco"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Endereço
             </label>
             <Input
+              id="resp-endereco"
               placeholder="Rua / Av"
               value={respSameAddress ? address : respAddress}
               onChange={(e) => setRespAddress(e.target.value)}
               disabled={respSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-4 space-y-1">
+            <label
+              htmlFor="resp-bairro"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Bairro
             </label>
             <Input
+              id="resp-bairro"
               placeholder="Bairro"
               value={respSameAddress ? neighborhood : respNeighborhood}
               onChange={(e) => setRespNeighborhood(e.target.value)}
               disabled={respSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-numero"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Nº
             </label>
             <Input
+              id="resp-numero"
               placeholder="Nº"
               value={respSameAddress ? number : respNumber}
               onChange={(e) => setRespNumber(e.target.value)}
               disabled={respSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
         </div>
@@ -1121,11 +1360,11 @@ export function FormularioPaciente({
             id="respSameAddressPage"
             checked={respSameAddress}
             onChange={(e) => setRespSameAddress(e.target.checked)}
-            className="rounded border-border accent-primary h-4 w-4"
+            className="rounded border-border accent-primary h-4 w-4 focus-visible:ring-2 focus-visible:ring-ring"
           />
           <label
             htmlFor="respSameAddressPage"
-            className="text-xs text-muted-foreground cursor-pointer select-none"
+            className="text-xs text-muted-foreground cursor-pointer select-none min-h-11 inline-flex items-center"
           >
             Residente no mesmo local do paciente.
           </label>
@@ -1143,146 +1382,198 @@ export function FormularioPaciente({
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-4 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-4 space-y-1">
+            <label
+              htmlFor="resp-extra-nome"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Nome completo
             </label>
             <Input
+              id="resp-extra-nome"
               placeholder="Nome completo (opcional)"
               value={respExtraName}
               onChange={(e) => setRespExtraName(e.target.value)}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-extra-parentesco"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Parentesco
             </label>
             <Input
+              id="resp-extra-parentesco"
               placeholder="Ex: Avó, Tio"
               value={respExtraParentesco}
               onChange={(e) => setRespExtraParentesco(e.target.value)}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-extra-data-nascimento"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Data Nasc
             </label>
             <Input
+              ref={respExtraBirthDateInputRef}
+              id="resp-extra-data-nascimento"
               placeholder="DD/MM/AAAA"
               value={respExtraBirthDate}
               onChange={(e) =>
                 setRespExtraBirthDate(formatDateInput(e.target.value))
               }
               maxLength={10}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              aria-invalid={campoComErro === "respExtraBirthDate" || undefined}
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-extra-telefone"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Telefone
             </label>
             <Input
+              id="resp-extra-telefone"
               placeholder="(00) 00000-0000"
               value={respExtraPhone}
               onChange={(e) => setRespExtraPhone(formatPhone(e.target.value))}
               maxLength={15}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-extra-cpf"
+              className="text-xs font-medium text-muted-foreground"
+            >
               CPF
             </label>
             <Input
+              id="resp-extra-cpf"
               placeholder="000.000.000-00"
               value={respExtraCpf}
               onChange={(e) => setRespExtraCpf(formatCpf(e.target.value))}
               maxLength={14}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-2 space-y-1 relative">
-            <label className="text-xs font-medium text-muted-foreground">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="lg:col-span-3 space-y-1 relative">
+            <label
+              htmlFor="resp-extra-cep"
+              className="text-xs font-medium text-muted-foreground"
+            >
               CEP
             </label>
             <div className="relative">
               <Input
+                id="resp-extra-cep"
                 placeholder="00000-000"
                 value={respExtraSameAddress ? cep : respExtraCep}
                 onChange={(e) => void handleRespExtraCepChange(e.target.value)}
                 disabled={respExtraSameAddress}
                 maxLength={9}
-                className="h-10 bg-muted/30 focus-visible:border-primary"
+                className="min-h-11 bg-muted/30 focus-visible:border-primary"
               />
               {loadingRespExtraCep && !respExtraSameAddress && (
-                <Loader2 className="h-4 w-4 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2" />
+                <Loader2
+                  className="h-4 w-4 animate-spin text-primary absolute right-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
               )}
             </div>
           </div>
-          <div className="md:col-span-3 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-6 space-y-1">
+            <label
+              htmlFor="resp-extra-cidade"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Cidade
             </label>
             <Input
+              id="resp-extra-cidade"
               placeholder="Cidade"
               value={respExtraSameAddress ? city : respExtraCity}
               onChange={(e) => setRespExtraCity(e.target.value)}
               disabled={respExtraSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-3 space-y-1">
+            <label
+              htmlFor="resp-extra-estado"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Estado
             </label>
             <Input
+              id="resp-extra-estado"
               placeholder="UF"
               value={respExtraSameAddress ? state : respExtraState}
               onChange={(e) => setRespExtraState(e.target.value)}
               disabled={respExtraSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-3 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-6 space-y-1">
+            <label
+              htmlFor="resp-extra-endereco"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Endereço
             </label>
             <Input
+              id="resp-extra-endereco"
               placeholder="Endereço"
               value={respExtraSameAddress ? address : respExtraAddress}
               onChange={(e) => setRespExtraAddress(e.target.value)}
               disabled={respExtraSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-2 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-4 space-y-1">
+            <label
+              htmlFor="resp-extra-bairro"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Bairro
             </label>
             <Input
+              id="resp-extra-bairro"
               placeholder="Bairro"
               value={respExtraSameAddress ? neighborhood : respExtraNeighborhood}
               onChange={(e) => setRespExtraNeighborhood(e.target.value)}
               disabled={respExtraSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
-          <div className="md:col-span-1 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">
+          <div className="lg:col-span-2 space-y-1">
+            <label
+              htmlFor="resp-extra-numero"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Nº
             </label>
             <Input
+              id="resp-extra-numero"
               placeholder="Nº"
               value={respExtraSameAddress ? number : respExtraNumber}
               onChange={(e) => setRespExtraNumber(e.target.value)}
               disabled={respExtraSameAddress}
-              className="h-10 bg-muted/30 focus-visible:border-primary"
+              className="min-h-11 bg-muted/30 focus-visible:border-primary"
             />
           </div>
         </div>
@@ -1293,11 +1584,11 @@ export function FormularioPaciente({
             id="respExtraSameAddressPage"
             checked={respExtraSameAddress}
             onChange={(e) => setRespExtraSameAddress(e.target.checked)}
-            className="rounded border-border accent-primary h-4 w-4"
+            className="rounded border-border accent-primary h-4 w-4 focus-visible:ring-2 focus-visible:ring-ring"
           />
           <label
             htmlFor="respExtraSameAddressPage"
-            className="text-xs text-muted-foreground cursor-pointer select-none"
+            className="text-xs text-muted-foreground cursor-pointer select-none min-h-11 inline-flex items-center"
           >
             Residente no mesmo local do paciente.
           </label>
@@ -1323,17 +1614,17 @@ export function FormularioPaciente({
         >
           {submitting ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Salvando...</span>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>Salvando…</span>
             </>
           ) : modo === "editar" ? (
             <>
-              <Save className="h-4 w-4" />
+              <Save className="h-4 w-4" aria-hidden="true" />
               <span>Salvar Alterações</span>
             </>
           ) : (
             <>
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Cadastrar Paciente</span>
             </>
           )}

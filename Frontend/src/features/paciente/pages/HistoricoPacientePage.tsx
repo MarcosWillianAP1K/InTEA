@@ -13,9 +13,9 @@ import {
   Stethoscope,
   Users,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
+import { mapearErroApi } from "@/shared/utils/feedback";
 import { useSessionStore } from "@/features/sessao/store/sessionStore";
 import { sessaoService } from "@/features/sessao/services/sessao.service";
 import type { Sessao } from "@/features/sessao/types/sessao.types";
@@ -173,6 +173,7 @@ export function HistoricoPacientePage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [erroHttp, setErroHttp] = useState<{ status?: number; mensagem: string } | null>(null);
+  const [dadosParciaisFalharam, setDadosParciaisFalharam] = useState<boolean>(false);
 
   /**
    * Loads patient registration details and specialists linked to their multidisciplinary team.
@@ -187,13 +188,20 @@ export function HistoricoPacientePage() {
       setPaciente(dados);
 
       if (typeof pacienteService.listarTerapeutasVinculados === "function") {
-        const vinculados = await pacienteService
-          .listarTerapeutasVinculados(id, reqOpts)
-          .catch(() => [] as EspecialistaVinculado[]);
-        if (signal?.aborted) return;
-        if (vinculados.length > 0) {
-          setEspecialistasEquipe(vinculados);
-          return;
+        try {
+          const vinculados = await pacienteService.listarTerapeutasVinculados(
+            id,
+            reqOpts,
+          );
+          if (signal?.aborted) return;
+          if (vinculados.length > 0) {
+            setEspecialistasEquipe(vinculados);
+            return;
+          }
+        } catch {
+          if (!signal?.aborted) {
+            setDadosParciaisFalharam(true);
+          }
         }
       }
 
@@ -218,8 +226,10 @@ export function HistoricoPacientePage() {
           })),
         );
       }
-    } catch (err: unknown) {
-      console.error("[HistoricoPacientePage.carregarDadosPaciente] Falha:", err);
+    } catch {
+      if (!signal?.aborted) {
+        setDadosParciaisFalharam(true);
+      }
     }
   }, []);
 
@@ -240,12 +250,16 @@ export function HistoricoPacientePage() {
       try {
         setErroHttp(null);
         const reqOpts = signal ? { signal } : undefined;
+        let falhaParcial = false;
 
         // Busca sessões reais do paciente na mesma rota usada em PerfilPacientePage (/api/sessao?pacienteId=:id)
         const promessaSessoesPaciente = sessaoService
           .listar({ pacienteId: id, limit: 100 }, reqOpts)
           .then((res) => res?.data || [])
-          .catch(() => [] as Sessao[]);
+          .catch(() => {
+            falhaParcial = true;
+            return [] as Sessao[];
+          });
 
         if (jogoId) {
           const [resGeral, resDetalhe, listaSessoesPaciente] = await Promise.all([
@@ -289,24 +303,27 @@ export function HistoricoPacientePage() {
           // Também consulta as sessões dos jogos do catálogo caso haja jogos registrados
           const sessoesDosJogos: SessaoHistoricoItem[] = [];
           if ((resGeral.jogos || []).length > 0) {
-            try {
-              const detalhesJogos = await Promise.all(
-                (resGeral.jogos || []).map((j) => {
-                  const idDoJogo = j.jogo_id || String(j.id || "");
-                  return idDoJogo
-                    ? pacienteService
-                        .buscarHistoricoJogo(id, idDoJogo, filtrosAtivos, reqOpts)
-                        .catch(() => null)
-                    : Promise.resolve(null);
-                }),
-              );
-              for (const det of detalhesJogos) {
-                if (det && Array.isArray(det.sessoes)) {
-                  sessoesDosJogos.push(...det.sessoes);
+            const resultadosDetalhes = await Promise.allSettled(
+              (resGeral.jogos || []).map((j) => {
+                const idDoJogo = j.jogo_id || String(j.id || "");
+                return idDoJogo
+                  ? pacienteService.buscarHistoricoJogo(
+                      id,
+                      idDoJogo,
+                      filtrosAtivos,
+                      reqOpts,
+                    )
+                  : Promise.resolve(null);
+              }),
+            );
+            for (const res of resultadosDetalhes) {
+              if (res.status === "fulfilled") {
+                if (res.value && Array.isArray(res.value.sessoes)) {
+                  sessoesDosJogos.push(...res.value.sessoes);
                 }
+              } else {
+                falhaParcial = true;
               }
-            } catch {
-              // Ignora falha silenciosamente
             }
           }
           if (signal?.aborted) return;
@@ -314,6 +331,10 @@ export function HistoricoPacientePage() {
           setSessoesLinhaDoTempo(
             mesclarSessoesSemDuplicatas(sessoesDaListagem, sessoesDosJogos),
           );
+        }
+
+        if (falhaParcial) {
+          setDadosParciaisFalharam(true);
         }
       } catch (err: unknown) {
         if (
@@ -327,7 +348,6 @@ export function HistoricoPacientePage() {
         }
         setIsRefreshing(false);
         setIsLoading(false);
-        console.error("[HistoricoPacientePage.carregarHistorico] Erro:", err);
         const errObj = err as {
           status?: number;
           statusCode?: number;
@@ -335,17 +355,13 @@ export function HistoricoPacientePage() {
           message?: string;
         };
         const status = errObj.status ?? errObj.statusCode ?? errObj.response?.status;
-        const msg =
-          errObj.response?.data?.error ||
-          errObj.message ||
-          "Falha ao carregar histórico longitudinal.";
+        const erroNormalizado = status ? { ...errObj, status } : err;
+        const { mensagem } = mapearErroApi(
+          erroNormalizado,
+          "Não foi possível carregar o histórico longitudinal.",
+        );
 
-        setErroHttp({ status, mensagem: msg });
-        if (status === 403) {
-          toast.error("Acesso negado: terapeuta sem vínculo ativo nesta clínica.");
-        } else {
-          toast.error("Não foi possível carregar o histórico clínico.");
-        }
+        setErroHttp({ status, mensagem });
       } finally {
         if (!signal?.aborted) {
           setIsLoading(false);
@@ -362,6 +378,7 @@ export function HistoricoPacientePage() {
 
     const controller = new AbortController();
     setIsLoading(true);
+    setDadosParciaisFalharam(false);
 
     void carregarDadosPaciente(pacienteId, controller.signal);
     void carregarHistorico(
@@ -389,7 +406,9 @@ export function HistoricoPacientePage() {
 
   const handleTentarNovamente = () => {
     if (!pacienteId) return;
+    setDadosParciaisFalharam(false);
     setIsLoading(true);
+    void carregarDadosPaciente(pacienteId);
     void carregarHistorico(pacienteId, jogoSelecionadoId, filtros);
   };
 
@@ -423,20 +442,24 @@ export function HistoricoPacientePage() {
           </Button>
         </div>
 
-        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center justify-center gap-4 max-w-xl mx-auto shadow-sm">
+        <div
+          role="alert"
+          className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center justify-center gap-4 max-w-xl mx-auto shadow-sm"
+        >
           <div className="h-14 w-14 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-            <ShieldAlert className="h-7 w-7" />
+            <ShieldAlert className="h-7 w-7" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-foreground">
+            <h1 className="text-base font-bold text-foreground">
               Acesso Negado ao Histórico Clínico
-            </h3>
+            </h1>
             <p className="text-xs text-muted-foreground leading-relaxed">
               Você não possui vínculo ativo com este paciente na clínica atual. Por conformidade com as regras de
               segurança institucional e privacidade clínica, o histórico longitudinal não pode ser exibido.
             </p>
           </div>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() => navigate("/pacientes")}
@@ -460,30 +483,35 @@ export function HistoricoPacientePage() {
       >
         <div className="flex items-center gap-3">
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             onClick={() => navigate(`/pacientes/${pacienteId}`)}
             className="h-9 px-2 gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer min-h-11"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Voltar ao Prontuário</span>
           </Button>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-8 text-center flex flex-col items-center justify-center gap-4 max-w-md mx-auto shadow-2xs">
+        <div
+          role="alert"
+          className="rounded-2xl border border-border bg-card p-8 text-center flex flex-col items-center justify-center gap-4 max-w-md mx-auto shadow-2xs"
+        >
           <div className="h-12 w-12 rounded-full bg-muted/70 text-muted-foreground flex items-center justify-center">
-            <AlertCircle className="h-6 w-6" />
+            <AlertCircle className="h-6 w-6" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-foreground">Falha ao Carregar Histórico</h3>
+            <h1 className="text-sm font-bold text-foreground">Falha ao Carregar Histórico</h1>
             <p className="text-xs text-muted-foreground">{erroHttp.mensagem}</p>
           </div>
           <Button
+            type="button"
             onClick={handleTentarNovamente}
             size="sm"
             className="min-h-11 px-4 text-xs font-bold gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Tentar Novamente</span>
           </Button>
         </div>
@@ -496,6 +524,30 @@ export function HistoricoPacientePage() {
       data-testid="pagina-historico-paciente"
       className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6 overflow-x-hidden"
     >
+      {dadosParciaisFalharam && (
+        <div
+          role="status"
+          data-testid="aviso-dados-parciais-historico"
+          className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900 dark:text-amber-200 text-xs font-medium"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+            <span>Alguns dados não puderam ser carregados.</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="btn-retry-dados-parciais-historico"
+            onClick={handleTentarNovamente}
+            className="min-h-11 px-3.5 text-xs font-semibold gap-1.5 border-amber-400 dark:border-amber-700 bg-card text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer shrink-0"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Tentar novamente</span>
+          </Button>
+        </div>
+      )}
+
       {/* ========================================================================
           CABEÇALHO DA PÁGINA MESTRE (Identificação e Navegação)
           ======================================================================== */}
@@ -503,16 +555,17 @@ export function HistoricoPacientePage() {
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={() => navigate(`/pacientes/${pacienteId}`)}
               data-testid="btn-voltar-perfil"
-              className="h-8 px-2 gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer min-h-11"
+              className="px-2 gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer min-h-11"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Prontuário</span>
             </Button>
-            <span className="text-muted-foreground text-xs">•</span>
+            <span className="text-muted-foreground text-xs" aria-hidden="true">•</span>
             <span className="text-xs font-semibold text-primary">Histórico Longitudinal</span>
           </div>
 
@@ -535,7 +588,7 @@ export function HistoricoPacientePage() {
 
             <Badge
               variant="secondary"
-              className="text-[11px] font-medium bg-muted text-muted-foreground"
+              className="text-xs font-medium bg-muted text-muted-foreground tabular-nums"
             >
               Prontuário #{pacienteId?.slice(0, 8)}
             </Badge>
@@ -545,11 +598,12 @@ export function HistoricoPacientePage() {
         {/* Ações do Cabeçalho: Iniciar Intervenção Imediata */}
         <div className="flex items-center gap-2.5 self-start md:self-auto">
           <Button
+            type="button"
             onClick={handleIniciarNovaSessao}
             data-testid="btn-nova-sessao-historico"
             className="min-h-11 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5 cursor-pointer shadow-xs"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
             <span>Iniciar Sessão</span>
           </Button>
         </div>
@@ -566,19 +620,22 @@ export function HistoricoPacientePage() {
       </section>
 
       {/* ========================================================================
-          2. BARRA DE SELEÇÃO E FILTROS TEMPORAIS (RF15, RF19, RNF07)
+          2. BARRA DE SELEÇÃO E FILTROS TEMPORAIS
           ======================================================================== */}
       <section aria-label="Seleção de Jogos e Filtros Temporais" className="space-y-3">
         {/* Seletor de Jogos (Visão Geral vs Jogos Específicos) */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-              <Gamepad2 className="h-4 w-4 text-primary" />
+              <Gamepad2 className="h-4 w-4 text-primary" aria-hidden="true" />
               <span>Contexto de Análise</span>
             </span>
             {isRefreshing && (
-              <span className="text-[11px] text-muted-foreground animate-pulse">
-                Atualizando métricas...
+              <span
+                role="status"
+                className="text-xs text-muted-foreground animate-pulse"
+              >
+                Atualizando métricas…
               </span>
             )}
           </div>
@@ -602,7 +659,11 @@ export function HistoricoPacientePage() {
       {/* ========================================================================
           3. ÁREA CENTRAL: EVOLUÇÃO DAS MÉTRICAS DO JOGO SELECIONADO
           ======================================================================== */}
-      <section aria-label="Evolução Longitudinal de Métricas">
+      <section
+        aria-label="Evolução Longitudinal de Métricas"
+        aria-busy={isRefreshing || undefined}
+        className={isRefreshing ? "opacity-60 transition-opacity" : "transition-opacity"}
+      >
         {jogoSelecionadoId && historicoDetalhado ? (
           <GraficoEvolucaoJogo
             historicoJogo={historicoDetalhado}
@@ -617,18 +678,18 @@ export function HistoricoPacientePage() {
             <div className="flex items-center justify-between pb-3 border-b border-border/80">
               <div className="flex items-center gap-2">
                 <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
-                  <Activity className="h-4 w-4" />
+                  <Activity className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-foreground">
+                  <h2 className="text-xs font-bold text-foreground">
                     Jogos Terapêuticos Experimentados
-                  </h3>
-                  <p className="text-[11px] text-muted-foreground">
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
                     Selecione um jogo no seletor acima para visualizar as curvas de evolução individualizadas.
                   </p>
                 </div>
               </div>
-              <Badge variant="outline" className="text-xs font-semibold">
+              <Badge variant="outline" className="text-xs font-semibold tabular-nums">
                 {jogos.length} {jogos.length === 1 ? "jogo ativo" : "jogos ativos"}
               </Badge>
             </div>
@@ -637,6 +698,7 @@ export function HistoricoPacientePage() {
               <div className="py-8 text-center text-xs text-muted-foreground space-y-2">
                 <p>O paciente ainda não possui sessões registradas em nenhum game terapêutico.</p>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   onClick={handleIniciarNovaSessao}
@@ -663,37 +725,38 @@ export function HistoricoPacientePage() {
                   }
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={idJogo}
                       onClick={() => handleSelecionarJogo(idJogo)}
                       data-testid={`card-catalogo-jogo-${idJogo}`}
-                      className="p-4 rounded-xl border border-border/70 bg-card hover:bg-muted/30 hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between gap-3 shadow-2xs group"
+                      className="w-full text-left p-4 rounded-xl border border-border/70 bg-card hover:bg-muted/30 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors cursor-pointer flex flex-col justify-between gap-3 shadow-2xs group"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
+                      <div className="space-y-1 w-full">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors truncate">
                             {j.nome}
                           </span>
                           {j.versao && (
-                            <span className="text-[10px] text-muted-foreground font-mono">
+                            <span className="text-xs text-muted-foreground font-mono shrink-0 tabular-nums">
                               v{j.versao}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground tabular-nums">
                           Última intervenção: {dataFormatada}
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-border/50 text-xs">
-                        <span className="font-semibold text-primary">
+                      <div className="flex items-center justify-between w-full pt-2 border-t border-border/50 text-xs">
+                        <span className="font-semibold text-primary tabular-nums">
                           {j.total_sessoes} {j.total_sessoes === 1 ? "sessão" : "sessões"}
                         </span>
-                        <span className="text-[11px] text-muted-foreground group-hover:underline">
+                        <span className="text-xs text-muted-foreground group-hover:underline">
                           Ver Séries →
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -703,7 +766,7 @@ export function HistoricoPacientePage() {
       </section>
 
       {/* ========================================================================
-          4. LINHA DO TEMPO CRONOLÓGICA DE SESSÕES E AUTORIA MULTIDISCIPLINAR (RF15, RF18, RF21, RN01, RNF07)
+          4. LINHA DO TEMPO CRONOLÓGICA DE SESSÕES E AUTORIA MULTIDISCIPLINAR
           ======================================================================== */}
       <section aria-label="Linha do Tempo Cronológica" className="space-y-4">
         {especialistasEquipe.length > 0 && (
@@ -712,14 +775,14 @@ export function HistoricoPacientePage() {
             className="rounded-2xl border border-border bg-card p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2.5 text-xs">
-              <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100">
-                <Users className="h-4 w-4" />
+              <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
+                <Users className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
                 <p className="font-bold text-foreground">
                   Equipe Multidisciplinar (Especialistas Vinculados)
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Intervenções conduzidas de forma colaborativa pelos especialistas vinculados ao prontuário.
                 </p>
               </div>
@@ -730,12 +793,12 @@ export function HistoricoPacientePage() {
                   key={esp.id}
                   data-testid={`badge-autoria-historico-${esp.id}`}
                   variant="outline"
-                  className="bg-indigo-50/70 text-indigo-800 border-indigo-200 text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5"
+                  className="bg-primary/10 text-primary border-primary/20 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5"
                 >
-                  <Stethoscope className="h-3 w-3 text-indigo-600" />
+                  <Stethoscope className="h-3 w-3 text-primary" aria-hidden="true" />
                   <span>{esp.nome}</span>
                   {esp.especialidade && (
-                    <span className="text-indigo-600/80 font-normal">
+                    <span className="text-primary/80 font-normal">
                       • {esp.especialidade}
                     </span>
                   )}
@@ -749,6 +812,12 @@ export function HistoricoPacientePage() {
           sessoes={sessoesLinhaDoTempo}
           isLoading={isLoading || isRefreshing}
           nomeJogoFiltro={jogoAtual?.nome}
+          onNavegarResultado={(sessaoId) =>
+            navigate(`/sessao/${sessaoId}/resultado`)
+          }
+          onNavegarCockpit={(sessaoId) =>
+            navigate(`/sessao/${sessaoId}/monitoramento`)
+          }
         />
       </section>
     </div>

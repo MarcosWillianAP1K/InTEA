@@ -14,6 +14,7 @@ import type {
   FiltroPacienteDTO,
   VincularTerapeutaDTO,
   PacienteRespostaApi,
+  EstadoConsentimento,
   PacientesListaRespostaApi,
   HistoricoRespostaApi,
   HistoricoGeralRespostaApi,
@@ -418,6 +419,48 @@ export const pacienteService = {
         return extrairPaciente(resposta);
       },
       () => reativarPacienteMock(id),
+    );
+  },
+
+  /**
+   * Fetches the current parental consent (TCLE) state for a patient.
+   */
+  obterConsentimento: async (id: string): Promise<EstadoConsentimento> => {
+    if (!id || !id.trim()) return { vigente: false, registrado_em: null };
+
+    return await withFallback(
+      async () => {
+        const resposta = await http.get<{
+          data?: {
+            vigente?: boolean;
+            ultimo_consentimento?: { created_at?: string } | null;
+          };
+        }>(ENDPOINTS.PACIENTE.CONSENTIMENTO(id));
+        return {
+          vigente: Boolean(resposta.data?.vigente),
+          registrado_em: resposta.data?.ultimo_consentimento?.created_at ?? null,
+        };
+      },
+      () => ({ vigente: false, registrado_em: null }),
+    );
+  },
+
+  /**
+   * Records parental consent (TCLE) as a new immutable entry in the consent trail.
+   */
+  registrarConsentimento: async (id: string): Promise<EstadoConsentimento> => {
+    return await withFallback(
+      async () => {
+        const resposta = await http.post<{ data?: { created_at?: string } }>(
+          ENDPOINTS.PACIENTE.CONSENTIMENTO(id),
+          { consentimento_concedido: true },
+        );
+        return {
+          vigente: true,
+          registrado_em: resposta.data?.created_at ?? new Date().toISOString(),
+        };
+      },
+      () => ({ vigente: true, registrado_em: new Date().toISOString() }),
     );
   },
 

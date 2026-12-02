@@ -1,5 +1,6 @@
 import * as React from "react";
 import { sessaoService } from "../services/sessao.service";
+import { mapearErroApi } from "@/shared/utils/feedback";
 
 export interface UseRelatorioExportOptions {
   sessaoId?: string;
@@ -82,7 +83,7 @@ export function useRelatorioExport(
         return true;
       } catch (err: unknown) {
         const msg =
-          err instanceof Error ? err.message : "Falha ao acionar a impressão do relatório";
+          mapearErroApi(err, "Falha ao acionar a impressão do relatório").mensagem;
         setErroExportacao(msg);
         onErro?.(msg);
         return false;
@@ -132,7 +133,7 @@ export function useRelatorioExport(
         return true;
       } catch (err: unknown) {
         const msg =
-          err instanceof Error ? err.message : "Falha ao gerar o arquivo de exportação JSON";
+          mapearErroApi(err, "Falha ao gerar o arquivo de exportação JSON").mensagem;
         setErroExportacao(msg);
         onErro?.(msg);
         return false;
@@ -175,7 +176,7 @@ export function useRelatorioExport(
         return resposta.data;
       } catch (err: unknown) {
         const msg =
-          err instanceof Error ? err.message : "Erro inesperado ao consultar exportação clínica";
+          mapearErroApi(err, "Erro inesperado ao consultar exportação clínica").mensagem;
         setErroExportacao(msg);
         onErro?.(msg);
         return null;

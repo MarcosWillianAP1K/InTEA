@@ -124,12 +124,12 @@ export function GraficoEvolutivoResultado({
       >
         <CardContent className="flex flex-col items-center justify-center p-0 gap-3">
           <div className="p-3 rounded-full bg-primary/10 text-primary">
-            <Activity className="h-6 w-6 animate-pulse" />
+            <Activity className="h-6 w-6 animate-pulse" aria-hidden="true" />
           </div>
           <div>
-            <h4 className="text-sm font-semibold text-foreground">
+            <h3 className="text-sm font-semibold text-foreground">
               Tentativas Temporais Insuficientes
-            </h4>
+            </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md">
               Não foram registradas tentativas ou eventos com tempo de resposta suficientes para traçar a curva evolutiva desta sessão.
             </p>
@@ -211,13 +211,13 @@ export function GraficoEvolutivoResultado({
   return (
     <Card
       data-testid="grafico-evolutivo-container"
-      className={`rounded-2xl border border-border bg-card shadow-xs transition-all hover:shadow-md flex flex-col justify-between ${className}`}
+      className={`rounded-2xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md flex flex-col justify-between ${className}`}
     >
       <CardHeader className="pb-3 border-b border-border/40">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-primary" />
+              <TrendingUp className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
               {titulo}
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -235,9 +235,9 @@ export function GraficoEvolutivoResultado({
 
             <Badge
               variant="outline"
-              className="text-2xs font-medium bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 flex items-center gap-1"
+              className="text-2xs font-medium bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 flex items-center gap-1 tabular-nums"
             >
-              <Timer className="h-3 w-3" />
+              <Timer className="h-3 w-3 shrink-0" aria-hidden="true" />
               Média: {mediaTempoReal.toFixed(2)}s
             </Badge>
 
@@ -251,9 +251,9 @@ export function GraficoEvolutivoResultado({
             ) : (
               <Badge
                 variant="outline"
-                className="text-2xs font-semibold bg-purple-50 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 flex items-center gap-1"
+                className="text-2xs font-semibold bg-purple-50 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 flex items-center gap-1 tabular-nums"
               >
-                <Sliders className="h-3 w-3" />
+                <Sliders className="h-3 w-3 shrink-0" aria-hidden="true" />
                 {totalIntervencoesDda} {totalIntervencoesDda === 1 ? "Modulação DDA" : "Modulações DDA"}
               </Badge>
             )}
@@ -300,7 +300,7 @@ export function GraficoEvolutivoResultado({
                   x={padLeft - 8}
                   y={tick.y + 4}
                   textAnchor="end"
-                  className="fill-muted-foreground text-[10px] font-mono select-none"
+                  className="fill-muted-foreground text-xs font-mono select-none"
                 >
                   {tick.val}s
                 </text>
@@ -323,7 +323,7 @@ export function GraficoEvolutivoResultado({
               x={svgWidth - padRight}
               y={yReferencia - 6}
               textAnchor="end"
-              className="fill-amber-600 dark:fill-amber-400 text-[10px] font-semibold font-mono"
+              className="fill-amber-600 dark:fill-amber-400 text-xs font-semibold font-mono"
             >
               Média ({tempoReferenciaFinal.toFixed(2)}s)
             </text>
@@ -389,17 +389,28 @@ export function GraficoEvolutivoResultado({
                 <g
                   key={`ponto-tentativa-${idx}`}
                   data-testid={`ponto-tentativa-${t.tentativa}`}
-                  className="cursor-pointer group"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Tentativa ${t.tentativa}, ${nomeMetricaExibicao}: ${t.tempoRespostaSegundos.toFixed(1)} segundos, ${t.acerto ? "acerto" : "erro"}`}
+                  className="cursor-pointer group focus-visible:outline-none"
                   onMouseEnter={() => setPontoAtivo(t)}
                   onMouseLeave={() => setPontoAtivo(null)}
+                  onFocus={() => setPontoAtivo(t)}
+                  onBlur={() => setPontoAtivo(null)}
                   onClick={() => setPontoAtivo(pontoAtivo?.tentativa === t.tentativa ? null : t)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setPontoAtivo(pontoAtivo?.tentativa === t.tentativa ? null : t);
+                    }
+                  }}
                 >
                   {/* Valor exibido acima do ponto */}
                   <text
                     x={x}
                     y={y - 10}
                     textAnchor="middle"
-                    className="fill-foreground text-[9px] font-bold font-mono select-none"
+                    className="fill-foreground text-xs font-bold font-mono select-none"
                   >
                     {`${t.tempoRespostaSegundos.toFixed(1)}s`}
                   </text>
@@ -411,7 +422,7 @@ export function GraficoEvolutivoResultado({
                     fill={t.acerto ? "#10b981" : "#f43f5e"}
                     stroke="#ffffff"
                     strokeWidth={isHovered ? 2.5 : 1.5}
-                    className="transition-all duration-150"
+                    className="transition-opacity duration-150"
                   />
                   {/* Rótulo de data/tempo no Eixo X */}
                   {(idx === 0 ||
@@ -421,7 +432,7 @@ export function GraficoEvolutivoResultado({
                       x={x}
                       y={padTop + chartHeight + 16}
                       textAnchor="middle"
-                      className="fill-muted-foreground text-[10px] font-mono select-none"
+                      className="fill-muted-foreground text-xs font-mono select-none"
                     >
                       {rotuloEixoX}
                     </text>
@@ -436,7 +447,7 @@ export function GraficoEvolutivoResultado({
         {pontoAtivo ? (
           <div
             data-testid="tooltip-ponto-ativo"
-            className="p-3 rounded-xl bg-accent/60 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs transition-all animate-in fade-in-50 duration-200"
+            className="p-3 rounded-xl bg-accent/60 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs transition-colors animate-in fade-in-50 duration-200"
           >
             <div className="flex items-center gap-3">
               <div
@@ -447,9 +458,9 @@ export function GraficoEvolutivoResultado({
                 }`}
               >
                 {pontoAtivo.acerto ? (
-                  <CheckCircle2 className="h-4 w-4" />
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 ) : (
-                  <XCircle className="h-4 w-4" />
+                  <XCircle className="h-4 w-4" aria-hidden="true" />
                 )}
               </div>
               <div>
@@ -458,7 +469,7 @@ export function GraficoEvolutivoResultado({
                 </span>
                 <span className="text-muted-foreground ml-2">
                   {nomeMetricaExibicao}:{" "}
-                  <strong className="text-foreground font-mono">
+                  <strong className="text-foreground font-mono tabular-nums">
                     {pontoAtivo.tempoRespostaSegundos.toFixed(2)}s
                   </strong>
                 </span>
@@ -470,15 +481,15 @@ export function GraficoEvolutivoResultado({
                 variant="outline"
                 className="bg-purple-50 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 flex items-center gap-1.5 w-fit font-medium"
               >
-                <Sliders className="h-3 w-3" />
+                <Sliders className="h-3 w-3 shrink-0" aria-hidden="true" />
                 {pontoAtivo.intervencaoDda.tipoIntervencao}: {pontoAtivo.intervencaoDda.detalhes ?? "Ajuste Dinâmico"}
               </Badge>
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-            <Info className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
-            <span>Passe o mouse ou toque nos pontos do gráfico para inspecionar os detalhes clínicos de cada tentativa.</span>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Info className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" aria-hidden="true" />
+            <span>Passe o mouse, foque pelo teclado ou toque nos pontos do gráfico para inspecionar os detalhes clínicos de cada tentativa.</span>
           </div>
         )}
 
@@ -508,7 +519,7 @@ export function GraficoEvolutivoResultado({
             </div>
           </div>
 
-          <span className="text-2xs text-muted-foreground font-mono">
+          <span className="text-xs text-muted-foreground font-mono tabular-nums">
             Total de {tentativas.length} tentativas analisadas
           </span>
         </div>

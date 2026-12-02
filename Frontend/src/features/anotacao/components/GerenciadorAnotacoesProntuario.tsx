@@ -10,6 +10,8 @@ import { useAnotacaoDraft } from "../hooks/useAnotacaoDraft";
 import { FiltrosAnotacoesClinicas } from "./FiltrosAnotacoesClinicas";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
 import { Button } from "@/shared/components/ui/button";
+import { mapearErroApi } from "@/shared/utils/feedback";
+import { toast } from "sonner";
 import {
   PlusCircle,
   AlertCircle,
@@ -74,6 +76,7 @@ export function GerenciadorAnotacoesProntuario({
   const [anotacoes, setAnotacoes] = useState<AnotacaoClinica[]>([]);
   const [carregando, setCarregando] = useState<boolean>(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [erroCriacao, setErroCriacao] = useState<string | null>(null);
   const [paginaAtual, setPaginaAtual] = useState<number>(1);
 
   const [filtros, setFiltros] = useState<FiltroAnotacaoDTO>({
@@ -81,7 +84,7 @@ export function GerenciadorAnotacoesProntuario({
     incluirInativos: false,
   });
 
-  // Auto-Save Local de Rascunho com debounce de 500ms (Issue #164)
+  // Auto-Save Local de Rascunho com debounce de 500ms
   const {
     draft: novoTexto,
     setDraft: setNovoTexto,
@@ -112,10 +115,10 @@ export function GerenciadorAnotacoesProntuario({
       });
       setAnotacoes(dados);
     } catch (err) {
-      const mensagem =
-        err instanceof Error
-          ? err.message
-          : "Erro ao carregar anotações clínicas do paciente.";
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível carregar as anotações clínicas do paciente.",
+      );
       setErro(mensagem);
     } finally {
       setCarregando(false);
@@ -206,7 +209,7 @@ export function GerenciadorAnotacoesProntuario({
     if (isSubmitting || somenteLeitura || !novoTexto.trim() || !pacienteId) return;
 
     setIsSubmitting(true);
-    setErro(null);
+    setErroCriacao(null);
 
     const dto: CriarAnotacaoDTO = {
       paciente_id: pacienteId,
@@ -218,21 +221,21 @@ export function GerenciadorAnotacoesProntuario({
     try {
       const novaAnotacao = await anotacaoService.criar(dto);
       clearDraft();
-      // Atualização imediata otimista / reativa
       setAnotacoes((prev) => [novaAnotacao, ...prev]);
       setPaginaAtual(1);
+      toast.success("Anotação salva no prontuário.");
     } catch (err) {
-      const mensagem =
-        err instanceof Error
-          ? err.message
-          : "Erro ao salvar anotação clínica. Tente novamente.";
-      setErro(mensagem);
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível salvar a anotação clínica. Tente novamente.",
+      );
+      setErroCriacao(mensagem);
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  // Atualização inline (PATCH)
+  // Atualização inline (PATCH) — erro relançado para exibição inline no Card
   async function handleAtualizarAnotacao(id: string, novoConteudo: string) {
     setIsSubmitting(true);
     try {
@@ -244,53 +247,39 @@ export function GerenciadorAnotacoesProntuario({
           prev.map((item) => (item.id === id ? { ...item, ...atualizada } : item)),
         );
       }
-    } catch (err) {
-      const mensagem =
-        err instanceof Error ? err.message : "Erro ao atualizar anotação clínica.";
-      setErro(mensagem);
+      toast.success("Anotação atualizada.");
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  // Inativação lógica (soft delete)
+  // Inativação lógica (soft delete) — erro relançado para exibição inline no Card
   async function handleInativarAnotacao(id: string) {
     setIsSubmitting(true);
     try {
-      const inativada = await anotacaoService.inativar(id);
-      if (inativada) {
-        setAnotacoes((prev) =>
-          prev.map((item) =>
-            item.id === id
-              ? { ...item, soft_delete: true, status_ativo: false }
-              : item,
-          ),
-        );
-      } else {
-        // Fallback caso retorno direto não venha montado
-        setAnotacoes((prev) =>
-          prev.map((item) =>
-            item.id === id
-              ? { ...item, soft_delete: true, status_ativo: false }
-              : item,
-          ),
-        );
-      }
-    } catch (err) {
-      const mensagem =
-        err instanceof Error ? err.message : "Erro ao inativar anotação clínica.";
-      setErro(mensagem);
+      await anotacaoService.inativar(id);
+      setAnotacoes((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? { ...item, soft_delete: true, status_ativo: false }
+            : item,
+        ),
+      );
+      toast.success("Anotação inativada.");
     } finally {
       setIsSubmitting(false);
     }
   }
+
+  const atualizandoLista = carregando && anotacoes.length > 0;
+  const caracteresRestantes = Math.max(0, limiteCaracteres - novoTexto.length);
 
   return (
     <section
       data-testid="gerenciador-anotacoes-prontuario"
       className={`flex flex-col gap-5 ${className}`}
     >
-      {/* Formulário de Nova Anotação Clínica (RF16, RF21) */}
+      {/* Formulário de Nova Anotação Clínica */}
       {!somenteLeitura && (
         <form
           onSubmit={handleCriarAnotacao}
@@ -299,7 +288,7 @@ export function GerenciadorAnotacoesProntuario({
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-primary font-bold text-sm">
-              <PlusCircle className="h-4 w-4" />
+              <PlusCircle className="h-4 w-4" aria-hidden="true" />
               <span>Nova Anotação Clínica</span>
             </div>
             {sessaoId ? (
@@ -313,24 +302,26 @@ export function GerenciadorAnotacoesProntuario({
             )}
           </div>
 
-          {/* Badge Informativo de Rascunho Restaurado (RF16, Issue #164) */}
+          {/* Badge Informativo de Rascunho Restaurado */}
           {hasRestoredDraft && (
             <div
               data-testid="badge-rascunho-restaurado"
-              className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 text-xs font-medium"
+              className="flex items-center justify-between px-3 py-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 text-xs font-medium"
             >
               <div className="flex items-center gap-1.5">
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Rascunho restaurado</span>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={discardDraft}
-                className="text-2xs underline hover:text-amber-900 dark:hover:text-amber-200 cursor-pointer"
+                className="min-h-11 px-3 text-xs underline text-amber-800 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-200 cursor-pointer"
                 data-testid="botao-descartar-rascunho"
               >
                 Descartar rascunho
-              </button>
+              </Button>
             </div>
           )}
 
@@ -341,31 +332,47 @@ export function GerenciadorAnotacoesProntuario({
             <textarea
               id="nova-anotacao-textarea"
               data-testid="textarea-nova-anotacao"
-              placeholder="Descreva a evolução comportamental, respostas a estímulos, foco atencional ou observações clínicas do paciente..."
+              placeholder="Descreva a evolução comportamental, respostas a estímulos, foco atencional ou observações clínicas do paciente…"
               value={novoTexto}
-              onChange={(e) => setNovoTexto(e.target.value)}
+              onChange={(e) => {
+                setNovoTexto(e.target.value);
+                if (erroCriacao) setErroCriacao(null);
+              }}
               maxLength={limiteCaracteres}
               rows={3}
               disabled={isSubmitting}
+              aria-invalid={Boolean(erroCriacao) || undefined}
               className="w-full rounded-xl border border-input bg-background p-3.5 text-sm text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 resize-y"
             />
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{limiteCaracteres} caracteres restantes</span>
+            <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+              <span data-testid="caracteres-restantes">
+                {caracteresRestantes} caracteres restantes
+              </span>
               <span data-testid="contador-caracteres">
                 {novoTexto.length}/{limiteCaracteres}
               </span>
             </div>
           </div>
 
+          {erroCriacao && (
+            <p
+              role="alert"
+              data-testid="erro-criar-anotacao"
+              className="text-sm text-destructive"
+            >
+              {erroCriacao}
+            </p>
+          )}
+
           <div className="flex items-center justify-between pt-1">
             <div className="flex items-center gap-2">
               {isSavingDraft && (
                 <span
                   data-testid="indicador-salvando-rascunho"
-                  className="text-2xs text-muted-foreground italic flex items-center gap-1"
+                  className="text-xs text-muted-foreground italic flex items-center gap-1"
                 >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Salvando rascunho...
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  Salvando rascunho…
                 </span>
               )}
             </div>
@@ -377,12 +384,12 @@ export function GerenciadorAnotacoesProntuario({
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Salvando no Prontuário...
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
+                  Salvando no Prontuário…
                 </>
               ) : (
                 <>
-                  <Send className="h-4 w-4 mr-2" />
+                  <Send className="h-4 w-4 mr-2" aria-hidden="true" />
                   Salvar Anotação
                 </>
               )}
@@ -391,7 +398,7 @@ export function GerenciadorAnotacoesProntuario({
         </form>
       )}
 
-      {/* Barra de Filtros Longitudinais (RF19) */}
+      {/* Barra de Filtros Longitudinais */}
       <FiltrosAnotacoesClinicas
         filtros={filtros}
         onFiltrosChange={(novosFiltros) => {
@@ -402,21 +409,16 @@ export function GerenciadorAnotacoesProntuario({
         desabilitado={carregando}
       />
 
-      {/* ======================================================================
-          ESTADOS VISUAIS DA LISTAGEM
-          1. Skeleton Loader (Carregando sem CLS)
-          2. Error State (Falha com botão Retry)
-          3. Empty State (Nenhum registro)
-          4. Success State (Lista de CardAnotacaoClinica)
-         ====================================================================== */}
-
       {/* 1. SKELETON LOADER */}
       {carregando && anotacoes.length === 0 && (
         <div
           data-testid="anotacoes-skeleton"
+          role="status"
+          aria-busy="true"
           className="flex flex-col gap-3.5"
           aria-label="Carregando anotações clínicas"
         >
+          <span className="sr-only">Carregando anotações clínicas…</span>
           {[1, 2, 3].map((item) => (
             <div
               key={item}
@@ -445,16 +447,17 @@ export function GerenciadorAnotacoesProntuario({
       {/* 2. ERROR STATE COM RETRY */}
       {erro && !carregando && (
         <div
+          role="alert"
           data-testid="anotacoes-error"
           className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center flex flex-col items-center gap-3 shadow-xs"
         >
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/15 text-destructive">
-            <AlertCircle className="h-6 w-6" />
+            <AlertCircle className="h-6 w-6" aria-hidden="true" />
           </div>
           <div className="flex flex-col gap-1">
-            <h4 className="font-bold text-sm text-destructive">
+            <h3 className="font-bold text-sm text-destructive">
               Falha ao Carregar Anotações
-            </h4>
+            </h3>
             <p className="text-xs text-muted-foreground max-w-md">{erro}</p>
           </div>
           <Button
@@ -465,7 +468,7 @@ export function GerenciadorAnotacoesProntuario({
             className="min-h-11 min-w-11 px-4 cursor-pointer mt-1"
             data-testid="botao-retry-anotacoes"
           >
-            <RotateCcw className="h-4 w-4 mr-2" />
+            <RotateCcw className="h-4 w-4 mr-2" aria-hidden="true" />
             Tentar Novamente
           </Button>
         </div>
@@ -478,12 +481,12 @@ export function GerenciadorAnotacoesProntuario({
           className="rounded-2xl border border-dashed border-border bg-card/40 p-8 text-center flex flex-col items-center gap-3 shadow-xs"
         >
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-            <FolderOpen className="h-6 w-6" />
+            <FolderOpen className="h-6 w-6" aria-hidden="true" />
           </div>
           <div className="flex flex-col gap-1">
-            <h4 className="font-bold text-sm text-foreground">
+            <h3 className="font-bold text-sm text-foreground">
               Nenhuma anotação encontrada
-            </h4>
+            </h3>
             <p className="text-xs text-muted-foreground max-w-sm">
               Não há anotações registradas para este paciente ou correspondentes aos filtros aplicados.
             </p>
@@ -492,8 +495,13 @@ export function GerenciadorAnotacoesProntuario({
       )}
 
       {/* 4. SUCCESS STATE (Lista de Anotações Paginada) */}
-      {!carregando && !erro && anotacoesFiltradas.length > 0 && (
-        <div className="flex flex-col gap-4">
+      {(!carregando || atualizandoLista) && !erro && anotacoesFiltradas.length > 0 && (
+        <div
+          aria-busy={atualizandoLista || undefined}
+          className={`flex flex-col gap-4 transition-opacity ${
+            atualizandoLista ? "opacity-60" : ""
+          }`}
+        >
           <div
             data-testid="anotacoes-lista"
             className="flex flex-col gap-3.5"
@@ -516,7 +524,7 @@ export function GerenciadorAnotacoesProntuario({
           >
             <span
               data-testid="indicador-itens-paginacao"
-              className="text-xs font-medium text-muted-foreground"
+              className="text-xs font-medium text-muted-foreground tabular-nums"
             >
               Exibindo {itemInicioExibido}–{itemFimExibido} de {totalItens} anotações
             </span>
@@ -531,13 +539,13 @@ export function GerenciadorAnotacoesProntuario({
                 data-testid="botao-pagina-anterior"
                 className="min-h-11 min-w-11 px-3.5 font-semibold text-xs flex items-center gap-1 cursor-pointer"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Anterior</span>
               </Button>
 
               <span
                 data-testid="indicador-pagina-atual"
-                className="text-xs font-bold text-foreground px-2"
+                className="text-xs font-bold text-foreground px-2 tabular-nums"
               >
                 Página {paginaAtual} de {totalPaginas}
               </span>
@@ -554,7 +562,7 @@ export function GerenciadorAnotacoesProntuario({
                 className="min-h-11 min-w-11 px-3.5 font-semibold text-xs flex items-center gap-1 cursor-pointer"
               >
                 <span>Próximo</span>
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>

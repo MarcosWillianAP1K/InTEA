@@ -28,7 +28,10 @@ export function useSessionSync(
   const { leaveOnUnmount = false } = options;
 
   const sessionToken = useSessionStore((state) => state.pareamento?.sessionToken);
-  const status = useSessionStore((state) => state.status);
+  const statusAtual = useSessionStore((state) => state.status);
+  const statusAnterior = useSessionStore((state) => state.statusAnterior);
+  // Erro transitório não deve derrubar a sala: vale o estado anterior ao erro.
+  const status = statusAtual === "erro" ? (statusAnterior ?? "ocioso") : statusAtual;
   const confirmarConexao = useSessionStore((state) => state.confirmarConexaoDispositivo);
   const notificarDesconexao = useSessionStore((state) => state.notificarDesconexaoDispositivo);
   const setErro = useSessionStore((state) => state.setErro);

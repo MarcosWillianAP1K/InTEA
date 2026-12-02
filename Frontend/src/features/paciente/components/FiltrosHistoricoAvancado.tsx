@@ -175,15 +175,15 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
             onClick={handleLimparFiltros}
             disabled={isLoading}
             data-testid="btn-resetar-filtros"
-            className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer min-h-11"
+            className="min-h-11 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="h-3 w-3" />
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />
             <span>Restaurar Padrão (30d)</span>
           </Button>
         )}
       </div>
 
-      {/* Grade de Botões de Período Rápido (RNF07: Alvos de Toque >= 44x44px) */}
+      {/* Grade de Botões de Período Rápido */}
       <div
         role="group"
         aria-label="Seleção rápida de período de análise"
@@ -193,32 +193,33 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
           const isAtivo = periodoAtivo === opcao.id;
 
           return (
-            <button
+            <Button
               key={opcao.id}
               type="button"
+              variant={isAtivo ? "default" : "outline"}
               disabled={isLoading}
               onClick={() => handleSelecionarPeriodo(opcao)}
               aria-pressed={isAtivo}
               data-testid={`btn-periodo-${opcao.id}`}
               className={cn(
-                "inline-flex items-center justify-center px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer min-h-11 min-w-11 border select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed",
+                "px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors duration-150 cursor-pointer min-h-11 min-w-11 select-none",
                 isAtivo
                   ? "bg-primary text-primary-foreground border-primary shadow-xs font-bold"
                   : "bg-muted/30 text-foreground/80 border-border/80 hover:bg-muted/70 hover:text-foreground",
               )}
             >
               <span>{opcao.label}</span>
-            </button>
+            </Button>
           );
         })}
       </div>
 
-      {/* Seletor de Especialista da Equipe Multidisciplinar (Issue #187, RF18, RF19) */}
+      {/* Seletor de Especialista da Equipe Multidisciplinar */}
       {especialistas && especialistas.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-border/60">
           <label
             htmlFor="filtro-especialista-responsavel"
-            className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5 shrink-0"
+            className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 shrink-0"
           >
             <UserCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             <span>Especialista Responsável:</span>
@@ -234,7 +235,7 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
             }
             disabled={isLoading}
             data-testid="select-filtro-especialista"
-            className="min-h-11 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer flex-1 max-w-md"
+            className="min-h-11 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary transition-colors cursor-pointer flex-1 max-w-md"
             aria-label="Filtrar por Especialista Responsável"
           >
             <option value="">Todas as Sessões da Equipe Multidisciplinar</option>
@@ -247,7 +248,7 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
         </div>
       )}
 
-      {/* Painel Expansível de Intervalo Personalizado (RF19) */}
+      {/* Painel Expansível de Intervalo Personalizado */}
       {isPersonalizadoAtivo && (
         <form
           onSubmit={handleAplicarPersonalizado}
@@ -257,9 +258,9 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
           <div className="flex flex-col gap-1.5 flex-1 min-w-40">
             <label
               htmlFor="filtro-data-inicio"
-              className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1"
+              className="text-xs font-semibold text-muted-foreground flex items-center gap-1"
             >
-              <Calendar className="h-3 w-3 text-primary" />
+              <Calendar className="h-3 w-3 text-primary" aria-hidden="true" />
               <span>Data Inicial</span>
             </label>
             <input
@@ -269,16 +270,16 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
               onChange={(e) => setDataInicioInput(e.target.value)}
               disabled={isLoading}
               data-testid="input-data-inicio"
-              className="min-h-11 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+              className="min-h-11 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary transition-colors"
             />
           </div>
 
           <div className="flex flex-col gap-1.5 flex-1 min-w-40">
             <label
               htmlFor="filtro-data-fim"
-              className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1"
+              className="text-xs font-semibold text-muted-foreground flex items-center gap-1"
             >
-              <Calendar className="h-3 w-3 text-primary" />
+              <Calendar className="h-3 w-3 text-primary" aria-hidden="true" />
               <span>Data Final</span>
             </label>
             <input
@@ -288,7 +289,7 @@ export const FiltrosHistoricoAvancado: React.FC<FiltrosHistoricoAvancadoProps> =
               onChange={(e) => setDataFimInput(e.target.value)}
               disabled={isLoading}
               data-testid="input-data-fim"
-              className="min-h-11 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+              className="min-h-11 px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary transition-colors"
             />
           </div>
 

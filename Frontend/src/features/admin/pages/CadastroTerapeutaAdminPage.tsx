@@ -16,6 +16,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Badge } from "@/shared/components/ui/badge";
 import { Skeleton } from "@/shared/components/ui/skeleton";
+import { mapearErroApi } from "@/shared/utils/feedback";
 import {
   clinicaAdminService,
   type ClinicaAdminItem,
@@ -91,11 +92,11 @@ export function CadastroTerapeutaAdminPage() {
       });
       setClinicas(lista || []);
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : "Não foi possível carregar a lista de clínicas.";
-      setErroClinicas(msg);
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível carregar a lista de clínicas.",
+      );
+      setErroClinicas(mensagem);
     } finally {
       setCarregandoClinicas(false);
     }
@@ -116,11 +117,11 @@ export function CadastroTerapeutaAdminPage() {
         setClinicas(lista || []);
       } catch (err) {
         if (!ativo) return;
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : "Não foi possível carregar a lista de clínicas.";
-        setErroClinicas(msg);
+        const { mensagem } = mapearErroApi(
+          err,
+          "Não foi possível carregar a lista de clínicas.",
+        );
+        setErroClinicas(mensagem);
       } finally {
         if (ativo) {
           setCarregandoClinicas(false);
@@ -215,12 +216,11 @@ export function CadastroTerapeutaAdminPage() {
       toast.success("Terapeuta cadastrado.");
       navigate("/admin/auditoria");
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : "Não foi possível cadastrar o terapeuta.";
-      setErroEnvio(msg);
-      toast.error(msg);
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível cadastrar o terapeuta.",
+      );
+      setErroEnvio(mensagem);
     } finally {
       setSubmitting(false);
     }
@@ -590,12 +590,12 @@ export function CadastroTerapeutaAdminPage() {
           >
             {submitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Cadastrando...</span>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Cadastrando…</span>
               </>
             ) : (
               <>
-                <UserPlus className="h-4 w-4" />
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
                 <span>Cadastrar terapeuta</span>
               </>
             )}

@@ -6,6 +6,7 @@ import { SeletorJogoHistorico } from "../components/SeletorJogoHistorico";
 import { FiltrosHistoricoAvancado } from "../components/FiltrosHistoricoAvancado";
 import { LinhaDoTempoSessoes } from "../components/LinhaDoTempoSessoes";
 import { pacienteService } from "../services/paciente.service";
+import { sessaoService } from "@/features/sessao/services/sessao.service";
 import {
   MOCK_HISTORICO_ENGAJAMENTO_GERAL,
   MOCK_CATALOGO_JOGOS_PACIENTE,
@@ -368,6 +369,36 @@ describe("Sprint 11 — Página Mestre e Componentes do Histórico do Paciente (
           expect.objectContaining({ signal: expect.any(AbortSignal) }),
         );
       });
+    });
+
+    it("deve exibir aviso não bloqueante com 'Tentar novamente' quando dados parciais falharem", async () => {
+      vi.mocked(pacienteService.buscarPorId).mockResolvedValue(pacienteMock as any);
+      vi.mocked(pacienteService.buscarHistoricoGeral).mockResolvedValue({
+        engajamento: MOCK_HISTORICO_ENGAJAMENTO_GERAL,
+        jogos: MOCK_CATALOGO_JOGOS_PACIENTE,
+      });
+      vi.mocked(pacienteService.buscarHistoricoJogo).mockResolvedValue(
+        MOCK_HISTORICO_JOGO_COMPLETO,
+      );
+      vi.spyOn(sessaoService, "listar").mockRejectedValueOnce(
+        new Error("Falha parcial de sessões"),
+      );
+
+      render(
+        <MemoryRouter initialEntries={["/pacientes/pac-001/historico"]}>
+          <Routes>
+            <Route path="/pacientes/:id/historico" element={<HistoricoPacientePage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const aviso = await screen.findByTestId("aviso-dados-parciais-historico");
+      expect(aviso.textContent).toContain(
+        "Alguns dados não puderam ser carregados.",
+      );
+      expect(
+        screen.getByTestId("btn-retry-dados-parciais-historico"),
+      ).toBeDefined();
     });
   });
 });

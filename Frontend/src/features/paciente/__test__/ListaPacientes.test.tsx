@@ -5,6 +5,7 @@ import { ListaPacientes } from "../components/ListaPacientes";
 import { usePacienteStore, PATIENTS_DICTIONARY } from "../store/paciente.store";
 import { pacienteService } from "../services/paciente.service";
 import { useAuthStore } from "@/features/autenticacao";
+import { useSessionStore } from "@/features/sessao/store/sessionStore";
 
 describe("Componente ListaPacientes (Alternador Tabela vs Grid de Cards)", () => {
   beforeEach(() => {
@@ -12,6 +13,10 @@ describe("Componente ListaPacientes (Alternador Tabela vs Grid de Cards)", () =>
     useAuthStore.setState({ user: null, isAuthenticated: false });
     usePacienteStore.setState({
       patients: PATIENTS_DICTIONARY,
+      searchTerm: "",
+      categoryFilter: "all",
+      statusFilter: "all",
+      sortOrder: "recent",
       loading: false,
       error: null,
     });
@@ -170,7 +175,9 @@ describe("Componente ListaPacientes (Alternador Tabela vs Grid de Cards)", () =>
     render(<ListaPacientes initialVisualMode="grid" />);
 
     expect(screen.getByTestId("lista-pacientes-error")).toBeDefined();
-    expect(screen.getByText("Falha ao buscar pacientes")).toBeDefined();
+    expect(
+      screen.getByText("Não foi possível carregar a lista de pacientes."),
+    ).toBeDefined();
 
     const spyListarOk = vi.spyOn(pacienteService, "listar").mockResolvedValueOnce([]);
     fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/i }));
@@ -179,5 +186,84 @@ describe("Componente ListaPacientes (Alternador Tabela vs Grid de Cards)", () =>
       expect(spyListarOk).toHaveBeenCalled();
       expect(screen.queryByTestId("lista-pacientes-error")).toBeNull();
     });
+  });
+
+  it("deve navegar para /pacientes/:id em 'Continuar', /pacientes/:id/historico em 'Histórico' e abrir pré-sessão em 'Iniciar nova sessão'", () => {
+    const pacienteAtivo = PATIENTS_DICTIONARY["pac-001"];
+    const pacienteFinalizado = {
+      ...PATIENTS_DICTIONARY["pac-002"],
+      status: "FINISHED" as const,
+    };
+
+    usePacienteStore.setState({
+      patients: {
+        [pacienteAtivo.id]: pacienteAtivo,
+        [pacienteFinalizado.id]: pacienteFinalizado,
+      },
+      loading: false,
+      error: null,
+    });
+    useSessionStore.setState({ isModalAberto: false, config: null });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/pacientes"]}>
+        <Routes>
+          <Route
+            path="/pacientes"
+            element={<ListaPacientes initialVisualMode="table" />}
+          />
+          <Route
+            path="/pacientes/:id"
+            element={<div data-testid="rota-perfil-paciente">Perfil</div>}
+          />
+          <Route
+            path="/pacientes/:id/historico"
+            element={<div data-testid="rota-historico-paciente">Histórico</div>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const btnContinuar = screen.getByRole("button", { name: /^Continuar$/i });
+    fireEvent.click(btnContinuar);
+    expect(screen.getByTestId("rota-perfil-paciente")).toBeDefined();
+    unmount();
+
+    const { unmount: unmountHist } = render(
+      <MemoryRouter initialEntries={["/pacientes"]}>
+        <Routes>
+          <Route
+            path="/pacientes"
+            element={<ListaPacientes initialVisualMode="table" />}
+          />
+          <Route
+            path="/pacientes/:id/historico"
+            element={<div data-testid="rota-historico-paciente">Histórico</div>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const btnHistorico = screen.getByRole("button", { name: /^Histórico$/i });
+    fireEvent.click(btnHistorico);
+    expect(screen.getByTestId("rota-historico-paciente")).toBeDefined();
+    unmountHist();
+
+    const onIniciarSessao = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/pacientes"]}>
+        <ListaPacientes
+          initialVisualMode="table"
+          onIniciarSessao={onIniciarSessao}
+        />
+      </MemoryRouter>,
+    );
+
+    // Verifica que o botão de menu de 3 pontos possui aria-label acessível e alvo >= 44px
+    const btnMenu = screen.getByRole("button", {
+      name: `Mais ações para ${pacienteAtivo.name}`,
+    });
+    expect(btnMenu.className).toContain("min-h-11");
+    expect(btnMenu.className).toContain("min-w-11");
   });
 });

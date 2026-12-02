@@ -45,7 +45,7 @@ export function NavHeader() {
                 alt="InTEA"
                 className={cn(
                   "h-20 w-20 object-contain transition-opacity",
-                  "group-hover/logo:opacity-0"
+                  "group-hover/logo:opacity-0 group-focus-within/logo:opacity-0 max-md:opacity-0 [@media(hover:none)]:opacity-0"
                 )}
               />
             )}
@@ -53,7 +53,7 @@ export function NavHeader() {
             {isCollapsed && (
               <SidebarTrigger
                 aria-label="Expandir barra lateral"
-                className="absolute inset-0 h-full w-full opacity-0 transition-opacity group-hover/logo:opacity-100"
+                className="absolute inset-0 min-h-11 min-w-11 h-full w-full opacity-0 transition-opacity group-hover/logo:opacity-100 focus-visible:opacity-100 max-md:opacity-100 [@media(hover:none)]:opacity-100"
               />
             )}
           </div>

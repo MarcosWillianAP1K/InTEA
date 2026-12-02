@@ -31,6 +31,11 @@ import {
 } from "./FormularioContextoDDA";
 import { Badge } from "@/shared/components/ui/badge";
 import { toast } from "sonner";
+import { mapearErroApi, notificarErro } from "@/shared/utils/feedback";
+import {
+  usePinCountdown,
+  formatarMinutosSegundos,
+} from "@/features/sessao/hooks/usePinCountdown";
 import {
   AlertCircle,
   Brain,
@@ -119,7 +124,14 @@ function SafeNavigateHandler({ to }: { to: string | null }) {
   return <NavigateExec to={to} />;
 }
 
+const MENSAGEM_ERRO_SESSAO_PADRAO =
+  "Não foi possível criar a sessão no servidor. Tente novamente.";
+
 function extrairMensagemErroSessao(err: unknown): string {
+  const traduzido = mapearErroApi(err, MENSAGEM_ERRO_SESSAO_PADRAO);
+  // Rede, timeout e 5xx nunca expõem texto técnico do servidor.
+  if (traduzido.recuperavel) return traduzido.mensagem;
+
   if (err && typeof err === "object") {
     const erroObj = err as {
       status?: number;
@@ -146,11 +158,8 @@ function extrairMensagemErroSessao(err: unknown): string {
     if (status === 400) {
       return "Dados inválidos para iniciar a sessão. Verifique o jogo e o paciente selecionados.";
     }
-    if (erroObj.message && typeof erroObj.message === "string") {
-      return erroObj.message;
-    }
   }
-  return "Não foi possível criar a sessão no servidor. Tente novamente.";
+  return traduzido.mensagem;
 }
 
 /**
@@ -158,14 +167,25 @@ function extrairMensagemErroSessao(err: unknown): string {
  */
 export function ModalPreSessao() {
   // Sincronização em tempo real entre WebSocket e store global (sem expulsar a sala ao navegar para o Cockpit)
-  useSessionSync({ leaveOnUnmount: false });
+  const socket = useSessionSync({ leaveOnUnmount: false });
 
   const isModalAberto = useSessionStore((state) => state.isModalAberto);
   const status = useSessionStore((state) => state.status);
+  const statusAnterior = useSessionStore((state) => state.statusAnterior);
+  const expirarToken = useSessionStore((state) => state.expirarToken);
   const config = useSessionStore((state) => state.config);
   const pareamento = useSessionStore((state) => state.pareamento);
   const sessaoId = useSessionStore((state) => state.sessaoId);
   const erro = useSessionStore((state) => state.erro);
+
+  // Um erro transitório (falha ao iniciar, queda de socket) não pode travar o fluxo:
+  // o estado anterior ao erro continua valendo para liberar nova tentativa.
+  const statusEfetivo = status === "erro" ? (statusAnterior ?? "ocioso") : status;
+  const segundosRestantes = usePinCountdown(
+    pareamento?.expiraEm,
+    statusEfetivo === "aguardando_pareamento",
+    expirarToken,
+  );
 
   const fecharModal = useSessionStore((state) => state.fecharModal);
   const selecionarPaciente = useSessionStore((state) => state.selecionarPaciente);
@@ -187,6 +207,9 @@ export function ModalPreSessao() {
   const capacidadesRef = useRef<CapacidadesJogo>(CAPACIDADES_PADRAO);
   const [carregandoCapacidades, setCarregandoCapacidades] = useState(false);
   const [erroManifesto, setErroManifesto] = useState<string | null>(null);
+  const [erroJogos, setErroJogos] = useState(false);
+  const [tentativaJogos, setTentativaJogos] = useState(0);
+  const [avisoContexto, setAvisoContexto] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [criandoSessao, setCriandoSessao] = useState(false);
   const [iniciando, setIniciando] = useState(false);
@@ -203,6 +226,7 @@ export function ModalPreSessao() {
   useEffect(() => {
     if (isModalAberto) {
       let isMounted = true;
+      setErroJogos(false);
       void jogosService
         .listar()
         .then((res) => {
@@ -221,12 +245,14 @@ export function ModalPreSessao() {
             selecionarJogo(formatados[0]);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (isMounted) setErroJogos(true);
+        });
       return () => {
         isMounted = false;
       };
     }
-  }, [isModalAberto, config?.jogoId, selecionarJogo]);
+  }, [isModalAberto, config?.jogoId, selecionarJogo, tentativaJogos]);
 
   // Carrega capacidades declaradas no manifesto do jogo selecionado e reconcilia a seleção atual
   useEffect(() => {
@@ -330,6 +356,7 @@ export function ModalPreSessao() {
     if (!isModalAberto || !pacienteId || pacienteId === "modo-livre") return;
 
     let isMounted = true;
+    setAvisoContexto(null);
     async function carregarContextoSugerido(idPaciente: string) {
       try {
         const sugerido = await sessaoService.obterContextoSugerido(idPaciente);
@@ -375,7 +402,12 @@ export function ModalPreSessao() {
           objetivoClinico: objetivoFinal,
         });
       } catch {
-        // Preserva os parâmetros já configurados localmente
+        // Preserva os parâmetros já configurados e avisa que o contexto do paciente não foi aplicado
+        if (isMounted) {
+          setAvisoContexto(
+            "Não foi possível carregar o contexto sugerido deste paciente. Revise estresse, gatilhos e objetivo antes de gerar o código.",
+          );
+        }
       }
     }
 
@@ -438,9 +470,7 @@ export function ModalPreSessao() {
     const jogoId = config.jogoId;
 
     if (!jogoId) {
-      const msg = "Selecione um jogo antes de gerar o código de pareamento.";
-      setErro(msg);
-      toast.error(msg);
+      setErro("Selecione um jogo antes de gerar o código de pareamento.");
       return;
     }
 
@@ -485,9 +515,7 @@ export function ModalPreSessao() {
         tempoValidadeSegundos: 900,
       });
     } catch (err: unknown) {
-      const msg = extrairMensagemErroSessao(err);
-      setErro(msg);
-      toast.error(msg);
+      setErro(extrairMensagemErroSessao(err));
     } finally {
       setCriandoSessao(false);
     }
@@ -577,27 +605,64 @@ export function ModalPreSessao() {
         `Intervenção clínica iniciada com "${config.jogoTitulo || "Jogo"}"!`
       );
     } catch (err: unknown) {
-      const msg = extrairMensagemErroSessao(err);
-      setErro(msg);
-      toast.error(msg);
+      setErro(extrairMensagemErroSessao(err));
     } finally {
       setIniciando(false);
     }
   }
 
-  /** Cancels pre-session flow and releases allocated room resources. */
+  /** Cancela no servidor a sessão que aguardava pareamento; falhas viram aviso com nova tentativa. */
+  async function cancelarSessaoPendente(id: string) {
+    try {
+      await sessaoService.cancelarSessao(id, "Pré-sessão cancelada pelo terapeuta");
+    } catch (err: unknown) {
+      notificarErro(err, {
+        fallback: "Não foi possível cancelar a sessão pendente no servidor.",
+        onRetry: () => void cancelarSessaoPendente(id),
+      });
+    }
+  }
+
+  /**
+   * Cancela o fluxo de pré-sessão: sai da sala, limpa o estado local, fecha o modal
+   * e cancela no backend a sessão já criada (evita sessão órfã em aguardando_pareamento).
+   * Também é o caminho de ESC/X/clique fora do modal.
+   */
   function handleCancelar() {
+    const pendente = sessaoId && statusEfetivo !== "em_andamento" ? sessaoId : null;
+
     if (pareamento?.sessionToken) {
       SessionSocketManager.getInstance().sairSala(pareamento.sessionToken);
     }
     cancelarSessao("Sessão cancelada pelo terapeuta");
+    setSessaoId(null);
     fecharModal();
     toast.info("Configuração de sessão cancelada.");
+
+    if (pendente) void cancelarSessaoPendente(pendente);
+  }
+
+  /** Código expirou: cancela a sessão pendente e gera um novo código sem sair do modal. */
+  async function handleGerarNovoCodigo() {
+    if (criandoSessao) return;
+    const anterior = sessaoId;
+    if (pareamento?.sessionToken) {
+      SessionSocketManager.getInstance().sairSala(pareamento.sessionToken);
+    }
+    setSessaoId(null);
+    if (anterior) void cancelarSessaoPendente(anterior);
+    await handleCriarSessaoEPareamento();
+  }
+
+  /** Fechar pelo X/ESC equivale a cancelar, exceto enquanto uma requisição está em andamento. */
+  function handleOpenChange(aberto: boolean) {
+    if (aberto || criandoSessao || iniciando) return;
+    handleCancelar();
   }
 
   if (!config) return null;
 
-  const isPareado = status === "pareado" || status === "em_andamento";
+  const isPareado = statusEfetivo === "pareado" || statusEfetivo === "em_andamento";
   const temPaciente =
     Boolean(config.pacienteId) ||
     Boolean(config.pacienteNome) ||
@@ -608,7 +673,7 @@ export function ModalPreSessao() {
   return (
     <>
       <SafeNavigateHandler to={destinoNavegacao} />
-      <Dialog open={isModalAberto} onOpenChange={(open) => !open && fecharModal()}>
+      <Dialog open={isModalAberto} onOpenChange={handleOpenChange}>
         <DialogContent
           data-testid="modal-pre-sessao"
           className="sm:max-w-145 p-0 gap-0 overflow-hidden rounded-2xl bg-card text-card-foreground border border-border shadow-2xl max-h-[90vh] overflow-y-auto"
@@ -626,6 +691,23 @@ export function ModalPreSessao() {
 
             <div className="flex flex-col gap-5 mt-6">
               {/* SEÇÃO 0: Seleção de Jogo Terapêutico */}
+              {jogosDisponiveis.length === 0 && erroJogos && (
+                <div
+                  role="alert"
+                  data-testid="erro-lista-jogos"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                >
+                  <span>Não foi possível carregar a lista de jogos.</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setTentativaJogos((n) => n + 1)}
+                    className="min-h-11 text-xs"
+                  >
+                    Tentar novamente
+                  </Button>
+                </div>
+              )}
               {jogosDisponiveis.length > 0 && (
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between">
@@ -657,7 +739,7 @@ export function ModalPreSessao() {
                         data-testid="select-jogo-pre-sessao"
                         className="w-full h-10 bg-card border-border"
                       >
-                        <SelectValue placeholder="Selecione o jogo..." />
+                        <SelectValue placeholder="Selecione o jogo…" />
                       </SelectTrigger>
                       <SelectContent>
                         {jogosDisponiveis.map((j) => (
@@ -709,7 +791,7 @@ export function ModalPreSessao() {
                       data-testid="select-paciente-pre-sessao"
                       className="w-full h-10 bg-card border-border"
                     >
-                      <SelectValue placeholder="Selecione o paciente..." />
+                      <SelectValue placeholder="Selecione o paciente…" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="modo-livre">
@@ -766,6 +848,16 @@ export function ModalPreSessao() {
                         <span className="wrap-break-word">{erroManifesto}</span>
                       </div>
                     )}
+                    {avisoContexto && (
+                      <div
+                        role="status"
+                        data-testid="aviso-contexto-sugerido"
+                        className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground"
+                      >
+                        <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
+                        <span className="wrap-break-word">{avisoContexto}</span>
+                      </div>
+                    )}
                     <FormularioContextoDDA
                       nivelEstresse={nivelEstresse}
                       onNivelEstresseChange={handleNivelEstresseChange}
@@ -814,7 +906,7 @@ export function ModalPreSessao() {
                         {criandoSessao ? (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Gerando código...</span>
+                            <span>Gerando código…</span>
                           </>
                         ) : (
                           <>
@@ -844,6 +936,7 @@ export function ModalPreSessao() {
                             onClick={() => void handleCopiarPIN()}
                             className="h-12 w-12 rounded-xl shrink-0 border-border bg-card hover:bg-accent cursor-pointer"
                             title="Copiar Código"
+                            aria-label="Copiar código de pareamento"
                           >
                             {copiado ? (
                               <Check className="h-5 w-5 text-emerald-600" />
@@ -854,21 +947,63 @@ export function ModalPreSessao() {
                         </div>
                       </div>
 
-                      <div className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-medium transition-all bg-card border-border">
-                        {status === "aguardando_pareamento" || status === "configurando" ? (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="w-full flex flex-col items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-medium bg-card border-border"
+                      >
+                        {statusEfetivo === "aguardando_pareamento" || statusEfetivo === "configurando" ? (
                           <>
-                            <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                            <span className="text-muted-foreground">
-                              Aguardando tablet conectar...
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+                              <span className="text-muted-foreground">
+                                Aguardando tablet conectar…
+                              </span>
+                            </div>
+                            {segundosRestantes !== null && (
+                              <span
+                                data-testid="validade-codigo"
+                                className="text-xs text-muted-foreground tabular-nums"
+                              >
+                                Código válido por {formatarMinutosSegundos(segundosRestantes)}
+                              </span>
+                            )}
+                            {(socket.status === "reconectando" || socket.status === "erro") && (
+                              <span
+                                data-testid="aviso-conexao-tempo-real"
+                                className="text-xs text-amber-700 dark:text-amber-400"
+                              >
+                                Conexão em tempo real instável. Tentando reconectar…
+                              </span>
+                            )}
+                          </>
+                        ) : statusEfetivo === "expirada" ? (
+                          <>
+                            <span className="text-destructive font-semibold">Código expirado.</span>
+                            <Button
+                              type="button"
+                              data-testid="btn-gerar-novo-codigo"
+                              disabled={criandoSessao}
+                              onClick={() => void handleGerarNovoCodigo()}
+                              className="min-h-11 px-4 text-xs font-bold gap-2 rounded-xl cursor-pointer"
+                            >
+                              {criandoSessao ? (
+                                <>
+                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                  <span>Gerando código…</span>
+                                </>
+                              ) : (
+                                <span>Gerar novo código</span>
+                              )}
+                            </Button>
                           </>
                         ) : isPareado ? (
-                          <>
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
                             <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                               Dispositivo Conectado com Sucesso!
                             </span>
-                          </>
+                          </div>
                         ) : (
                           <span className="text-muted-foreground">Pronto para parear</span>
                         )}
@@ -926,7 +1061,7 @@ export function ModalPreSessao() {
               {iniciando ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Iniciando...</span>
+                  <span>Iniciando…</span>
                 </>
               ) : (
                 <>

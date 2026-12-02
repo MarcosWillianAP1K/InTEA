@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import {
   Play,
@@ -5,6 +6,7 @@ import {
   Flag,
   Brain,
   FileText,
+  Loader2,
 } from "lucide-react";
 
 export interface ControlesClinicosProps {
@@ -17,13 +19,8 @@ export interface ControlesClinicosProps {
   onAbrirAnotacoes?: () => void;
   isModoLivre?: boolean;
   desabilitado?: boolean;
+  ocupado?: boolean;
 }
-
-/**
- * ============================================================================
- * COMPONENTE: ControlesClinicos (Front-end 1 — Hermeson Alves / Card 3.2)
- * ============================================================================
- */
 
 /**
  * Immediate clinical intervention panel for the active session.
@@ -40,7 +37,34 @@ export function ControlesClinicos({
   onAbrirAnotacoes,
   isModoLivre = false,
   desabilitado = false,
+  ocupado = false,
 }: ControlesClinicosProps) {
+  const [acaoAcionada, setAcaoAcionada] = useState<"pausa" | number | null>(null);
+
+  useEffect(() => {
+    if (!ocupado) {
+      setAcaoAcionada(null);
+    }
+  }, [ocupado]);
+
+  const handlePausar = () => {
+    setAcaoAcionada("pausa");
+    onPausar();
+  };
+
+  const handleRetomar = () => {
+    setAcaoAcionada("pausa");
+    onRetomar();
+  };
+
+  const handleAjustarDda = (nivel: number) => {
+    setAcaoAcionada(nivel);
+    onAjustarDda(nivel);
+  };
+
+  const controlesBloqueados = desabilitado || ocupado;
+  const spinnerNaPausa = ocupado && (acaoAcionada === "pausa" || acaoAcionada === null);
+
   return (
     <div
       data-testid="painel-controles-clinicos"
@@ -53,11 +77,15 @@ export function ControlesClinicos({
             type="button"
             data-testid="botao-retomar"
             variant="default"
-            disabled={desabilitado}
-            onClick={onRetomar}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl px-5 py-2.5 min-h-11 shadow-xs cursor-pointer transition-all"
+            disabled={controlesBloqueados}
+            onClick={handleRetomar}
+            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl px-5 py-2.5 min-h-11 shadow-xs cursor-pointer transition-colors"
           >
-            <Play className="h-4 w-4 fill-current" />
+            {spinnerNaPausa ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+            )}
             <span>Retomar Jogo</span>
           </Button>
         ) : (
@@ -65,16 +93,20 @@ export function ControlesClinicos({
             type="button"
             data-testid="botao-pausar"
             variant="outline"
-            disabled={desabilitado}
-            onClick={onPausar}
-            className="flex items-center gap-2 border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-200 hover:bg-amber-100 font-semibold text-xs rounded-xl px-5 py-2.5 min-h-11 shadow-xs cursor-pointer transition-all"
+            disabled={controlesBloqueados}
+            onClick={handlePausar}
+            className="flex items-center gap-2 border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-200 hover:bg-amber-100 font-semibold text-xs rounded-xl px-5 py-2.5 min-h-11 shadow-xs cursor-pointer transition-colors"
           >
-            <Pause className="h-4 w-4" />
+            {spinnerNaPausa ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Pause className="h-4 w-4" aria-hidden="true" />
+            )}
             <span>Pausar Jogo</span>
           </Button>
         )}
 
-        <span className="text-2xs text-muted-foreground hidden md:inline">
+        <span className="text-xs text-muted-foreground hidden md:inline">
           {isPausado ? "Sessão congelada no tablet" : "Executando em tempo real"}
         </span>
       </div>
@@ -82,28 +114,36 @@ export function ControlesClinicos({
       {/* Grupo 2: Modulação de Dificuldade DDA */}
       <div className="flex items-center gap-3 border-y sm:border-y-0 sm:border-x border-border py-2 sm:py-0 sm:px-6">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Brain className="h-4 w-4 text-primary" />
+          <Brain className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
           <span>Dificuldade DDA:</span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1" role="group" aria-label="Nível de dificuldade DDA">
           {[1, 2, 3, 4, 5].map((nivel) => {
             const isAtivo = nivelDda === nivel;
+            const spinnerNesteDda = ocupado && acaoAcionada === nivel;
             return (
-              <button
+              <Button
                 key={nivel}
                 type="button"
+                variant={isAtivo ? "default" : "ghost"}
                 data-testid={`btn-dda-${nivel}`}
-                disabled={desabilitado}
-                onClick={() => onAjustarDda(nivel)}
-                className={`min-w-11 min-h-11 rounded-xl text-xs font-bold transition-all flex items-center justify-center cursor-pointer disabled:cursor-not-allowed ${
+                aria-pressed={isAtivo}
+                aria-label={`Nível DDA ${nivel}`}
+                disabled={controlesBloqueados}
+                onClick={() => handleAjustarDda(nivel)}
+                className={`min-w-11 min-h-11 p-0 rounded-xl text-xs font-bold tabular-nums transition-colors flex items-center justify-center cursor-pointer disabled:cursor-not-allowed ${
                   isAtivo
-                    ? "bg-primary text-primary-foreground shadow-xs scale-105"
+                    ? "bg-primary text-primary-foreground shadow-xs"
                     : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
-                {nivel}
-              </button>
+                {spinnerNesteDda ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  nivel
+                )}
+              </Button>
             );
           })}
         </div>
@@ -122,9 +162,9 @@ export function ControlesClinicos({
               ? "Partidas em Modo Livre não registram anotações no prontuário"
               : "Anotações Clínicas da Sessão"
           }
-          className="flex items-center justify-center gap-2 font-semibold text-xs rounded-xl min-h-11 min-w-11 px-4 py-2.5 border-border bg-card hover:bg-muted text-foreground transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center justify-center gap-2 font-semibold text-xs rounded-xl min-h-11 min-w-11 px-4 py-2.5 border-border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <FileText className="h-4 w-4 text-primary" />
+          <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
           <span>Anotações</span>
         </Button>
 
@@ -134,9 +174,9 @@ export function ControlesClinicos({
           variant="destructive"
           disabled={desabilitado}
           onClick={onAbrirModalFinalizar}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 font-semibold text-xs rounded-xl min-h-11 px-5 py-2.5 shadow-xs cursor-pointer transition-all"
+          className="w-full sm:w-auto flex items-center justify-center gap-2 font-semibold text-xs rounded-xl min-h-11 px-5 py-2.5 shadow-xs cursor-pointer transition-colors"
         >
-          <Flag className="h-4 w-4" />
+          <Flag className="h-4 w-4" aria-hidden="true" />
           <span>Finalizar Sessão</span>
         </Button>
       </div>

@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
-import { toast } from "sonner";
+import { mapearErroApi } from "@/shared/utils/feedback";
 
 // ============================================================================
 // PAGE: ALL PATIENTS (InTEA)
@@ -68,12 +68,11 @@ export function TodosPacientesPage() {
       ) {
         return;
       }
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : "Erro ao carregar lista completa de pacientes.";
-      setErro(msg);
-      toast.error("Erro ao carregar lista completa de pacientes.");
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível carregar a lista completa de pacientes.",
+      );
+      setErro(mensagem);
     } finally {
       if (!signal?.aborted) {
         setLoading(false);
@@ -121,25 +120,28 @@ export function TodosPacientesPage() {
     });
   }, [pacientes, busca, filtroStatus]);
 
+  const atualizandoLista = loading && pacientes.length > 0;
+
   return (
     <div className="flex flex-1 flex-col gap-6 w-full max-w-7xl mx-auto py-2">
       {/* Botão Voltar */}
       <div className="flex items-center gap-2">
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           onClick={() => navigate("/pacientes")}
-          className="gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+          className="min-h-11 gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Voltar para Meus Pacientes</span>
         </Button>
       </div>
 
-      {/* Cabeçalho do Frame Figma 94:1176 */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-6 rounded-2xl shadow-xs">
+      {/* Cabeçalho */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card border border-border p-4 sm:p-6 rounded-2xl shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               Lista de pacientes cadastrados
             </h1>
@@ -153,10 +155,11 @@ export function TodosPacientesPage() {
         </div>
 
         <Button
+          type="button"
           onClick={() => navigate("/pacientes/cadastrar")}
-          className="gap-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold shadow-md shadow-primary/20 cursor-pointer"
+          className="min-h-11 w-full sm:w-auto gap-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold shadow-md shadow-primary/20 cursor-pointer"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4" aria-hidden="true" />
           <span>Cadastrar um novo paciente</span>
         </Button>
       </div>
@@ -164,18 +167,25 @@ export function TodosPacientesPage() {
       {/* Barra de Filtros e Busca */}
       <div className="flex flex-col sm:flex-row gap-4 items-center justify-between bg-card border border-border p-4 rounded-xl shadow-xs">
         <div className="relative w-full sm:w-96">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
+            aria-label="Buscar paciente por nome ou CPF"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar paciente por nome ou CPF..."
-            className="pl-9 h-10 text-xs rounded-lg bg-background border-border"
+            placeholder="Buscar paciente por nome ou CPF…"
+            className="pl-9 min-h-11 text-xs rounded-lg bg-background border-border"
           />
         </div>
 
         <div className="flex items-center gap-3 w-full sm:w-auto">
           <Select value={filtroStatus} onValueChange={setFiltroStatus}>
-            <SelectTrigger className="w-full sm:w-44 h-10 text-xs rounded-lg bg-background border-border">
+            <SelectTrigger
+              aria-label="Filtrar por status clínico"
+              className="w-full sm:w-44 min-h-11 text-xs rounded-lg bg-background border-border"
+            >
               <SelectValue placeholder="Status clínico" />
             </SelectTrigger>
             <SelectContent>
@@ -187,8 +197,13 @@ export function TodosPacientesPage() {
         </div>
       </div>
 
-      {/* Tabela de Pacientes — Figma Row paciente completo (94:1147) */}
-      <div className="rounded-xl border border-border bg-card shadow-xs overflow-hidden">
+      {/* Tabela de Pacientes */}
+      <div
+        aria-busy={atualizandoLista || undefined}
+        className={`rounded-xl border border-border bg-card shadow-xs overflow-x-auto transition-opacity ${
+          atualizandoLista ? "opacity-60" : ""
+        }`}
+      >
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border">
@@ -200,7 +215,7 @@ export function TodosPacientesPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading ? (
+            {loading && pacientes.length === 0 ? (
               Array.from({ length: 4 }).map((_, idx) => (
                 <TableRow key={`skeleton-pac-${idx}`}>
                   <TableCell className="py-3.5">
@@ -218,12 +233,12 @@ export function TodosPacientesPage() {
                   <TableCell className="text-right pr-6"><Skeleton className="h-8 w-20 rounded ml-auto" /></TableCell>
                 </TableRow>
               ))
-            ) : erro ? (
+            ) : erro && pacientes.length === 0 ? (
               <TableRow data-testid="todos-pacientes-error">
                 <TableCell colSpan={5} className="py-10 text-center">
-                  <div className="flex flex-col items-center justify-center gap-3">
+                  <div role="alert" className="flex flex-col items-center justify-center gap-3">
                     <div className="h-10 w-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-                      <AlertCircle className="h-5 w-5" />
+                      <AlertCircle className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <p className="text-sm font-semibold text-foreground">{erro}</p>
                     <Button
@@ -265,7 +280,7 @@ export function TodosPacientesPage() {
                           <span className="font-semibold text-xs text-foreground truncate max-w-64">
                             {p.nome}
                           </span>
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-xs text-muted-foreground tabular-nums">
                             {p.cpf ? `CPF: ${p.cpf}` : "CPF não informado"}
                           </span>
                         </div>
@@ -273,13 +288,13 @@ export function TodosPacientesPage() {
                     </TableCell>
 
                     {/* COLUNA 2: IDADE */}
-                    <TableCell className="text-xs text-foreground font-medium py-3.5">
+                    <TableCell className="text-xs text-foreground font-medium py-3.5 tabular-nums">
                       {idade}
                     </TableCell>
 
                     {/* COLUNA 3: ID */}
-                    <TableCell className="text-xs font-mono text-muted-foreground py-3.5">
-                      {p.id.slice(0, 8)}...
+                    <TableCell className="text-xs font-mono text-muted-foreground py-3.5 tabular-nums">
+                      {p.id.slice(0, 8)}…
                     </TableCell>
 
                     {/* COLUNA 4: ESTADO CLÍNICO */}
@@ -305,21 +320,23 @@ export function TodosPacientesPage() {
                     <TableCell className="text-right py-3.5 pr-6">
                       <div className="inline-flex items-center justify-end gap-2">
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => navigate(`/pacientes/${p.id}/editar`)}
-                          className="h-8 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
+                          className="min-h-11 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Editar</span>
                         </Button>
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => navigate(`/pacientes/${p.id}`)}
-                          className="h-8 px-3 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary cursor-pointer"
+                          className="min-h-11 px-3 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5" />
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Ver Perfil</span>
                         </Button>
                       </div>

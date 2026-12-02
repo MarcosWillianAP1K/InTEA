@@ -4,7 +4,7 @@
 // Captura o token efêmero e atualiza as credenciais do terapeuta no Supabase.
 // ============================================================================
 
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import {
   Lock,
@@ -18,6 +18,8 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { authService } from "../services/auth.service";
+import { Button } from "@/shared/components/ui/button";
+import { mapearErroApi } from "@/shared/utils/feedback";
 
 /**
  * Password reset page that extracts the ephemeral Supabase recovery token and submits the new therapist password.
@@ -35,6 +37,15 @@ export function RedefinirSenhaPage() {
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
+  const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current !== null) {
+        clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Extrai o token efêmero da URL (seja via fragmento hash do Supabase #access_token=... ou query params ?token=...)
   useEffect(() => {
@@ -96,18 +107,18 @@ export function RedefinirSenhaPage() {
 
       setSucesso(
         resposta.message ||
-          "Sua senha foi redefinida com sucesso! Redirecionando para o login...",
+          "Sua senha foi redefinida com sucesso! Redirecionando para o login…",
       );
 
       // Redireciona para o login após 2.5 segundos
-      setTimeout(() => {
+      redirectTimeoutRef.current = setTimeout(() => {
         navigate("/login", { replace: true });
       }, 2500);
     } catch (err: unknown) {
-      const mensagem =
-        err instanceof Error
-          ? err.message
-          : "Erro ao redefinir senha. O link pode ter expirado.";
+      const { mensagem } = mapearErroApi(
+        err,
+        "Erro ao redefinir senha. O link pode ter expirado.",
+      );
 
       if (
         mensagem.toLowerCase().includes("expirou") ||
@@ -136,7 +147,7 @@ export function RedefinirSenhaPage() {
         {/* Cabeçalho */}
         <header className="flex flex-col gap-2 items-center text-center">
           <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-primary mb-1">
-            <KeyRound className="w-6 h-6" />
+            <KeyRound className="w-6 h-6" aria-hidden="true" />
           </div>
           <h1 className="text-[32px] leading-tight font-bold text-foreground tracking-tight select-none">
             Redefinir Senha
@@ -149,32 +160,32 @@ export function RedefinirSenhaPage() {
         {/* Feedback de Sucesso */}
         {sucesso ? (
           <div className="flex flex-col items-center gap-4 text-center py-4">
-            <div className="w-14 h-14 rounded-full bg-green-500/10 text-green-600 flex items-center justify-center">
-              <CheckCircle2 className="w-8 h-8" />
+            <div className="w-14 h-14 rounded-full bg-status-success-bg/20 text-status-success-icon dark:text-emerald-400 flex items-center justify-center">
+              <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
             </div>
             <div className="flex flex-col gap-1">
-              <h3 className="text-base font-semibold text-foreground">
+              <h2 className="text-base font-semibold text-foreground">
                 Senha Atualizada!
-              </h3>
+              </h2>
               <p className="text-xs text-muted-foreground">{sucesso}</p>
             </div>
             <Link
               to="/login"
-              className="mt-2 text-xs font-medium text-primary hover:underline flex items-center gap-1.5"
+              className="mt-2 min-h-11 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline px-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
             >
-              Ir para o Login agora <ArrowRight className="w-3.5 h-3.5" />
+              Ir para o Login agora <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
         ) : (
           /* Formulário de Redefinição */
-          <form onSubmit={handleSubmit} className="flex flex-col gap-5 w-full">
+          <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-5 w-full">
             {/* Aviso se o link não tiver token */}
             {tokenInvalidoOuAusente && (
               <div
                 role="alert"
                 className="flex items-start gap-2.5 text-destructive text-xs font-medium bg-destructive/10 border border-destructive/20 rounded-[10px] p-3"
               >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   Nenhum token de recuperação válido foi encontrado na URL.
                   Certifique-se de acessar pelo link enviado no seu e-mail.
@@ -183,8 +194,8 @@ export function RedefinirSenhaPage() {
             )}
 
             {/* Campo 1 - Nova Senha */}
-            <div className="flex flex-row justify-between items-center gap-3 w-full px-4 py-3.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-all">
-              <Lock className="w-5 h-5 text-muted-foreground shrink-0" />
+            <div className="flex flex-row justify-between items-center gap-3 w-full px-4 py-1.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-[border-color,box-shadow]">
+              <Lock className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
               <input
                 id="novaSenha"
                 name="novaSenha"
@@ -199,25 +210,25 @@ export function RedefinirSenhaPage() {
                 }}
                 disabled={tokenInvalidoOuAusente || loading}
                 required
-                className="w-full bg-transparent text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+                className="w-full py-2 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setMostrarSenha((prev) => !prev)}
                 aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
-                className="text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer shrink-0"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer shrink-0 -mr-2"
               >
                 {mostrarSenha ? (
-                  <EyeOff className="w-5 h-5" />
+                  <EyeOff className="w-5 h-5" aria-hidden="true" />
                 ) : (
-                  <Eye className="w-5 h-5" />
+                  <Eye className="w-5 h-5" aria-hidden="true" />
                 )}
               </button>
             </div>
 
             {/* Campo 2 - Confirmar Senha */}
-            <div className="flex flex-row justify-between items-center gap-3 w-full px-4 py-3.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-all">
-              <Lock className="w-5 h-5 text-muted-foreground shrink-0" />
+            <div className="flex flex-row justify-between items-center gap-3 w-full px-4 py-3.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-[border-color,box-shadow]">
+              <Lock className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
               <input
                 id="confirmarSenha"
                 name="confirmarSenha"
@@ -232,7 +243,7 @@ export function RedefinirSenhaPage() {
                 }}
                 disabled={tokenInvalidoOuAusente || loading}
                 required
-                className="w-full bg-transparent text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+                className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
               />
             </div>
 
@@ -242,37 +253,37 @@ export function RedefinirSenhaPage() {
                 role="alert"
                 className="flex items-center gap-2 text-destructive text-xs font-medium bg-destructive/10 border border-destructive/20 rounded-[10px] px-3 py-2.5"
               >
-                <AlertCircle className="w-4 h-4 shrink-0" />
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{erro}</span>
               </div>
             )}
 
             {/* Botão de Submissão */}
-            <button
+            <Button
               type="submit"
               disabled={tokenInvalidoOuAusente || loading}
-              className="flex flex-row justify-center items-center gap-3 w-full py-3.5 px-6 rounded-[12px] bg-[#1E40AF] hover:bg-primary active:bg-primary-active text-white text-[14px] font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50 mt-1"
+              className="w-full min-h-11 h-auto py-3.5 px-6 gap-3 rounded-[12px] bg-primary hover:bg-primary-hover active:bg-primary-active text-primary-foreground text-sm font-semibold shadow-sm cursor-pointer mt-1"
             >
               {loading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Salvando nova senha...</span>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Salvando nova senha…</span>
                 </>
               ) : (
                 <>
                   <span>Salvar Nova Senha</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </>
               )}
-            </button>
+            </Button>
 
             {/* Link para voltar ao login */}
             <div className="flex justify-center mt-2">
               <Link
                 to="/login"
-                className="text-[13px] font-medium text-muted-foreground hover:text-foreground flex items-center gap-1.5 transition-colors"
+                className="min-h-11 inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors px-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                <ArrowLeft className="w-4 h-4" />
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 Voltar para o login
               </Link>
             </div>

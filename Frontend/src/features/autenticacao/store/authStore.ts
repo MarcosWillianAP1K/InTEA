@@ -21,6 +21,7 @@ import { useSessionStore } from "@/features/sessao/store/sessionStore";
 import { usePatientsStore } from "@/features/paciente/store/paciente.store";
 import { limparPersistenciaSessao } from "@/features/sessao/hooks/useSessionPersistence";
 import { limparTodosRascunhosAnotacao } from "@/features/anotacao/hooks/useAnotacaoDraft";
+import { mapearErroApi } from "@/shared/utils/feedback";
 
 /**
  * Normalizes nested `{ user: { ... } }` structures persisted in localStorage.
@@ -116,10 +117,16 @@ export const useAuthStore = create<AuthStoreState>()(
 
           return resposta;
         } catch (erro) {
+          const mapeado = mapearErroApi(
+            erro,
+            "Falha ao realizar autenticação no sistema.",
+          );
           const mensagem =
-            erro instanceof Error
-              ? erro.message
-              : "Falha ao realizar autenticação no sistema.";
+            mapeado.status === 401
+              ? erro instanceof Error && erro.message.trim()
+                ? erro.message.trim()
+                : "E-mail ou senha inválidos."
+              : mapeado.mensagem;
           set({
             loading: false,
             error: mensagem,

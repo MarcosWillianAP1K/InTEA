@@ -21,7 +21,7 @@ import {
   Loader2,
   AlertTriangle,
 } from "lucide-react";
-import { USE_MOCK_DATA, type HttpError } from "@/core/api/http-client";
+import { USE_MOCK_DATA } from "@/core/api/http-client";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { useAuthStore } from "@/features/autenticacao/store/authStore";
@@ -42,6 +42,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/shared/components/ui/dialog";
+import { mapearErroApi } from "@/shared/utils/feedback";
 import { toast } from "sonner";
 
 /**
@@ -106,7 +107,9 @@ export function SettingsPage() {
   const [telefone, setTelefone] = useState(user?.telefone || "");
   const [erroTelefone, setErroTelefone] = useState<string | null>(null);
   const [erroPersistencia, setErroPersistencia] = useState<string | null>(null);
+  const [avisoSyncPerfil, setAvisoSyncPerfil] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [saindo, setSaindo] = useState(false);
 
   // Estados dos Cards com dados reais da clínica / terapeuta
   const [carregandoMetricas, setCarregandoMetricas] = useState(true);
@@ -119,11 +122,13 @@ export function SettingsPage() {
   const [modalSenhaAberto, setModalSenhaAberto] = useState(false);
   const [novaSenha, setNovaSenha] = useState("");
   const [confirmarSenha, setConfirmarSenha] = useState("");
+  const [erroModalSenha, setErroModalSenha] = useState<string | null>(null);
   const [alterandoSenha, setAlterandoSenha] = useState(false);
 
   // Modal Deletar Conta (Soft Delete)
   const [modalDeletarAberto, setModalDeletarAberto] = useState(false);
   const [confirmacaoTexto, setConfirmacaoTexto] = useState("");
+  const [erroModalDeletar, setErroModalDeletar] = useState<string | null>(null);
   const [deletandoConta, setDeletandoConta] = useState(false);
 
   // Sincroniza formulário quando dados persistidos da store mudam
@@ -155,6 +160,7 @@ export function SettingsPage() {
       .buscarPorId(user.id, { signal: controller.signal })
       .then((perfilAtualizado) => {
         if (controller.signal.aborted || !perfilAtualizado) return;
+        setAvisoSyncPerfil(null);
         setUser({
           ...user,
           nome: perfilAtualizado.nome ?? user.nome,
@@ -166,8 +172,19 @@ export function SettingsPage() {
           avatar: user.avatar,
         });
       })
-      .catch(() => {
-        // Mantém estado atual se o servidor ainda estiver aquecendo ou cancelado
+      .catch((err: unknown) => {
+        if (
+          controller.signal.aborted ||
+          (err &&
+            typeof err === "object" &&
+            "isCancelledError" in err &&
+            (err as { isCancelledError?: boolean }).isCancelledError)
+        ) {
+          return;
+        }
+        setAvisoSyncPerfil(
+          "Não foi possível sincronizar os dados mais recentes do perfil. Exibindo as informações em cache.",
+        );
       });
 
     return () => {
@@ -257,7 +274,7 @@ export function SettingsPage() {
   const persistirDadosPessoais = async () => {
     if (salvando) return;
     if (!user?.id) {
-      toast.error("Terapeuta não autenticado.");
+      setErroPersistencia("Terapeuta não autenticado.");
       return;
     }
 
@@ -266,7 +283,6 @@ export function SettingsPage() {
       const msgTel =
         "Telefone inválido. Informe DDD + 9 dígitos (ex: (89) 99999-9999) ou 13 dígitos com DDI 55.";
       setErroTelefone(msgTel);
-      toast.error(msgTel);
       return;
     }
 
@@ -299,15 +315,11 @@ export function SettingsPage() {
 
       toast.success("Dados cadastrais do terapeuta atualizados com sucesso!");
     } catch (err: unknown) {
-      const httpErr = err as HttpError | undefined;
-      const isColdStartOuRede = Boolean(httpErr?.isTimeoutError || httpErr?.isNetworkError);
-      const mensagem = isColdStartOuRede
-        ? "O servidor está iniciando ou demorou para responder. Suas alterações ainda não foram salvas — tente novamente."
-        : err instanceof Error
-          ? err.message
-          : "Erro ao salvar alterações pessoais.";
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível salvar as alterações pessoais. Tente novamente.",
+      );
       setErroPersistencia(mensagem);
-      toast.error(mensagem);
     } finally {
       setSalvando(false);
     }
@@ -320,12 +332,13 @@ export function SettingsPage() {
 
   const handleAlterarSenha = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErroModalSenha(null);
     if (novaSenha.length < 6) {
-      toast.error("A nova senha deve possuir pelo menos 6 caracteres.");
+      setErroModalSenha("A nova senha deve possuir pelo menos 6 caracteres.");
       return;
     }
     if (novaSenha !== confirmarSenha) {
-      toast.error("A confirmação de senha não coincide com a nova senha.");
+      setErroModalSenha("A confirmação de senha não coincide com a nova senha.");
       return;
     }
 
@@ -336,22 +349,23 @@ export function SettingsPage() {
       setModalSenhaAberto(false);
       setNovaSenha("");
       setConfirmarSenha("");
+      setErroModalSenha(null);
     } catch (err: unknown) {
-      const mensagem =
-        err instanceof Error ? err.message : "Erro ao alterar senha de acesso.";
-      toast.error(mensagem);
+      const { mensagem } = mapearErroApi(err, "Erro ao alterar senha de acesso.");
+      setErroModalSenha(mensagem);
     } finally {
       setAlterandoSenha(false);
     }
   };
 
   const handleDeletarConta = async () => {
+    setErroModalDeletar(null);
     if (confirmacaoTexto.trim().toUpperCase() !== "DELETAR") {
-      toast.error("Digite 'DELETAR' para confirmar a desativação da conta.");
+      setErroModalDeletar("Digite 'DELETAR' para confirmar a desativação da conta.");
       return;
     }
     if (!user?.id) {
-      toast.error("Usuário não identificado para exclusão.");
+      setErroModalDeletar("Usuário não identificado para exclusão.");
       return;
     }
 
@@ -364,17 +378,22 @@ export function SettingsPage() {
       await logout();
       navigate("/login", { replace: true });
     } catch (err: unknown) {
-      const mensagem =
-        err instanceof Error ? err.message : "Erro ao desativar conta clínica.";
-      toast.error(mensagem);
+      const { mensagem } = mapearErroApi(err, "Erro ao desativar conta clínica.");
+      setErroModalDeletar(mensagem);
     } finally {
       setDeletandoConta(false);
     }
   };
 
   const handleLogout = async () => {
-    await logout();
-    navigate("/login", { replace: true });
+    if (saindo) return;
+    setSaindo(true);
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } finally {
+      setSaindo(false);
+    }
   };
 
   const areasDeFoco = [
@@ -428,6 +447,16 @@ export function SettingsPage() {
         </div>
       </div>
 
+      {/* Aviso não bloqueante caso a sincronização de perfil em segundo plano falhe */}
+      {avisoSyncPerfil && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-200"
+        >
+          {avisoSyncPerfil}
+        </div>
+      )}
+
       {/* 2. Stat Cards Row (3 Cards Consumindo Banco de Dados Real) */}
       {erroMetricas && !carregandoMetricas && (
         <div
@@ -449,11 +478,11 @@ export function SettingsPage() {
       )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-2xl border border-border bg-card shadow-xs flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10 text-[#00288E] dark:text-blue-400">
-            <Users className="h-6 w-6" />
+          <div className="p-3 rounded-xl bg-primary/10 text-primary">
+            <Users className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-foreground">
+            <div className="text-2xl font-bold tabular-nums text-foreground">
               {carregandoMetricas ? (
                 <Skeleton className="h-7 w-12 rounded-md" />
               ) : (
@@ -468,10 +497,10 @@ export function SettingsPage() {
 
         <div className="p-5 rounded-2xl border border-border bg-card shadow-xs flex items-center gap-4">
           <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-            <Calendar className="h-6 w-6" />
+            <Calendar className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-foreground">
+            <div className="text-2xl font-bold tabular-nums text-foreground">
               {carregandoMetricas ? (
                 <Skeleton className="h-7 w-12 rounded-md" />
               ) : (
@@ -486,10 +515,10 @@ export function SettingsPage() {
 
         <div className="p-5 rounded-2xl border border-border bg-card shadow-xs flex items-center gap-4">
           <div className="p-3 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-            <Gamepad2 className="h-6 w-6" />
+            <Gamepad2 className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-foreground">
+            <div className="text-2xl font-bold tabular-nums text-foreground">
               {carregandoMetricas ? (
                 <Skeleton className="h-7 w-12 rounded-md" />
               ) : (
@@ -609,11 +638,11 @@ export function SettingsPage() {
                   className="min-h-11 gap-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold shadow-md shadow-primary/20 cursor-pointer"
                 >
                   {salvando ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Save className="h-3.5 w-3.5" />
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  <span>{salvando ? "Salvando..." : "Salvar Alterações Pessoais"}</span>
+                  <span>{salvando ? "Salvando…" : "Salvar Alterações Pessoais"}</span>
                 </Button>
               </div>
             </form>
@@ -622,7 +651,7 @@ export function SettingsPage() {
           {/* Card: Preferências & Configurações */}
           <div className="p-6 rounded-2xl border border-border bg-card shadow-xs flex flex-col gap-5">
             <div className="flex items-center gap-2 border-b border-border pb-3">
-              <Globe className="h-4 w-4 text-primary" />
+              <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
               <h2 className="font-bold text-base text-foreground">
                 Preferências do Sistema &amp; Interface
               </h2>
@@ -630,18 +659,18 @@ export function SettingsPage() {
 
             <div className="space-y-4 text-xs">
               {/* Toggle de Modo Escuro / Claro */}
-              <div className="flex items-center justify-between p-3.5 rounded-xl border border-border bg-muted/20">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-muted/20">
+                <div className="flex items-center gap-3 min-w-0">
                   {theme === "dark" ? (
-                    <Moon className="h-5 w-5 text-indigo-400" />
+                    <Moon className="h-5 w-5 text-indigo-400 shrink-0" aria-hidden="true" />
                   ) : (
-                    <Sun className="h-5 w-5 text-amber-500" />
+                    <Sun className="h-5 w-5 text-amber-500 shrink-0" aria-hidden="true" />
                   )}
                   <div>
                     <span className="font-semibold text-foreground block">
                       Aparência / Modo Escuro
                     </span>
-                    <span className="text-muted-foreground text-[11px]">
+                    <span className="text-muted-foreground text-xs">
                       Alterne entre temas claro e escuro para conforto visual em atendimentos.
                     </span>
                   </div>
@@ -653,7 +682,7 @@ export function SettingsPage() {
                     size="sm"
                     variant={theme === "light" ? "default" : "outline"}
                     onClick={() => setTheme("light")}
-                    className="h-8 text-xs font-semibold"
+                    className="min-h-11 px-4 text-xs font-semibold cursor-pointer"
                   >
                     Claro
                   </Button>
@@ -662,7 +691,7 @@ export function SettingsPage() {
                     size="sm"
                     variant={theme === "dark" ? "default" : "outline"}
                     onClick={() => setTheme("dark")}
-                    className="h-8 text-xs font-semibold"
+                    className="min-h-11 px-4 text-xs font-semibold cursor-pointer"
                   >
                     Escuro
                   </Button>
@@ -670,19 +699,19 @@ export function SettingsPage() {
               </div>
 
               {/* Notificações por e-mail (Mantido visualmente mas desativado) */}
-              <div className="flex items-center justify-between p-3.5 rounded-xl border border-border bg-muted/20 opacity-80">
-                <div className="flex items-center gap-3">
-                  <Bell className="h-5 w-5 text-muted-foreground" />
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-muted/20 opacity-80">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Bell className="h-5 w-5 text-muted-foreground shrink-0" aria-hidden="true" />
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-foreground block">
                         Notificações por E-mail
                       </span>
-                      <Badge variant="outline" className="text-[10px] text-muted-foreground border-border">
+                      <Badge variant="outline" className="text-2xs text-muted-foreground border-border">
                         Em breve
                       </Badge>
                     </div>
-                    <span className="text-muted-foreground text-[11px]">
+                    <span className="text-muted-foreground text-xs">
                       Receba resumos semanais de sessões e alertas de intervenção clínica.
                     </span>
                   </div>
@@ -693,7 +722,7 @@ export function SettingsPage() {
                   size="sm"
                   variant="outline"
                   disabled
-                  className="h-8 text-xs font-semibold cursor-not-allowed opacity-60"
+                  className="min-h-11 px-4 text-xs font-semibold cursor-not-allowed opacity-60"
                 >
                   Desativado
                 </Button>
@@ -707,7 +736,7 @@ export function SettingsPage() {
           {/* Card: Informações Profissionais & Áreas de Foco */}
           <div className="p-6 rounded-2xl border border-border bg-card shadow-xs flex flex-col gap-4">
             <div className="flex items-center gap-2 border-b border-border pb-3">
-              <Award className="h-4 w-4 text-primary" />
+              <Award className="h-4 w-4 text-primary" aria-hidden="true" />
               <h2 className="font-bold text-sm text-foreground">
                 Áreas de Foco &amp; Especialidades
               </h2>
@@ -715,7 +744,7 @@ export function SettingsPage() {
 
             <div className="space-y-3 text-xs">
               <div>
-                <span className="text-muted-foreground block text-[11px]">Experiência Clínica:</span>
+                <span className="text-muted-foreground block text-xs">Experiência Clínica:</span>
                 <span className="font-semibold text-foreground">
                   {user?.tempo_experiencia_anos
                     ? `${user.tempo_experiencia_anos} anos de prática clínica`
@@ -724,12 +753,12 @@ export function SettingsPage() {
               </div>
 
               <div>
-                <span className="text-muted-foreground block text-[11px] mb-1.5">Áreas de Atuação:</span>
+                <span className="text-muted-foreground block text-xs mb-1.5">Áreas de Atuação:</span>
                 <div className="flex flex-wrap gap-1.5">
                   {areasDeFoco.map((area) => (
                     <Badge
                       key={area}
-                      className="bg-primary/10 text-primary border-primary/20 text-[11px] font-medium"
+                      className="bg-primary/10 text-primary border-primary/20 text-xs font-medium"
                     >
                       {area}
                     </Badge>
@@ -742,7 +771,7 @@ export function SettingsPage() {
           {/* Card: Segurança da Conta — Figma 200:1713 */}
           <div className="p-6 rounded-2xl border border-border bg-card shadow-xs flex flex-col gap-4">
             <div className="flex items-center gap-2 border-b border-border pb-3">
-              <Lock className="h-4 w-4 text-primary" />
+              <Lock className="h-4 w-4 text-primary" aria-hidden="true" />
               <h2 className="font-bold text-sm text-foreground">
                 Segurança &amp; Sessão
               </h2>
@@ -750,30 +779,44 @@ export function SettingsPage() {
 
             <div className="flex flex-col gap-3">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setModalSenhaAberto(true)}
-                className="w-full justify-start text-xs font-semibold h-9 cursor-pointer"
+                onClick={() => {
+                  setErroModalSenha(null);
+                  setModalSenhaAberto(true);
+                }}
+                className="w-full justify-start text-xs font-semibold min-h-11 cursor-pointer"
               >
-                <Lock className="h-3.5 w-3.5 mr-2" />
+                <Lock className="h-3.5 w-3.5 mr-2" aria-hidden="true" />
                 <span>Alterar Senha de Acesso</span>
               </Button>
 
               <Button
-                onClick={handleLogout}
-                className="w-full justify-start text-xs font-bold h-9 bg-[#00288E] hover:bg-[#001f70] text-white shadow-xs cursor-pointer"
+                type="button"
+                disabled={saindo}
+                onClick={() => void handleLogout()}
+                className="w-full justify-start text-xs font-bold min-h-11 bg-primary hover:bg-primary-hover text-primary-foreground shadow-xs cursor-pointer"
               >
-                <LogOut className="h-3.5 w-3.5 mr-2" />
-                <span>Sair da Conta (Logout)</span>
+                {saindo ? (
+                  <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogOut className="h-3.5 w-3.5 mr-2" aria-hidden="true" />
+                )}
+                <span>{saindo ? "Saindo…" : "Sair da Conta (Logout)"}</span>
               </Button>
 
               <Button
+                type="button"
                 variant="destructive"
                 size="sm"
-                onClick={() => setModalDeletarAberto(true)}
-                className="w-full justify-start text-xs font-bold h-9 bg-[#BA0003] hover:bg-[#8f0002] text-white shadow-xs cursor-pointer"
+                onClick={() => {
+                  setErroModalDeletar(null);
+                  setModalDeletarAberto(true);
+                }}
+                className="w-full justify-start text-xs font-bold min-h-11 bg-destructive hover:bg-destructive/90 text-white shadow-xs cursor-pointer"
               >
-                <Trash2 className="h-3.5 w-3.5 mr-2" />
+                <Trash2 className="h-3.5 w-3.5 mr-2" aria-hidden="true" />
                 <span>Deletar Conta Clínica</span>
               </Button>
             </div>
@@ -782,11 +825,17 @@ export function SettingsPage() {
       </div>
 
       {/* Modal: Alterar Senha */}
-      <Dialog open={modalSenhaAberto} onOpenChange={setModalSenhaAberto}>
+      <Dialog
+        open={modalSenhaAberto}
+        onOpenChange={(aberto) => {
+          setModalSenhaAberto(aberto);
+          if (!aberto) setErroModalSenha(null);
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
-              <Lock className="h-4 w-4 text-primary" />
+              <Lock className="h-4 w-4 text-primary" aria-hidden="true" />
               Alterar Senha de Acesso
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -794,39 +843,60 @@ export function SettingsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleAlterarSenha} className="flex flex-col gap-4 py-2">
+          <form onSubmit={(e) => void handleAlterarSenha(e)} className="flex flex-col gap-4 py-2">
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-foreground">Nova Senha</label>
+              <label htmlFor="settings-nova-senha" className="text-xs font-semibold text-foreground">
+                Nova Senha
+              </label>
               <Input
+                id="settings-nova-senha"
                 type="password"
                 placeholder="Mínimo de 6 caracteres"
                 value={novaSenha}
-                onChange={(e) => setNovaSenha(e.target.value)}
+                onChange={(e) => {
+                  setNovaSenha(e.target.value);
+                  if (erroModalSenha) setErroModalSenha(null);
+                }}
                 required
                 className="text-xs h-10"
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-foreground">Confirmar Nova Senha</label>
+              <label htmlFor="settings-confirmar-senha" className="text-xs font-semibold text-foreground">
+                Confirmar Nova Senha
+              </label>
               <Input
+                id="settings-confirmar-senha"
                 type="password"
                 placeholder="Repita a nova senha"
                 value={confirmarSenha}
-                onChange={(e) => setConfirmarSenha(e.target.value)}
+                onChange={(e) => {
+                  setConfirmarSenha(e.target.value);
+                  if (erroModalSenha) setErroModalSenha(null);
+                }}
                 required
                 className="text-xs h-10"
               />
             </div>
 
-            <DialogFooter className="gap-2 sm:gap-0 pt-2">
+            {erroModalSenha && (
+              <p role="alert" className="text-sm text-destructive font-medium">
+                {erroModalSenha}
+              </p>
+            )}
+
+            <DialogFooter className="gap-2 sm:gap-2 pt-2">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setModalSenhaAberto(false)}
+                onClick={() => {
+                  setModalSenhaAberto(false);
+                  setErroModalSenha(null);
+                }}
                 disabled={alterandoSenha}
-                className="text-xs"
+                className="min-h-11 px-4 text-xs cursor-pointer"
               >
                 Cancelar
               </Button>
@@ -834,12 +904,12 @@ export function SettingsPage() {
                 type="submit"
                 size="sm"
                 disabled={alterandoSenha}
-                className="text-xs bg-primary text-primary-foreground font-semibold"
+                className="min-h-11 px-4 text-xs bg-primary text-primary-foreground font-semibold cursor-pointer"
               >
                 {alterandoSenha ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
                 ) : null}
-                <span>{alterandoSenha ? "Atualizando..." : "Atualizar Senha"}</span>
+                <span>{alterandoSenha ? "Atualizando…" : "Atualizar Senha"}</span>
               </Button>
             </DialogFooter>
           </form>
@@ -847,11 +917,20 @@ export function SettingsPage() {
       </Dialog>
 
       {/* Modal: Deletar Conta Clínica (Soft Delete - RN05) */}
-      <Dialog open={modalDeletarAberto} onOpenChange={setModalDeletarAberto}>
-        <DialogContent className="sm:max-w-md border-red-500/30">
+      <Dialog
+        open={modalDeletarAberto}
+        onOpenChange={(aberto) => {
+          setModalDeletarAberto(aberto);
+          if (!aberto) {
+            setConfirmacaoTexto("");
+            setErroModalDeletar(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto border-destructive/30">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base text-red-600 dark:text-red-400">
-              <AlertTriangle className="h-5 w-5 text-red-600" />
+            <DialogTitle className="flex items-center gap-2 text-base text-destructive">
+              <AlertTriangle className="h-5 w-5 text-destructive" aria-hidden="true" />
               Desativar Conta Clínica
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
@@ -862,18 +941,29 @@ export function SettingsPage() {
           </DialogHeader>
 
           <div className="flex flex-col gap-3 py-2 text-xs">
-            <p className="font-semibold text-foreground">
-              Para confirmar a inativação da sua conta, digite <span className="text-red-600 font-bold">DELETAR</span> abaixo:
-            </p>
+            <label htmlFor="settings-confirmar-deletar" className="font-semibold text-foreground">
+              Para confirmar a inativação da sua conta, digite{" "}
+              <span className="text-destructive font-bold">DELETAR</span> abaixo:
+            </label>
             <Input
+              id="settings-confirmar-deletar"
+              aria-label="Digite DELETAR para confirmar a inativação da conta"
               value={confirmacaoTexto}
-              onChange={(e) => setConfirmacaoTexto(e.target.value)}
+              onChange={(e) => {
+                setConfirmacaoTexto(e.target.value);
+                if (erroModalDeletar) setErroModalDeletar(null);
+              }}
               placeholder="Digite DELETAR para confirmar"
-              className="text-xs h-10 border-red-500/30 focus-visible:ring-red-500"
+              className="text-xs min-h-11 border-destructive/30 focus-visible:ring-destructive"
             />
+            {erroModalDeletar && (
+              <p role="alert" className="text-sm text-destructive font-medium">
+                {erroModalDeletar}
+              </p>
+            )}
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="gap-2 sm:gap-2 pt-2">
             <Button
               type="button"
               variant="outline"
@@ -881,9 +971,10 @@ export function SettingsPage() {
               onClick={() => {
                 setModalDeletarAberto(false);
                 setConfirmacaoTexto("");
+                setErroModalDeletar(null);
               }}
               disabled={deletandoConta}
-              className="text-xs"
+              className="min-h-11 px-4 text-xs cursor-pointer"
             >
               Cancelar
             </Button>
@@ -892,13 +983,13 @@ export function SettingsPage() {
               variant="destructive"
               size="sm"
               disabled={confirmacaoTexto.trim().toUpperCase() !== "DELETAR" || deletandoConta}
-              onClick={handleDeletarConta}
-              className="text-xs bg-[#BA0003] hover:bg-[#8f0002] font-semibold"
+              onClick={() => void handleDeletarConta()}
+              className="min-h-11 px-4 text-xs bg-destructive hover:bg-destructive/90 text-white font-semibold cursor-pointer"
             >
               {deletandoConta ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
               ) : null}
-              <span>{deletandoConta ? "Desativando..." : "Confirmar Inativação"}</span>
+              <span>{deletandoConta ? "Desativando…" : "Confirmar Inativação"}</span>
             </Button>
           </DialogFooter>
         </DialogContent>

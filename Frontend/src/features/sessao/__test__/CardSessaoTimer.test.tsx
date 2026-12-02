@@ -147,4 +147,30 @@ describe("Componente CardSessaoTimer (Figma: 'sessão - InTEA' 61:759)", () => {
       expect(screen.queryByRole("button", { name: /Cockpit/i })).toBeNull();
     },
   );
+
+  it("deve usar placeholders neutros '—' quando pacienteNome, jogoTitulo e duração não forem informados", () => {
+    renderWithRouter(<CardSessaoTimer status="finalizada" />);
+
+    expect(screen.queryByText("João Betinha da Silva")).toBeNull();
+    expect(screen.queryByText(/Caminho das Cores/i)).toBeNull();
+    expect(screen.getByText("Atividade atual: —")).toBeDefined();
+    expect(screen.getByTestId("countdown-display").textContent).toBe("—");
+  });
+
+  it("deve desabilitar o botão de pausa enquanto alternandoPausa for true", () => {
+    const onTogglePausa = vi.fn();
+    renderWithRouter(
+      <CardSessaoTimer
+        status="em_andamento"
+        tempoFormatado="10:00"
+        alternandoPausa={true}
+        onTogglePausa={onTogglePausa}
+      />,
+    );
+
+    const btnPausa = screen.getByTestId("btn-toggle-pausa") as HTMLButtonElement;
+    expect(btnPausa.disabled).toBe(true);
+    fireEvent.click(btnPausa);
+    expect(onTogglePausa).not.toHaveBeenCalled();
+  });
 });

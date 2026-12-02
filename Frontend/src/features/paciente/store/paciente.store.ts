@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { USE_MOCK_DATA } from "@/core/api/http-client";
+import { mapearErroApi } from "@/shared/utils/feedback";
 import type { Patient, PatientStatus } from "../types/paciente.types";
 import { pacienteToPatient } from "../types/paciente.types";
 import { pacienteService } from "../services/paciente.service";
@@ -101,10 +102,10 @@ export const usePatientsStore = create<PatientsState>((set, get) => ({
         set({ loading: false });
         return;
       }
-      const mensagem =
-        err instanceof Error && err.message
-          ? err.message
-          : "Não foi possível carregar a lista de pacientes.";
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível carregar a lista de pacientes.",
+      );
       set({ error: mensagem, loading: false });
     }
   },

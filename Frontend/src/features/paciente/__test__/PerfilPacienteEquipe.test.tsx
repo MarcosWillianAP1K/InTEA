@@ -297,6 +297,12 @@ describe("PerfilPacientePage — Gestão de Equipe Multidisciplinar (RF06, RF18,
 
     fireEvent.click(btnDesvincularMarcos);
 
+    // Deve abrir diálogo de confirmação antes de chamar a API
+    expect(desvincularSpy).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("dialog-confirmar-desvincular")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("btn-confirmar-desvincular"));
+
     await waitFor(() => {
       expect(desvincularSpy).toHaveBeenCalledWith(
         MOCK_PACIENTE_PEDRO.id,
@@ -304,9 +310,9 @@ describe("PerfilPacientePage — Gestão de Equipe Multidisciplinar (RF06, RF18,
       );
     });
 
-    const alertaConflito = await screen.findByTestId("alerta-conflito-equipe");
-    expect(alertaConflito).toHaveTextContent(/409|único especialista/i);
-    expect(toast.error).toHaveBeenCalled();
+    const erroDialogo = await screen.findByTestId("erro-desvincular-dialog");
+    expect(erroDialogo).toHaveTextContent(/409|único especialista/i);
+    expect(toast.error).not.toHaveBeenCalled();
 
     unmount();
 

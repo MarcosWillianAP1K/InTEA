@@ -88,7 +88,7 @@ describe("SettingsPage (Configurações e Perfil do Terapeuta)", () => {
     fireEvent.click(btnSalvar);
 
     expect(spyAtualizar).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Telefone inválido/i));
+    expect(toast.error).not.toHaveBeenCalled();
     expect(screen.getByText(/Telefone inválido/i)).toBeDefined();
   });
 
@@ -106,10 +106,11 @@ describe("SettingsPage (Configurações e Perfil do Terapeuta)", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toContain(
-        "servidor está iniciando ou demorou para responder",
+        "O servidor demorou para responder. Tente novamente.",
       );
     });
 
+    expect(toast.error).not.toHaveBeenCalled();
     expect(banner.textContent).toContain("Dr. Marcos Willian");
     expect(banner.textContent).not.toContain("Dr. Marcos Alterado");
   });

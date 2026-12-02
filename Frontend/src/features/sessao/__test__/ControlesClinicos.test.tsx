@@ -89,4 +89,45 @@ describe("Card 3.4 — Testes Unitários de Controles Clínicos (Hermeson Alves)
     fireEvent.click(btnFinalizar);
     expect(onAbrirModalFinalizar).toHaveBeenCalledTimes(1);
   });
+
+  it("deve expor aria-pressed e aria-label nos botões DDA 1..5 e travar controles quando ocupado=true", () => {
+    const onPausar = vi.fn();
+    const onAjustarDda = vi.fn();
+
+    const { rerender } = render(
+      <ControlesClinicos
+        isPausado={false}
+        nivelDda={3}
+        onPausar={onPausar}
+        onRetomar={vi.fn()}
+        onAjustarDda={onAjustarDda}
+        onAbrirModalFinalizar={vi.fn()}
+        ocupado={false}
+      />
+    );
+
+    const btnDda3 = screen.getByRole("button", { name: "Nível DDA 3" });
+    const btnDda4 = screen.getByRole("button", { name: "Nível DDA 4" });
+    expect(btnDda3.getAttribute("aria-pressed")).toBe("true");
+    expect(btnDda4.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(btnDda4);
+    expect(onAjustarDda).toHaveBeenCalledWith(4);
+
+    rerender(
+      <ControlesClinicos
+        isPausado={false}
+        nivelDda={3}
+        onPausar={onPausar}
+        onRetomar={vi.fn()}
+        onAjustarDda={onAjustarDda}
+        onAbrirModalFinalizar={vi.fn()}
+        ocupado={true}
+      />
+    );
+
+    expect((screen.getByTestId("botao-pausar") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("btn-dda-4") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("btn-dda-4").querySelector(".animate-spin")).not.toBeNull();
+  });
 });

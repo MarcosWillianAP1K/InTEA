@@ -93,7 +93,7 @@ describe("Domínio Settings — settingsService", () => {
 
       const resultado = await settingsService.resetar("terapeuta-id");
 
-      expect(resultado.settings.theme).toBe("Sistema");
+      expect(resultado.settings.theme).toBe("light");
       expect(resultado.settings.autoDelete).toBe("Nunca");
     });
   });
@@ -116,7 +116,7 @@ describe("Domínio Settings — settingsService", () => {
 
     it("resetarConfiguracoesMock deve voltar aos padrões", async () => {
       const cfg = await resetarConfiguracoesMock("usr-1");
-      expect(cfg.settings.theme).toBe("Sistema");
+      expect(cfg.settings.theme).toBe("light");
     });
   });
 });

@@ -131,7 +131,7 @@ export function CardsEngajamentoGeral({
       {/* CARD 1: TAXA DE CONCLUSÃO / ADERÊNCIA */}
       <Card
         data-testid="card-taxa-conclusao"
-        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:shadow-md flex flex-col justify-between"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-shadow hover:shadow-md flex flex-col justify-between"
       >
         <CardHeader className="p-0 flex flex-row items-center justify-between pb-2">
           <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -144,14 +144,14 @@ export function CardsEngajamentoGeral({
                 : "bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400"
             }`}
           >
-            <Activity className="h-4 w-4" />
+            <Activity className="h-4 w-4" aria-hidden="true" />
           </div>
         </CardHeader>
         <CardContent className="p-0 pt-1">
           <div className="flex items-baseline gap-2">
             <span
               data-testid="valor-taxa-conclusao"
-              className="text-2xl font-bold tracking-tight text-foreground"
+              className="text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >
               {taxaConclusao.toFixed(1)}%
             </span>
@@ -167,8 +167,8 @@ export function CardsEngajamentoGeral({
               {isAderenciaBoa ? "Boa Aderência (≥80%)" : "Atenção (<80%)"}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 inline shrink-0" />
+          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1 tabular-nums">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 inline shrink-0" aria-hidden="true" />
             <span>
               {engajamento.sessoes_finalizadas} de {engajamento.total_iniciadas || totalSessoes} sessões finalizadas
             </span>
@@ -179,21 +179,21 @@ export function CardsEngajamentoGeral({
       {/* CARD 2: TEMPO TOTAL DE ENGAJAMENTO */}
       <Card
         data-testid="card-tempo-total"
-        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:shadow-md flex flex-col justify-between"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-shadow hover:shadow-md flex flex-col justify-between"
       >
         <CardHeader className="p-0 flex flex-row items-center justify-between pb-2">
           <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Tempo Total Ativo
           </CardTitle>
           <div className="p-2 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400">
-            <Clock className="h-4 w-4" />
+            <Clock className="h-4 w-4" aria-hidden="true" />
           </div>
         </CardHeader>
         <CardContent className="p-0 pt-1">
           <div className="flex items-baseline gap-2">
             <span
               data-testid="valor-tempo-total"
-              className="text-2xl font-bold tracking-tight text-foreground"
+              className="text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >
               {formatarTempoSegundos(engajamento.tempo_total_segundos)}
             </span>
@@ -207,21 +207,21 @@ export function CardsEngajamentoGeral({
       {/* CARD 3: TEMPO MÉDIO POR SESSÃO */}
       <Card
         data-testid="card-tempo-medio"
-        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:shadow-md flex flex-col justify-between"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-shadow hover:shadow-md flex flex-col justify-between"
       >
         <CardHeader className="p-0 flex flex-row items-center justify-between pb-2">
           <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Tempo Médio / Sessão
           </CardTitle>
           <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400">
-            <Timer className="h-4 w-4" />
+            <Timer className="h-4 w-4" aria-hidden="true" />
           </div>
         </CardHeader>
         <CardContent className="p-0 pt-1">
           <div className="flex items-baseline gap-2">
             <span
               data-testid="valor-tempo-medio"
-              className="text-2xl font-bold tracking-tight text-foreground"
+              className="text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >
               {formatarTempoSegundos(engajamento.tempo_medio_segundos)}
             </span>
@@ -235,21 +235,21 @@ export function CardsEngajamentoGeral({
       {/* CARD 4: DESFECHO DAS SESSÕES (FINALIZADAS VS INTERROMPIDAS) */}
       <Card
         data-testid="card-desfechos"
-        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:shadow-md flex flex-col justify-between"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs transition-shadow hover:shadow-md flex flex-col justify-between"
       >
         <CardHeader className="p-0 flex flex-row items-center justify-between pb-2">
           <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Desfecho das Sessões
           </CardTitle>
           <div className="p-2 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/50 dark:text-purple-400">
-            <Layers className="h-4 w-4" />
+            <Layers className="h-4 w-4" aria-hidden="true" />
           </div>
         </CardHeader>
         <CardContent className="p-0 pt-1">
           <div className="flex items-baseline gap-2">
             <span
               data-testid="valor-desfechos"
-              className="text-2xl font-bold tracking-tight text-foreground"
+              className="text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >
               {engajamento.sessoes_finalizadas}{" "}
               <span className="text-sm font-normal text-muted-foreground">

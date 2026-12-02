@@ -84,12 +84,12 @@ export function MetricasConsolidadasCards({
       >
         <CardContent className="flex flex-col items-center justify-center p-0 gap-3">
           <div className="p-3 rounded-full bg-primary/10 text-primary">
-            <Activity className="h-6 w-6 animate-pulse" />
+            <Activity className="h-6 w-6 animate-pulse" aria-hidden="true" />
           </div>
           <div>
-            <h4 className="text-sm font-semibold text-foreground">
+            <h3 className="text-sm font-semibold text-foreground">
               Métricas Consolidadas Não Disponíveis
-            </h4>
+            </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md">
               Não foram encontrados dados analíticos consolidados para esta sessão ou a partida ainda não foi concluída.
             </p>
@@ -169,19 +169,19 @@ export function MetricasConsolidadasCards({
       {/* CARD 1: Tempo Total de Atividade */}
       <Card
         data-testid="card-tempo-total"
-        className="rounded-2xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md"
+        className="rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-200 hover:shadow-md"
       >
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Tempo Total</span>
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <Timer className="h-4 w-4" />
+              <Timer className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span
               data-testid="card-tempo-total-valor"
-              className="text-2xl font-bold tracking-tight text-foreground font-mono"
+              className="text-2xl font-bold tracking-tight text-foreground font-mono tabular-nums"
             >
               {formatarDuracaoClinica(metricas.duracaoSegundos)}
             </span>
@@ -198,19 +198,19 @@ export function MetricasConsolidadasCards({
       {/* CARD 2: Taxa de Conclusão */}
       <Card
         data-testid="card-taxa-conclusao"
-        className="rounded-2xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md"
+        className="rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-200 hover:shadow-md"
       >
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Taxa de Conclusão</span>
             <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
-              <Target className="h-4 w-4" />
+              <Target className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span
               data-testid="card-taxa-conclusao-valor"
-              className="text-2xl font-bold tracking-tight text-foreground"
+              className="text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >
               {Number(taxaConclusaoValor.toFixed(1))}%
             </span>
@@ -227,19 +227,19 @@ export function MetricasConsolidadasCards({
       {/* CARD 3: Intervenções DDA (Respeitando RN01 - Modo Livre) */}
       <Card
         data-testid="card-intervencoes-dda"
-        className="rounded-2xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md"
+        className="rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-200 hover:shadow-md"
       >
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Intervenções DDA</span>
             <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400">
-              <Sliders className="h-4 w-4" />
+              <Sliders className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span
               data-testid="card-intervencoes-dda-valor"
-              className="text-2xl font-bold tracking-tight text-foreground font-mono"
+              className="text-2xl font-bold tracking-tight text-foreground font-mono tabular-nums"
             >
               {isModoLivre ? "--" : metricas.intervencoesDda}
             </span>
@@ -265,19 +265,19 @@ export function MetricasConsolidadasCards({
       {/* CARD 4: Pontuação Geral */}
       <Card
         data-testid="card-pontuacao-geral"
-        className="rounded-2xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md"
+        className="rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-200 hover:shadow-md"
       >
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Pontuação Geral</span>
             <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
-              <Trophy className="h-4 w-4" />
+              <Trophy className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span
               data-testid="card-pontuacao-geral-valor"
-              className="text-2xl font-bold tracking-tight text-foreground font-mono"
+              className="text-2xl font-bold tracking-tight text-foreground font-mono tabular-nums"
             >
               {metricas.pontuacaoGeral != null
                 ? metricas.pontuacaoGeral.toLocaleString("pt-BR")
@@ -305,19 +305,19 @@ export function MetricasConsolidadasCards({
       {/* CARD 5: Regularidade de Interação / Atenção */}
       <Card
         data-testid="card-estabilidade-foco"
-        className="rounded-2xl border border-border bg-card shadow-xs transition-all duration-200 hover:shadow-md"
+        className="rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-200 hover:shadow-md"
       >
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Regularidade de Interação</span>
             <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
-              <Zap className="h-4 w-4" />
+              <Zap className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span
               data-testid="card-estabilidade-foco-valor"
-              className="text-2xl font-bold tracking-tight text-foreground"
+              className="text-2xl font-bold tracking-tight text-foreground tabular-nums"
             >
               {focoValor != null ? `${Math.round(focoValor)}%` : "--"}
             </span>

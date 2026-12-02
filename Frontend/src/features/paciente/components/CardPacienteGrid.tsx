@@ -42,6 +42,14 @@ export function CardPacienteGrid({
     }
   };
 
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleCardClick();
+    }
+  };
+
   const handleVerPerfilClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (onVerPerfil) {
@@ -53,9 +61,13 @@ export function CardPacienteGrid({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Selecionar paciente ${patient.name}`}
       data-testid={`card-paciente-grid-${patient.id}`}
       onClick={handleCardClick}
-      className={`relative flex flex-col justify-between items-center px-6 py-5 rounded-2xl bg-card border-2 transition-all cursor-pointer ${
+      onKeyDown={handleCardKeyDown}
+      className={`relative flex flex-col justify-between items-center px-6 py-5 rounded-2xl bg-card border-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
         isSelected
           ? "border-primary shadow-md ring-2 ring-primary/20"
           : "border-border hover:border-primary/50 hover:shadow-md"
@@ -64,8 +76,8 @@ export function CardPacienteGrid({
       {/* BADGE DISCRETA APENAS PARA INATIVO */}
       {!isAtivo && (
         <div className="absolute top-4 right-4">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300/50 dark:border-slate-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-muted text-muted-foreground border border-border">
+            <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
             Inativo
           </span>
         </div>
@@ -108,8 +120,8 @@ export function CardPacienteGrid({
 
       {/* ÚLTIMA SESSÃO & BOTÃO DE AÇÃO */}
       <div className="flex flex-col items-center gap-2.5 w-full mt-auto">
-        <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 text-center font-mono">
-          <Calendar className="h-3 w-3 text-muted-foreground shrink-0" />
+        <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 text-center font-mono tabular-nums">
+          <Calendar className="h-3 w-3 text-muted-foreground shrink-0" aria-hidden="true" />
           <span>
             Última sessão: {patient.lastSessionDate || ULTIMA_SESSAO_VAZIA}
           </span>
@@ -120,7 +132,7 @@ export function CardPacienteGrid({
           type="button"
           variant="outline"
           onClick={handleVerPerfilClick}
-          className="w-full h-9 rounded-md bg-surface border border-border-neutral text-primary hover:bg-surface-alt font-semibold text-xs transition-colors cursor-pointer"
+          className="w-full min-h-11 rounded-md bg-surface border border-border-neutral text-primary hover:bg-surface-alt font-semibold text-xs transition-colors cursor-pointer"
         >
           Ver Perfil
         </Button>

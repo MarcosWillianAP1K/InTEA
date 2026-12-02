@@ -63,7 +63,7 @@ export const TelemetriaCards = React.memo(function TelemetriaCards({ metricas, i
       className="grid grid-cols-2 lg:grid-cols-4 gap-4"
     >
       {/* Card 1: Acertos e Precisão */}
-      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-all hover:shadow-md">
+      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Acertos Clínicos</span>
@@ -89,7 +89,7 @@ export const TelemetriaCards = React.memo(function TelemetriaCards({ metricas, i
       </Card>
 
       {/* Card 2: Erros / Desvios */}
-      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-all hover:shadow-md">
+      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Erros / Ajustes</span>
@@ -118,7 +118,7 @@ export const TelemetriaCards = React.memo(function TelemetriaCards({ metricas, i
       </Card>
 
       {/* Card 3: Tempo Médio de Reação */}
-      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-all hover:shadow-md">
+      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Tempo Médio de Reação</span>
@@ -143,7 +143,7 @@ export const TelemetriaCards = React.memo(function TelemetriaCards({ metricas, i
       </Card>
 
       {/* Card 4: Engajamento & Foco */}
-      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-all hover:shadow-md">
+      <Card className="rounded-2xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md">
         <CardContent className="p-5 flex flex-col justify-between h-full gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">Engajamento e Atenção</span>

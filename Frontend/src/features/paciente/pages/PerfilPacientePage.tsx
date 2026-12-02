@@ -22,6 +22,8 @@ import {
   Stethoscope,
   ShieldCheck,
   Pencil,
+  Loader2,
+  RotateCcw,
 } from "lucide-react";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
 import { ESTADO_CLINICO_NAO_INFORMADO } from "../constants/condicoesClinicas";
@@ -36,6 +38,7 @@ import type {
   EspecialistaVinculado,
   LaudoClinico,
   GrauSeveridadeGatilho,
+  EstadoConsentimento,
 } from "../types/paciente.types";
 import { terapeutaService } from "@/features/terapeuta/services/terapeuta.service";
 import type { Terapeuta } from "@/features/terapeuta/types/terapeuta.types";
@@ -55,6 +58,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/components/ui/table";
+import { mapearErroApi } from "@/shared/utils/feedback";
 import { toast } from "sonner";
 
 /**
@@ -74,6 +78,7 @@ export function PerfilPacientePage() {
   const [modalCompararMultiplasAberto, setModalCompararMultiplasAberto] = useState(false);
   const [loading, setLoading] = useState(true);
   const [erroProntuario, setErroProntuario] = useState<string | null>(null);
+  const [dadosParciaisFalharam, setDadosParciaisFalharam] = useState(false);
 
   // Estados da Equipe Multidisciplinar
   const [especialistas, setEspecialistas] = useState<EspecialistaVinculado[]>([]);
@@ -85,7 +90,14 @@ export function PerfilPacientePage() {
   const [isSubmittingVinculo, setIsSubmittingVinculo] = useState<boolean>(false);
   const [erroModalVinculo, setErroModalVinculo] = useState<string | null>(null);
   const [removendoEspecialistaId, setRemovendoEspecialistaId] = useState<string | null>(null);
-  const [consentimentoLgpd, setConsentimentoLgpd] = useState<boolean>(false);
+
+  // Estado do Consentimento LGPD (TCLE) persistido no backend
+  const [consentimento, setConsentimento] = useState<EstadoConsentimento>({
+    vigente: false,
+    registrado_em: null,
+  });
+  const [registrandoConsentimento, setRegistrandoConsentimento] = useState(false);
+  const [erroConsentimento, setErroConsentimento] = useState<string | null>(null);
 
   const user = useAuthStore((s) => s.user);
   const isSuperAdmin = Boolean(
@@ -96,9 +108,11 @@ export function PerfilPacientePage() {
   const selecionarPaciente = useSessionStore((s) => s.selecionarPaciente);
 
   const carregarEquipeMultidisciplinar = useCallback(
-    async (pacienteId: string, dadosPacienteFallback?: Paciente | null) => {
+    async (pacienteId: string, dadosPacienteFallback?: Paciente | null): Promise<boolean> => {
       setLoadingEquipe(true);
       setErroEquipe(null);
+      let houveFalhaParcial = false;
+
       try {
         const enriquecerResponsavel = (
           lista: EspecialistaVinculado[],
@@ -125,61 +139,85 @@ export function PerfilPacientePage() {
           });
         };
 
-        const buscaVinculados = async () => {
+        const buscaVinculados = async (): Promise<{
+          lista: EspecialistaVinculado[];
+          falhou: boolean;
+          erroCapturado: unknown;
+        }> => {
+          let ultimoErro: unknown = null;
+          let algumaFalha = false;
+
           if (typeof pacienteService.listarTerapeutasVinculados === "function") {
             try {
               const res = await pacienteService.listarTerapeutasVinculados(pacienteId);
-              if (res && res.length > 0) return res;
-            } catch {
-              // fallback
+              if (Array.isArray(res) && res.length > 0) {
+                return { lista: res, falhou: false, erroCapturado: null };
+              }
+            } catch (err) {
+              algumaFalha = true;
+              ultimoErro = err;
             }
           }
           if (typeof pacienteService.listarTerapeutas === "function") {
             try {
               const resOld = await pacienteService.listarTerapeutas(pacienteId);
-              if (resOld && resOld.length > 0) {
-                return resOld.map((v, index) => ({
-                  id: v.terapeuta?.id ?? v.terapeuta_id,
-                  nome: v.terapeuta?.nome ?? "Especialista da Equipe",
-                  email: v.terapeuta?.email ?? null,
-                  telefone: v.terapeuta?.telefone ?? null,
-                  crp: v.terapeuta?.crp ?? null,
-                  crefito: v.terapeuta?.crefito ?? null,
-                  especialidade: v.terapeuta?.especialidade ?? "Equipe Multidisciplinar",
-                  registro_profissional:
-                    v.terapeuta?.registro_profissional ??
-                    v.terapeuta?.crefito ??
-                    v.terapeuta?.crp ??
-                    null,
-                  papel_equipe:
-                    v.papel_equipe ??
-                    (index === 0 ? "Especialista Responsável" : "Equipe Multidisciplinar"),
-                  eh_responsavel:
-                    v.eh_responsavel ??
-                    v.terapeuta?.eh_responsavel ??
-                    (v.papel_equipe === "Especialista Responsável" || index === 0),
-                  status_ativo: v.terapeuta?.status_ativo ?? true,
-                })) as EspecialistaVinculado[];
+              if (Array.isArray(resOld) && resOld.length > 0) {
+                return {
+                  lista: resOld.map((v, index) => ({
+                    id: v.terapeuta?.id ?? v.terapeuta_id,
+                    nome: v.terapeuta?.nome ?? "Especialista da Equipe",
+                    email: v.terapeuta?.email ?? null,
+                    telefone: v.terapeuta?.telefone ?? null,
+                    crp: v.terapeuta?.crp ?? null,
+                    crefito: v.terapeuta?.crefito ?? null,
+                    especialidade: v.terapeuta?.especialidade ?? "Equipe Multidisciplinar",
+                    registro_profissional:
+                      v.terapeuta?.registro_profissional ??
+                      v.terapeuta?.crefito ??
+                      v.terapeuta?.crp ??
+                      null,
+                    papel_equipe:
+                      v.papel_equipe ??
+                      (index === 0 ? "Especialista Responsável" : "Equipe Multidisciplinar"),
+                    eh_responsavel:
+                      v.eh_responsavel ??
+                      v.terapeuta?.eh_responsavel ??
+                      (v.papel_equipe === "Especialista Responsável" || index === 0),
+                    status_ativo: v.terapeuta?.status_ativo ?? true,
+                  })) as EspecialistaVinculado[],
+                  falhou: false,
+                  erroCapturado: null,
+                };
               }
-            } catch {
-              // fallback
+            } catch (err) {
+              algumaFalha = true;
+              ultimoErro = err;
             }
           }
-          return [];
+          return { lista: [], falhou: algumaFalha, erroCapturado: ultimoErro };
         };
 
-        const [listaVinculados, listaClinica] = await Promise.all([
+        const [resVinculados, resClinica] = await Promise.all([
           buscaVinculados(),
-          terapeutaService.listar
-            ? terapeutaService.listar().catch(() => [] as Terapeuta[])
-            : Promise.resolve([] as Terapeuta[]),
+          typeof terapeutaService.listar === "function"
+            ? terapeutaService
+                .listar()
+                .then((dados) => ({ dados, falhou: false }))
+                .catch(() => ({ dados: [] as Terapeuta[], falhou: true }))
+            : Promise.resolve({ dados: [] as Terapeuta[], falhou: false }),
         ]);
 
-        setTerapeutasClinica(listaClinica);
+        setTerapeutasClinica(resClinica.dados);
+        if (resClinica.falhou) {
+          houveFalhaParcial = true;
+        }
 
-        if (listaVinculados && listaVinculados.length > 0) {
-          setEspecialistas(enriquecerResponsavel(listaVinculados));
+        if (resVinculados.lista.length > 0) {
+          setEspecialistas(enriquecerResponsavel(resVinculados.lista));
         } else if (dadosPacienteFallback?.terapeutas?.length) {
+          if (resVinculados.falhou) {
+            houveFalhaParcial = true;
+          }
           const mapeados = dadosPacienteFallback.terapeutas.map((v, index) => ({
             id: v.terapeuta?.id ?? v.terapeuta_id,
             nome: v.terapeuta?.nome ?? "Especialista da Equipe",
@@ -205,18 +243,28 @@ export function PerfilPacientePage() {
             status_ativo: v.terapeuta?.status_ativo ?? true,
           }));
           setEspecialistas(enriquecerResponsavel(mapeados));
+        } else if (resVinculados.falhou) {
+          const { mensagem } = mapearErroApi(
+            resVinculados.erroCapturado,
+            "Não foi possível carregar os especialistas vinculados ao paciente.",
+          );
+          setErroEquipe(mensagem);
+          houveFalhaParcial = true;
         } else {
           setEspecialistas([]);
         }
       } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Falha ao carregar os especialistas vinculados ao paciente.";
-        setErroEquipe(msg);
+        const { mensagem } = mapearErroApi(
+          err,
+          "Não foi possível carregar os especialistas vinculados ao paciente.",
+        );
+        setErroEquipe(mensagem);
+        houveFalhaParcial = true;
       } finally {
         setLoadingEquipe(false);
       }
+
+      return houveFalhaParcial;
     },
     [],
   );
@@ -226,36 +274,64 @@ export function PerfilPacientePage() {
     try {
       setLoading(true);
       setErroProntuario(null);
-      const [dadosPaciente, resSessoes] = await Promise.all([
-        pacienteService.buscarPorId(id),
+      setDadosParciaisFalharam(false);
+      setErroConsentimento(null);
+
+      const dadosPaciente = await pacienteService.buscarPorId(id);
+      setPaciente(dadosPaciente);
+
+      if (!dadosPaciente) {
+        setSessoes([]);
+        setConsentimento({ vigente: false, registrado_em: null });
+        return;
+      }
+
+      const [resSessoes, resConsentimento] = await Promise.allSettled([
         sessaoService.listar({ pacienteId: id }),
+        typeof pacienteService.obterConsentimento === "function"
+          ? pacienteService.obterConsentimento(dadosPaciente.id)
+          : Promise.resolve({
+              vigente: Boolean(dadosPaciente.consentimento_lgpd),
+              registrado_em: null,
+            }),
       ]);
 
-      setPaciente(dadosPaciente);
-      if (dadosPaciente) {
-        let salvoLocal = false;
-        try {
-          salvoLocal =
-            typeof window !== "undefined" &&
-            window.localStorage.getItem(`lgpd_tcle_paciente_${dadosPaciente.id}`) === "true";
-        } catch {
-          // localStorage indisponível
-        }
-        setConsentimentoLgpd(Boolean(dadosPaciente.consentimento_lgpd || salvoLocal));
+      let falhaParcial = false;
+
+      if (resSessoes.status === "fulfilled") {
+        setSessoes(
+          (resSessoes.value?.data || []).filter(
+            (s) => s.status_sessao !== "aguardando_pareamento",
+          ),
+        );
+      } else {
+        setSessoes([]);
+        falhaParcial = true;
       }
-      setSessoes(
-        (resSessoes?.data || []).filter(
-          (s) => s.status_sessao !== "aguardando_pareamento",
-        ),
+
+      if (resConsentimento.status === "fulfilled") {
+        setConsentimento(resConsentimento.value);
+      } else {
+        setConsentimento({
+          vigente: Boolean(dadosPaciente.consentimento_lgpd),
+          registrado_em: null,
+        });
+        falhaParcial = true;
+      }
+
+      const equipeFalhouParcialmente = await carregarEquipeMultidisciplinar(
+        id,
+        dadosPaciente,
       );
-      await carregarEquipeMultidisciplinar(id, dadosPaciente);
+      if (falhaParcial || equipeFalhouParcialmente) {
+        setDadosParciaisFalharam(true);
+      }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Erro inesperado ao consultar prontuário do paciente.";
-      setErroProntuario(msg);
-      toast.error(msg);
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível consultar o prontuário do paciente.",
+      );
+      setErroProntuario(mensagem);
     } finally {
       setLoading(false);
     }
@@ -305,7 +381,6 @@ export function PerfilPacientePage() {
         "outro especialista da Equipe Multidisciplinar";
       const msgConflito = `Conflito de sessão ativa (409): Este paciente já está em atendimento conduzido por ${condutorNome}. Você pode acompanhar a sessão em tempo real pelo Cockpit em modo observador.`;
       setAlertaConflitoEquipe(msgConflito);
-      toast.error(msgConflito);
       return;
     }
 
@@ -323,26 +398,34 @@ export function PerfilPacientePage() {
       return;
     }
 
+    abrirModalPreSessao();
     selecionarPaciente({
       id: paciente.id,
       nome: paciente.nome,
     });
-    abrirModalPreSessao();
   };
 
-  const handleRegistrarConsentimentoLgpd = () => {
-    if (!paciente) return;
-    setConsentimentoLgpd(true);
+  const handleRegistrarConsentimentoLgpd = async () => {
+    if (!paciente || consentimento.vigente || registrandoConsentimento) return;
+
+    setRegistrandoConsentimento(true);
+    setErroConsentimento(null);
+
     try {
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(`lgpd_tcle_paciente_${paciente.id}`, "true");
-      }
-    } catch {
-      // localStorage indisponível
+      const resultado = await pacienteService.registrarConsentimento(paciente.id);
+      setConsentimento(resultado);
+      toast.success(
+        "Termo de Consentimento Livre e Esclarecido (TCLE) registrado com sucesso.",
+      );
+    } catch (err) {
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível registrar o consentimento LGPD (TCLE).",
+      );
+      setErroConsentimento(mensagem);
+    } finally {
+      setRegistrandoConsentimento(false);
     }
-    toast.success(
-      "Termo de Consentimento Livre e Esclarecido (TCLE) registrado com sucesso para o responsável legal.",
-    );
   };
 
   const handleConfirmarVinculoEspecialista = async (terapeutaId: string) => {
@@ -357,12 +440,11 @@ export function PerfilPacientePage() {
       setModalVincularAberto(false);
       await carregarEquipeMultidisciplinar(id, paciente);
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Erro ao vincular especialista. Verifique as permissões clínicas.";
-      setErroModalVinculo(msg);
-      toast.error(msg);
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível vincular o especialista. Verifique as permissões clínicas.",
+      );
+      setErroModalVinculo(mensagem);
     } finally {
       setIsSubmittingVinculo(false);
     }
@@ -373,24 +455,23 @@ export function PerfilPacientePage() {
 
     if (especialistas.length <= 1) {
       const msgBloqueio =
-        "Não é possível desvincular: O paciente precisa manter ao menos um especialista responsável.";
+        "Não é possível desvincular: o paciente precisa manter ao menos um especialista responsável.";
       setAlertaConflitoEquipe(msgBloqueio);
-      toast.warning(msgBloqueio);
-      return;
+      throw new Error(msgBloqueio);
     }
 
     setRemovendoEspecialistaId(terapeutaId);
     try {
       await pacienteService.desvincularTerapeuta(id, terapeutaId);
-      toast.success("Especialista desvinculado da equipe do paciente com sucesso.");
+      toast.success("Especialista desvinculado da equipe do paciente.");
       await carregarEquipeMultidisciplinar(id, paciente);
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Falha ao desvincular especialista da equipe.";
-      setAlertaConflitoEquipe(msg);
-      toast.error(msg);
+      const { mensagem } = mapearErroApi(
+        err,
+        "Não foi possível desvincular o especialista da equipe.",
+      );
+      setAlertaConflitoEquipe(mensagem);
+      throw err;
     } finally {
       setRemovendoEspecialistaId(null);
     }
@@ -473,7 +554,12 @@ export function PerfilPacientePage() {
 
   if (loading) {
     return (
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div
+        role="status"
+        aria-busy="true"
+        className="p-6 max-w-7xl mx-auto space-y-6"
+      >
+        <span className="sr-only">Carregando prontuário do paciente…</span>
         <div className="flex items-center gap-4">
           <Skeleton className="h-10 w-24 rounded-lg" />
           <Skeleton className="h-8 w-64 rounded-lg" />
@@ -490,15 +576,31 @@ export function PerfilPacientePage() {
   if (erroProntuario && !paciente) {
     return (
       <div className="p-6 max-w-7xl mx-auto">
-        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center gap-4">
-          <AlertCircle className="h-10 w-10 text-destructive" />
-          <h2 className="text-lg font-bold text-destructive">Falha ao Carregar Prontuário</h2>
+        <div
+          role="alert"
+          className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center flex flex-col items-center gap-4"
+        >
+          <AlertCircle className="h-10 w-10 text-destructive" aria-hidden="true" />
+          <h1 className="text-lg font-bold text-destructive">
+            Falha ao Carregar Prontuário
+          </h1>
           <p className="text-sm text-muted-foreground max-w-md">{erroProntuario}</p>
           <div className="flex gap-3">
-            <Button variant="outline" onClick={() => navigate("/pacientes")}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate("/pacientes")}
+              className="min-h-11 cursor-pointer"
+            >
               Voltar para Pacientes
             </Button>
-            <Button onClick={() => void carregarDados()}>Tentar Novamente</Button>
+            <Button
+              type="button"
+              onClick={() => void carregarDados()}
+              className="min-h-11 cursor-pointer"
+            >
+              Tentar Novamente
+            </Button>
           </div>
         </div>
       </div>
@@ -509,12 +611,17 @@ export function PerfilPacientePage() {
     return (
       <div className="p-6 max-w-7xl mx-auto">
         <div className="rounded-2xl border border-border bg-card p-8 text-center flex flex-col items-center gap-4">
-          <User className="h-10 w-10 text-muted-foreground" />
-          <h2 className="text-lg font-bold">Paciente não localizado</h2>
+          <User className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+          <h1 className="text-lg font-bold">Paciente não localizado</h1>
           <p className="text-sm text-muted-foreground">
             O identificador informado não corresponde a nenhum paciente ativo cadastrado no sistema.
           </p>
-          <Button variant="outline" onClick={() => navigate("/pacientes")}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/pacientes")}
+            className="min-h-11 cursor-pointer"
+          >
             Voltar para Pacientes
           </Button>
         </div>
@@ -527,6 +634,10 @@ export function PerfilPacientePage() {
   const laudosExibicao: LaudoClinico[] = paciente.laudos ?? [];
   const gatilhosEstruturados = paciente.gatilhos ?? [];
   const gatilhosSimples = paciente.dados_clinicos?.gatilhos_sensoriais ?? [];
+  const consentimentoLgpd = consentimento.vigente;
+  const dataConsentimentoFormatada = consentimento.registrado_em
+    ? formatarDataIsoPtBr(consentimento.registrado_em)
+    : null;
 
   const fotoPaciente =
     paciente.foto_url ||
@@ -536,108 +647,160 @@ export function PerfilPacientePage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8">
-      {/* Topo / Navegação */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate("/pacientes")}
-            className="min-h-11 min-w-11 p-0 rounded-xl"
-            title="Voltar"
-          >
-            <ArrowLeft className="h-5 w-5 text-muted-foreground" />
-          </Button>
-
-          <AvatarClinico
-            data-testid="avatar-perfil-paciente"
-            nome={paciente.nome}
-            src={fotoPaciente}
-            size="lg"
-            className="border-2 border-primary/20 shadow-xs"
-          />
-
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
-                {paciente.nome}
-              </h1>
-              <Badge variant="outline" className="text-xs bg-muted/50 border-primary/20 text-primary font-semibold">
-                Prontuário: #{paciente.id.slice(0, 8)}
-              </Badge>
-              <Badge
-                data-testid="badge-consentimento-lgpd"
-                variant="outline"
-                className={
-                  consentimentoLgpd
-                    ? "text-xs bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold gap-1"
-                    : "text-xs bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300 font-semibold gap-1"
-                }
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>
-                  {consentimentoLgpd
-                    ? "Consentimento LGPD: Ativo (Responsável Legal)"
-                    : "Consentimento LGPD: Pendente (Responsável Legal)"}
-                </span>
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Cadastro Geral e Histórico Clínico do Paciente
-            </p>
+      {dadosParciaisFalharam && (
+        <div
+          role="status"
+          data-testid="aviso-dados-parciais"
+          className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900 dark:text-amber-200 text-xs font-medium"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+            <span>Alguns dados não puderam ser carregados.</span>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isSuperAdmin && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="btn-editar-cadastro-paciente"
-              onClick={() => navigate(`/pacientes/${paciente.id}/editar`)}
-              className="min-h-11 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
-            >
-              <Pencil className="h-4 w-4" />
-              <span>Editar Cadastro</span>
-            </Button>
-          )}
-
           <Button
             type="button"
             variant="outline"
             size="sm"
-            data-testid="btn-registrar-consentimento-lgpd"
-            onClick={handleRegistrarConsentimentoLgpd}
-            className="min-h-11 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
+            data-testid="btn-retry-dados-parciais"
+            onClick={() => void carregarDados()}
+            className="min-h-11 px-3.5 text-xs font-semibold gap-1.5 border-amber-400 dark:border-amber-700 bg-card text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer shrink-0"
           >
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            <span>
-              {consentimentoLgpd
-                ? "Termo LGPD (TCLE) Confirmado"
-                : "Registrar Consentimento LGPD (TCLE)"}
-            </span>
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate(`/pacientes/${paciente.id}/historico`)}
-            className="min-h-11 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
-          >
-            <Clock className="h-4 w-4" />
-            <span>Evolução Longitudinal</span>
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={handleIniciarAtendimento}
-            className="min-h-11 px-4 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer shadow-xs"
-          >
-            <Play className="h-4 w-4 fill-current" />
-            <span>Iniciar Sessão com este Paciente</span>
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Tentar novamente</span>
           </Button>
         </div>
+      )}
+
+      {/* Topo / Navegação */}
+      <div className="space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Voltar para pacientes"
+              onClick={() => navigate("/pacientes")}
+              className="min-h-11 min-w-11 p-0 rounded-xl cursor-pointer"
+              title="Voltar"
+            >
+              <ArrowLeft className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+            </Button>
+
+            <AvatarClinico
+              data-testid="avatar-perfil-paciente"
+              nome={paciente.nome}
+              src={fotoPaciente}
+              size="lg"
+              className="border-2 border-primary/20 shadow-xs"
+            />
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+                  {paciente.nome}
+                </h1>
+                <Badge variant="outline" className="text-xs bg-muted/50 border-primary/20 text-primary font-semibold tabular-nums">
+                  Prontuário: #{paciente.id.slice(0, 8)}
+                </Badge>
+                <Badge
+                  data-testid="badge-consentimento-lgpd"
+                  variant="outline"
+                  className={
+                    consentimentoLgpd
+                      ? "text-xs bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold gap-1"
+                      : "text-xs bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300 font-semibold gap-1"
+                  }
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {consentimentoLgpd
+                      ? "Consentimento LGPD: Ativo (Responsável Legal)"
+                      : "Consentimento LGPD: Pendente (Responsável Legal)"}
+                  </span>
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Cadastro Geral e Histórico Clínico do Paciente
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isSuperAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="btn-editar-cadastro-paciente"
+                onClick={() => navigate(`/pacientes/${paciente.id}/editar`)}
+                className="min-h-11 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                <span>Editar Cadastro</span>
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={consentimentoLgpd || registrandoConsentimento}
+              data-testid="btn-registrar-consentimento-lgpd"
+              onClick={() => void handleRegistrarConsentimentoLgpd()}
+              className="min-h-11 px-4 text-xs font-semibold gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {registrandoConsentimento ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Registrando…</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  <span>
+                    {consentimentoLgpd
+                      ? dataConsentimentoFormatada
+                        ? `TCLE registrado em ${dataConsentimentoFormatada}`
+                        : "TCLE registrado"
+                      : "Registrar Consentimento LGPD (TCLE)"}
+                  </span>
+                </>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(`/pacientes/${paciente.id}/historico`)}
+              className="min-h-11 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
+            >
+              <Clock className="h-4 w-4" aria-hidden="true" />
+              <span>Evolução Longitudinal</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleIniciarAtendimento}
+              className="min-h-11 px-4 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer shadow-xs"
+            >
+              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              <span>Iniciar Sessão com este Paciente</span>
+            </Button>
+          </div>
+        </div>
+
+        {erroConsentimento && (
+          <p
+            role="alert"
+            data-testid="erro-consentimento-lgpd"
+            className="text-sm text-destructive"
+          >
+            {erroConsentimento}
+          </p>
+        )}
       </div>
 
       {/* ====================================================================
@@ -723,10 +886,10 @@ export function PerfilPacientePage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 text-primary" />
+                  <ShieldAlert className="h-4 w-4 text-primary" aria-hidden="true" />
                   Responsáveis Legais
                 </h2>
-                <Badge variant="outline" className="text-[11px] font-semibold">
+                <Badge variant="outline" className="text-xs font-semibold tabular-nums">
                   {paciente.responsaveis?.length || 0} vinculado(s)
                 </Badge>
               </div>
@@ -743,22 +906,22 @@ export function PerfilPacientePage() {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-foreground">{resp.nome}</span>
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                          <Badge variant="secondary" className="text-xs px-1.5 py-0">
                             {resp.parentesco || "Responsável"}
                           </Badge>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-1 pt-0.5 text-[11px]">
+                        <div className="grid grid-cols-1 gap-1 pt-0.5 text-xs">
                           <p className="text-muted-foreground flex items-center justify-between">
                             <span>CPF:</span>
-                            <span className="font-mono font-semibold text-foreground">
+                            <span className="font-mono font-semibold text-foreground tabular-nums">
                               {resp.cpf || "Não informado"}
                             </span>
                           </p>
                           {resp.data_nascimento && (
                             <p className="text-muted-foreground flex items-center justify-between">
                               <span>Nascimento:</span>
-                              <span className="font-semibold text-foreground">
+                              <span className="font-semibold text-foreground tabular-nums">
                                 {formatarDataIsoPtBr(resp.data_nascimento)}
                               </span>
                             </p>
@@ -767,19 +930,19 @@ export function PerfilPacientePage() {
 
                         {resp.telefone && (
                           <p className="text-muted-foreground flex items-center gap-1.5">
-                            <Phone className="h-3 w-3 shrink-0" />
+                            <Phone className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>{resp.telefone}</span>
                           </p>
                         )}
                         {resp.email && (
                           <p className="text-muted-foreground flex items-center gap-1.5 truncate">
-                            <Mail className="h-3 w-3 shrink-0" />
+                            <Mail className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>{resp.email}</span>
                           </p>
                         )}
                         {enderecoResp && (
                           <p className="text-muted-foreground flex items-start gap-1.5 pt-0.5 border-t border-border/40">
-                            <MapPin className="h-3 w-3 shrink-0 mt-0.5" />
+                            <MapPin className="h-3 w-3 shrink-0 mt-0.5" aria-hidden="true" />
                             <span className="wrap-break-word">{enderecoResp}</span>
                           </p>
                         )}
@@ -800,7 +963,7 @@ export function PerfilPacientePage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <FileCheck className="h-4 w-4 text-primary" />
+                  <FileCheck className="h-4 w-4 text-primary" aria-hidden="true" />
                   Resumo Longitudinal
                 </h2>
               </div>
@@ -808,21 +971,21 @@ export function PerfilPacientePage() {
               <div className="space-y-3">
                 <div className="p-3.5 rounded-xl bg-primary/5 border border-primary/10 flex items-center justify-between">
                   <div>
-                    <p className="text-[11px] text-muted-foreground">Total de Intervenções</p>
-                    <p className="text-xl font-extrabold text-primary">{sessoes.length}</p>
+                    <p className="text-xs text-muted-foreground">Total de Intervenções</p>
+                    <p className="text-xl font-extrabold text-primary tabular-nums">{sessoes.length}</p>
                   </div>
                   <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-                    <Clock className="h-5 w-5" />
+                    <Clock className="h-5 w-5" aria-hidden="true" />
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-muted/40 border border-border/50 flex items-center justify-between">
                   <div>
-                    <p className="text-[11px] text-muted-foreground">Especialistas Vinculados</p>
-                    <p className="text-xl font-extrabold text-foreground">{especialistas.length}</p>
+                    <p className="text-xs text-muted-foreground">Especialistas Vinculados</p>
+                    <p className="text-xl font-extrabold text-foreground tabular-nums">{especialistas.length}</p>
                   </div>
                   <div className="p-2.5 rounded-xl bg-muted text-muted-foreground">
-                    <User className="h-5 w-5" />
+                    <User className="h-5 w-5" aria-hidden="true" />
                   </div>
                 </div>
               </div>
@@ -832,7 +995,7 @@ export function PerfilPacientePage() {
       </section>
 
       {/* ====================================================================
-          SEÇÃO 2: EQUIPE MULTIDISCIPLINAR (RF18, RN04)
+          SEÇÃO 2: EQUIPE MULTIDISCIPLINAR
          ==================================================================== */}
       <section
         data-testid="secao-equipe"
@@ -843,10 +1006,10 @@ export function PerfilPacientePage() {
           <div
             role="alert"
             data-testid="alerta-conflito-equipe"
-            className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-start justify-between gap-3 text-amber-900 text-xs font-semibold shadow-2xs"
+            className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start justify-between gap-3 text-amber-900 dark:text-amber-200 text-xs font-semibold shadow-2xs"
           >
             <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{alertaConflitoEquipe}</span>
             </div>
             <Button
@@ -854,7 +1017,7 @@ export function PerfilPacientePage() {
               variant="ghost"
               size="sm"
               onClick={() => setAlertaConflitoEquipe(null)}
-              className="h-7 px-2 text-xs text-amber-800 hover:bg-amber-100"
+              className="min-h-11 px-3 text-xs text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
             >
               Fechar
             </Button>
@@ -864,6 +1027,8 @@ export function PerfilPacientePage() {
         <PainelEquipeMultidisciplinar
           especialistas={especialistas}
           usuarioLogadoId={user?.id}
+          isSuperAdmin={isSuperAdmin}
+          terapeutaResponsavelId={paciente.terapeuta_responsavel_id}
           loading={loadingEquipe}
           erro={erroEquipe}
           removendoId={removendoEspecialistaId}
@@ -900,7 +1065,7 @@ export function PerfilPacientePage() {
                 </h2>
                 <Badge
                   variant="outline"
-                  className="text-[11px] bg-primary/5 border-primary/20 text-primary font-semibold"
+                  className="text-xs bg-primary/5 border-primary/20 text-primary font-semibold"
                 >
                   Prontuário Oficial
                 </Badge>
@@ -1022,7 +1187,7 @@ export function PerfilPacientePage() {
                   <Sparkles className="h-4 w-4 text-primary" />
                   Gatilhos Sensoriais e Comportamentais
                 </h2>
-                <Badge variant="outline" className="text-[11px] font-semibold">
+                <Badge variant="outline" className="text-xs font-semibold tabular-nums">
                   {gatilhosEstruturados.length + gatilhosSimples.length} mapeado(s)
                 </Badge>
               </div>
@@ -1040,13 +1205,13 @@ export function PerfilPacientePage() {
                         </span>
                         <div className="flex items-center gap-1.5">
                           {item.gatilho?.categoria && (
-                            <Badge variant="secondary" className="text-[10px] capitalize">
+                            <Badge variant="secondary" className="text-xs capitalize">
                               {item.gatilho.categoria}
                             </Badge>
                           )}
                           <Badge
                             variant="outline"
-                            className={`text-[10px] font-semibold capitalize ${obterEstiloSeveridadeGatilho(item.grau_severidade)}`}
+                            className={`text-xs font-semibold capitalize ${obterEstiloSeveridadeGatilho(item.grau_severidade)}`}
                           >
                             Severidade: {item.grau_severidade}
                           </Badge>
@@ -1062,7 +1227,7 @@ export function PerfilPacientePage() {
 
                   {gatilhosSimples.length > 0 && (
                     <div className="space-y-2 pt-1">
-                      <span className="text-[11px] font-semibold text-muted-foreground">
+                      <span className="text-xs font-semibold text-muted-foreground">
                         Sensibilidades e Gatilhos Adicionais:
                       </span>
                       <div className="flex flex-wrap gap-2">
@@ -1133,6 +1298,7 @@ export function PerfilPacientePage() {
           <div className="flex items-center gap-2">
             {sessoesSelecionadas.length >= 1 && (
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 disabled={sessoesSelecionadas.length === 1}
@@ -1143,13 +1309,13 @@ export function PerfilPacientePage() {
                     ? "Selecione pelo menos 2 sessões para comparar"
                     : "Comparar sessões selecionadas"
                 }
-                className={`h-8 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 ${
+                className={`min-h-11 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 ${
                   sessoesSelecionadas.length === 1
                     ? "opacity-50 cursor-not-allowed"
                     : "cursor-pointer"
                 }`}
               >
-                <GitCompare className="h-3.5 w-3.5" />
+                <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {sessoesSelecionadas.length === 1
                     ? "Comparar 1/2 Sessões"
@@ -1159,16 +1325,18 @@ export function PerfilPacientePage() {
             )}
 
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={() => navigate(`/pacientes/${paciente.id}/historico`)}
-              className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground"
+              className="min-h-11 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
             >
               Ver todas as sessões
             </Button>
           </div>
         </div>
 
+        <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent border-b border-border/60">
@@ -1187,7 +1355,7 @@ export function PerfilPacientePage() {
                       setSessoesSelecionadas([]);
                     }
                   }}
-                  className="rounded border-border text-primary focus:ring-primary h-4 w-4 cursor-pointer"
+                  className="rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-ring h-4 w-4 cursor-pointer"
                   title="Selecionar / desmarcar todas as sessões"
                 />
               </TableHead>
@@ -1218,20 +1386,23 @@ export function PerfilPacientePage() {
                   espVinculado?.especialidade ||
                   s.terapeuta?.registro_profissional ||
                   "Equipe Multidisciplinar";
+                const nomeJogoSessao =
+                  s.jogo?.nome || s.jogo?.titulo || "Jogo Terapêutico";
 
                 return (
                 <TableRow key={s.id} className="hover:bg-muted/30 border-b border-border/60">
                   <TableCell className="text-center py-3">
                     <input
                       type="checkbox"
+                      aria-label={`Selecionar sessão de ${nomeJogoSessao} para comparação`}
                       checked={sessoesSelecionadas.includes(s.id)}
                       onChange={() => toggleSelecaoSessao(s.id)}
-                      className="rounded border-border text-primary focus:ring-primary h-4 w-4 cursor-pointer"
+                      className="rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-ring h-4 w-4 cursor-pointer"
                       title="Selecionar para comparação"
                     />
                   </TableCell>
                   <TableCell className="text-xs font-semibold text-foreground py-3">
-                    {s.jogo?.nome || s.jogo?.titulo || "Jogo Terapêutico"}
+                    {nomeJogoSessao}
                   </TableCell>
                   <TableCell
                     data-testid={`autoria-sessao-${s.id}`}
@@ -1239,10 +1410,10 @@ export function PerfilPacientePage() {
                   >
                     <div className="flex flex-col gap-1">
                       <span className="font-bold text-foreground flex items-center gap-1.5">
-                        <Stethoscope className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                        <Stethoscope className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
                         {nomeEspecialistaSessao}
                       </span>
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         {especialidadeSessao}
                       </span>
                       <BadgeAutoriaMultidisciplinar
@@ -1253,25 +1424,25 @@ export function PerfilPacientePage() {
                       />
                     </div>
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground py-3">
+                  <TableCell className="text-xs text-muted-foreground py-3 tabular-nums">
                     {s.data_hora_inicio ? new Date(s.data_hora_inicio).toLocaleString("pt-BR") : ""}
                   </TableCell>
                   <TableCell className="py-3">
                     {s.status_sessao === "pausada" ? (
-                      <Badge className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-[11px] font-semibold gap-1">
+                      <Badge className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-xs font-semibold gap-1">
                         <span>Em Pausa</span>
                       </Badge>
                     ) : s.status_sessao === "em_andamento" || s.status_sessao === "conectado" ? (
-                      <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-[11px] font-semibold gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                      <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-xs font-semibold gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
                         <span>Em Andamento</span>
                       </Badge>
                     ) : (
                       <Badge
                         className={
                           s.status_sessao === "finalizada"
-                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-[11px]"
-                            : "bg-slate-500/10 text-slate-600 border-slate-500/20 text-[11px]"
+                            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20 text-xs"
+                            : "bg-muted text-muted-foreground border-border text-xs"
                         }
                       >
                         {s.status_sessao === "finalizada" ? "Completo" : s.status_sessao}
@@ -1281,22 +1452,24 @@ export function PerfilPacientePage() {
                   <TableCell className="text-right py-3 pr-6">
                     {s.status_sessao === "em_andamento" || s.status_sessao === "conectado" || s.status_sessao === "pausada" ? (
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
                         onClick={() => navigate(`/sessao/${s.id}/monitoramento`)}
-                        className="h-7 text-xs px-2.5 gap-1 border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700 hover:bg-amber-100 cursor-pointer"
+                        className="min-h-11 text-xs px-3 gap-1 border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
                       >
-                        <Activity className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                        <Activity className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                         <span>Cockpit</span>
                       </Button>
                     ) : (
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
                         onClick={() => navigate(`/sessao/${s.id}/resultado`)}
-                        className="h-7 text-xs px-2.5 gap-1 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer"
+                        className="min-h-11 text-xs px-3 gap-1 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer"
                       >
-                        <Eye className="h-3 w-3" />
+                        <Eye className="h-3 w-3" aria-hidden="true" />
                         <span>Ver Relatório</span>
                       </Button>
                     )}
@@ -1307,6 +1480,7 @@ export function PerfilPacientePage() {
             )}
           </TableBody>
         </Table>
+        </div>
       </section>
 
       {/* Modal de Vinculação de Especialista da Clínica à Equipe Multidisciplinar (RF18, RF19, RN04) */}

@@ -4,7 +4,7 @@
 // Integrada ao useAuth / useAuthStore.
 // ============================================================================
 
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -22,6 +22,31 @@ import {
 import { useAuth } from "../hooks/useAuth";
 import { useAuthStore } from "../store/authStore";
 import { authService } from "../services/auth.service";
+import { Button } from "@/shared/components/ui/button";
+import { mapearErroApi } from "@/shared/utils/feedback";
+
+const CHAVE_AVISO_LOGIN = "intea:aviso-login";
+const CHAVE_ROTA_RETORNO = "intea:rota-retorno";
+
+function obterRotaRetornoSegura(): string {
+  try {
+    const rota = sessionStorage.getItem(CHAVE_ROTA_RETORNO);
+    sessionStorage.removeItem(CHAVE_ROTA_RETORNO);
+    if (
+      rota &&
+      rota.startsWith("/") &&
+      !rota.startsWith("//") &&
+      rota !== "/login" &&
+      !rota.startsWith("/login?") &&
+      !rota.startsWith("/login#")
+    ) {
+      return rota;
+    }
+  } catch {
+    // sessionStorage indisponível no ambiente
+  }
+  return "/painel";
+}
 
 /**
  * Primary therapist authentication page handling login credentials and password-recovery modal flow.
@@ -37,12 +62,24 @@ export function LoginPage() {
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [erroValidacao, setErroValidacao] = useState<string | null>(null);
+  const [avisoSessaoExpirada, setAvisoSessaoExpirada] = useState<string | null>(null);
   const [avisoRecuperacao, setAvisoRecuperacao] = useState<string | null>(null);
   const [mostrarModalRecuperar, setMostrarModalRecuperar] = useState(false);
   const [emailRecuperacao, setEmailRecuperacao] = useState("");
   const [enviandoRecuperacao, setEnviandoRecuperacao] = useState(false);
   const [feedbackRecuperacao, setFeedbackRecuperacao] = useState<string | null>(null);
   const [erroRecuperacao, setErroRecuperacao] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(CHAVE_AVISO_LOGIN) === "sessao_expirada") {
+        setAvisoSessaoExpirada("Sua sessão expirou. Entre novamente para continuar.");
+        sessionStorage.removeItem(CHAVE_AVISO_LOGIN);
+      }
+    } catch {
+      // sessionStorage indisponível no ambiente
+    }
+  }, []);
 
   const mensagemErroExibida = erroValidacao || error;
 
@@ -65,7 +102,7 @@ export function LoginPage() {
 
     try {
       await login(emailLimpo, senha);
-      navigate("/painel", { replace: true });
+      navigate(obterRotaRetornoSegura(), { replace: true });
     } catch {
       // Erro já registrado no useAuthStore
     }
@@ -97,10 +134,23 @@ export function LoginPage() {
         res.message ||
           "Se o e-mail informado estiver cadastrado, as instruções para redefinição foram enviadas.",
       );
-    } catch {
-      setFeedbackRecuperacao(
-        "Se o e-mail informado estiver cadastrado, as instruções para redefinição foram enviadas.",
+    } catch (erro) {
+      const mapeado = mapearErroApi(
+        erro,
+        "Não foi possível enviar as instruções de recuperação. Tente novamente.",
       );
+      if (
+        mapeado.status !== undefined &&
+        mapeado.status >= 400 &&
+        mapeado.status < 500 &&
+        mapeado.status !== 429
+      ) {
+        setFeedbackRecuperacao(
+          "Se o e-mail informado estiver cadastrado, as instruções para redefinição foram enviadas.",
+        );
+      } else {
+        setErroRecuperacao(mapeado.mensagem);
+      }
     } finally {
       setEnviandoRecuperacao(false);
     }
@@ -114,7 +164,7 @@ export function LoginPage() {
       {/* Card Central (Figma: Background+Shadow) */}
       <section className="flex flex-col gap-8 md:gap-10 pt-12 md:pt-16 px-8 md:px-16 pb-6 w-full max-w-120 rounded-2xl bg-card shadow-lg border border-border/60">
         {/* Cabeçalho do Card (Figma: Container) */}
-        <header className="flex flex-col gap-3ll items-center text-center">
+        <header className="flex flex-col gap-3 items-center text-center">
           <h1 className="text-[48px] leading-none font-bold text-primary tracking-tight select-none">
             InTEA
           </h1>
@@ -129,8 +179,18 @@ export function LoginPage() {
           noValidate
           className="flex flex-col gap-3.5 w-full"
         >
+          {avisoSessaoExpirada && (
+            <div
+              role="status"
+              className="flex items-start gap-2 text-primary text-xs font-medium bg-primary/10 border border-primary/20 rounded-[10px] px-3 py-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{avisoSessaoExpirada}</span>
+            </div>
+          )}
+
           {/* Campo 1 — E-mail profissional */}
-          <div className="flex flex-row items-center gap-3 w-full px-4 py-3.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-all">
+          <div className="flex flex-row items-center gap-3 w-full px-4 py-3.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-[border-color,box-shadow]">
             <Mail
               className="w-5 h-5 text-muted-foreground shrink-0"
               aria-hidden="true"
@@ -148,13 +208,13 @@ export function LoginPage() {
                 if (erroValidacao) setErroValidacao(null);
               }}
               disabled={loading}
-              className="w-full bg-transparent text-[16px] text-foreground-heading placeholder:text-muted-foreground focus:outline-none disabled:opacity-60"
+              className="w-full bg-transparent text-[16px] text-foreground-heading placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-60"
             />
           </div>
 
           {/* Campo 2 — Senha */}
-          <div className="flex flex-row justify-between items-center gap-3 w-full px-4 py-3.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-all">
-            <div className="flex flex-row items-center gap-3 flex-1 min-w-0">
+          <div className="flex flex-row justify-between items-center gap-3 w-full px-4 py-1.5 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-[border-color,box-shadow]">
+            <div className="flex flex-row items-center gap-3 flex-1 min-w-0 py-2">
               <Lock
                 className="w-5 h-5 text-muted-foreground shrink-0"
                 aria-hidden="true"
@@ -172,7 +232,7 @@ export function LoginPage() {
                   if (erroValidacao) setErroValidacao(null);
                 }}
                 disabled={loading}
-                className="w-full bg-transparent text-[16px] text-foreground-heading placeholder:text-muted-foreground focus:outline-none disabled:opacity-60"
+                className="w-full bg-transparent text-[16px] text-foreground-heading placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-60"
               />
             </div>
 
@@ -180,12 +240,12 @@ export function LoginPage() {
               type="button"
               onClick={() => setMostrarSenha((prev) => !prev)}
               aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
-              className="text-muted-foreground hover:text-foreground transition-colors focus:outline-none cursor-pointer shrink-0"
+              className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer shrink-0 -mr-2"
             >
               {mostrarSenha ? (
-                <EyeOff className="w-5 h-5" />
+                <EyeOff className="w-5 h-5" aria-hidden="true" />
               ) : (
-                <Eye className="w-5 h-5" />
+                <Eye className="w-5 h-5" aria-hidden="true" />
               )}
             </button>
           </div>
@@ -195,7 +255,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={handleEsqueciSenha}
-              className="text-[12px] font-medium text-primary hover:underline py-1 px-1 cursor-pointer focus:outline-none"
+              className="min-h-11 inline-flex items-center text-xs font-medium text-primary hover:underline px-2 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
             >
               Esqueci minha senha
             </button>
@@ -207,7 +267,7 @@ export function LoginPage() {
               role="alert"
               className="flex items-center gap-2 text-destructive text-xs font-medium bg-destructive/10 border border-destructive/20 rounded-[10px] px-3 py-2.5"
             >
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{mensagemErroExibida}</span>
             </div>
           )}
@@ -218,62 +278,65 @@ export function LoginPage() {
               role="status"
               className="flex items-start gap-2 text-primary text-xs font-medium bg-primary/10 border border-primary/20 rounded-[10px] px-3 py-2.5"
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{avisoRecuperacao}</span>
             </div>
           )}
 
           {/* Botão Principal de Submit (Figma: Button) */}
-          <button
+          <Button
             type="submit"
             disabled={loading}
-            className="flex flex-row justify-center items-center gap-3 w-full py-3.5 px-6 rounded-[12px] bg-[#1E40AF] hover:bg-primary active:bg-primary-active text-white text-[14px] font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-60 mt-1"
+            className="w-full min-h-11 h-auto py-3.5 px-6 gap-3 rounded-[12px] bg-primary hover:bg-primary-hover active:bg-primary-active text-primary-foreground text-sm font-semibold shadow-sm cursor-pointer mt-1"
           >
             {loading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Autenticando...</span>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Autenticando…</span>
               </>
             ) : (
               <>
                 <span>Entrar na Plataforma</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </>
             )}
-          </button>
+          </Button>
         </form>
 
         {/* Rodapé do Card */}
         <footer className="flex flex-col items-center w-full pt-2">
-          <p className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
-            <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
+          <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+            <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
             <span>Ambiente Clínico Seguro • InTEA v1.0</span>
           </p>
         </footer>
       </section>
 
-      {/* Modal de Recuperação de Senha (RF01, RNF03) */}
+      {/* Modal de Recuperação de Senha */}
       {mostrarModalRecuperar && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="titulo-recuperar-senha"
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-card w-full max-w-md rounded-2xl border border-border/80 shadow-2xl p-6 sm:p-8 flex flex-col gap-6 relative">
-            <button
+          <div className="bg-card w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain rounded-2xl border border-border/80 shadow-2xl p-6 sm:p-8 flex flex-col gap-6 relative">
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setMostrarModalRecuperar(false)}
               aria-label="Fechar"
-              className="absolute top-5 right-5 text-muted-foreground hover:text-foreground p-1 rounded-lg transition-colors cursor-pointer"
+              className="absolute top-3 right-3 min-h-11 min-w-11 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer"
             >
-              <X className="w-5 h-5" />
-            </button>
+              <X className="w-5 h-5" aria-hidden="true" />
+            </Button>
 
             <header className="flex flex-col gap-2">
               <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                <KeyRound className="w-5 h-5" />
+                <KeyRound className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h2 className="text-xl font-bold text-foreground">
+              <h2 id="titulo-recuperar-senha" className="text-xl font-bold text-foreground">
                 Recuperação de Senha
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
@@ -287,36 +350,43 @@ export function LoginPage() {
                   role="status"
                   className="flex items-start gap-2.5 text-primary text-xs font-medium bg-primary/10 border border-primary/20 rounded-[10px] p-3.5"
                 >
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <span className="leading-relaxed">{feedbackRecuperacao}</span>
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => {
                     setMostrarModalRecuperar(false);
                     setFeedbackRecuperacao(null);
                   }}
-                  className="w-full py-2.5 px-4 rounded-[10px] bg-secondary hover:bg-secondary/80 text-foreground text-xs font-medium transition-colors cursor-pointer"
+                  className="w-full min-h-11 rounded-[10px] text-xs font-medium cursor-pointer"
                 >
                   Concluir e Voltar ao Login
-                </button>
+                </Button>
               </div>
             ) : (
-              <form onSubmit={handleEnviarRecuperacao} className="flex flex-col gap-4">
-                <div className="flex flex-row items-center gap-3 w-full px-4 py-3 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-all">
-                  <Mail className="w-5 h-5 text-muted-foreground shrink-0" />
-                  <input
-                    id="emailRecuperacao"
-                    type="email"
-                    placeholder="terapeuta@intea.com.br"
-                    value={emailRecuperacao}
-                    onChange={(e) => {
-                      setEmailRecuperacao(e.target.value);
-                      if (erroRecuperacao) setErroRecuperacao(null);
-                    }}
-                    required
-                    className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-                  />
+              <form onSubmit={(e) => void handleEnviarRecuperacao(e)} className="flex flex-col gap-4">
+                <div>
+                  <label htmlFor="emailRecuperacao" className="sr-only">
+                    E-mail cadastrado
+                  </label>
+                  <div className="flex flex-row items-center gap-3 w-full px-4 py-3 rounded-[12px] bg-input border border-transparent focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15 transition-[border-color,box-shadow]">
+                    <Mail className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
+                    <input
+                      id="emailRecuperacao"
+                      type="email"
+                      placeholder="terapeuta@intea.com.br"
+                      aria-label="E-mail cadastrado"
+                      value={emailRecuperacao}
+                      onChange={(e) => {
+                        setEmailRecuperacao(e.target.value);
+                        if (erroRecuperacao) setErroRecuperacao(null);
+                      }}
+                      required
+                      className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
+                    />
+                  </div>
                 </div>
 
                 {erroRecuperacao && (
@@ -324,36 +394,37 @@ export function LoginPage() {
                     role="alert"
                     className="flex items-center gap-2 text-destructive text-xs font-medium bg-destructive/10 border border-destructive/20 rounded-[10px] px-3 py-2"
                   >
-                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{erroRecuperacao}</span>
                   </div>
                 )}
 
                 <div className="flex items-center justify-end gap-2.5 mt-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     onClick={() => setMostrarModalRecuperar(false)}
-                    className="py-2.5 px-4 rounded-[10px] text-muted-foreground hover:text-foreground text-xs font-medium transition-colors cursor-pointer"
+                    className="min-h-11 px-4 rounded-[10px] text-muted-foreground hover:text-foreground text-xs font-medium cursor-pointer"
                   >
                     Cancelar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="submit"
                     disabled={enviandoRecuperacao}
-                    className="flex items-center gap-2 py-2.5 px-5 rounded-[10px] bg-[#1E40AF] hover:bg-primary active:bg-primary-active text-white text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                    className="min-h-11 px-5 gap-2 rounded-[10px] bg-primary hover:bg-primary-hover active:bg-primary-active text-primary-foreground text-xs font-semibold shadow-sm cursor-pointer"
                   >
                     {enviandoRecuperacao ? (
                       <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Enviando...</span>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span>Enviando…</span>
                       </>
                     ) : (
                       <>
                         <span>Enviar Link Mágico</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                       </>
                     )}
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}

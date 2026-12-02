@@ -20,7 +20,7 @@ import { TabelaAuditoria } from "../components/TabelaAuditoria";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import { Skeleton } from "@/shared/components/ui/skeleton";
-import { toast } from "sonner";
+import { mapearErroApi } from "@/shared/utils/feedback";
 
 /**
  * ============================================================================
@@ -73,12 +73,11 @@ export function AuditoriaAdminPage() {
         return;
       }
       console.error("[AuditoriaAdminPage] Erro ao carregar dados de auditoria:", err);
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : "Falha ao carregar registros da trilha de auditoria.";
-      setErro(msg);
-      toast.error("Falha ao carregar registros da trilha de auditoria.");
+      const { mensagem } = mapearErroApi(
+        err,
+        "Falha ao carregar registros da trilha de auditoria.",
+      );
+      setErro(mensagem);
     } finally {
       if (!signal?.aborted) {
         setLoading(false);
@@ -99,13 +98,14 @@ export function AuditoriaAdminPage() {
       {/* Botão de Navegação Voltar ao Painel */}
       <div className="flex items-center gap-2">
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           onClick={() => navigate("/painel")}
-          className="gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer -ml-2 rounded-lg"
+          className="min-h-11 gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer -ml-2 rounded-lg"
           data-testid="botao-voltar-painel"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Voltar para o Painel Principal</span>
         </Button>
       </div>
@@ -118,7 +118,7 @@ export function AuditoriaAdminPage() {
               Auditoria e Conformidade Clínica
             </h1>
             <Badge className="bg-primary/10 text-primary border-primary/20 text-xs font-semibold gap-1">
-              <ShieldCheck className="h-3.5 w-3.5" />
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Painel SuperAdmin
             </Badge>
           </div>
@@ -137,10 +137,11 @@ export function AuditoriaAdminPage() {
             className="min-h-11 text-xs font-semibold gap-2 rounded-xl cursor-pointer"
             data-testid="botao-cadastrar-terapeuta"
           >
-            <UserPlus className="h-4 w-4" />
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
             <span>Cadastrar terapeuta</span>
           </Button>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() => void carregarDados()}
@@ -148,7 +149,7 @@ export function AuditoriaAdminPage() {
             className="min-h-11 text-xs font-semibold gap-2 border-border hover:bg-surface-alt rounded-xl cursor-pointer"
             data-testid="botao-atualizar-auditoria"
           >
-            <RotateCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+            <RotateCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} aria-hidden="true" />
             <span>Atualizar</span>
           </Button>
         </div>
@@ -161,11 +162,11 @@ export function AuditoriaAdminPage() {
           className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
         >
           <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <h3 className="text-sm font-bold text-foreground">
+              <h2 className="text-sm font-bold text-foreground">
                 Falha ao carregar trilha de auditoria
-              </h3>
+              </h2>
               <p className="text-xs text-muted-foreground mt-0.5">{erro}</p>
             </div>
           </div>
@@ -189,14 +190,14 @@ export function AuditoriaAdminPage() {
               Total de Eventos Auditados
             </span>
             <div className="h-8 w-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center dark:bg-blue-950/40 dark:text-blue-400">
-              <FileText className="h-4 w-4" />
+              <FileText className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.totalEventos}
           </div>
           <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             Trilha append-only imutável
           </span>
         </div>
@@ -208,10 +209,10 @@ export function AuditoriaAdminPage() {
               Acessos a Prontuários
             </span>
             <div className="h-8 w-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center dark:bg-emerald-950/40 dark:text-emerald-400">
-              <Users className="h-4 w-4" />
+              <Users className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.acessosProntuario}
           </div>
           <span className="text-xs text-muted-foreground">
@@ -226,10 +227,10 @@ export function AuditoriaAdminPage() {
               Sessões & DDA
             </span>
             <div className="h-8 w-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center dark:bg-purple-950/40 dark:text-purple-400">
-              <Activity className="h-4 w-4" />
+              <Activity className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.sessoesEIntervencoes}
           </div>
           <span className="text-xs text-muted-foreground">
@@ -244,10 +245,10 @@ export function AuditoriaAdminPage() {
               Bloqueios de Acesso
             </span>
             <div className="h-8 w-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center dark:bg-rose-950/40 dark:text-rose-400">
-              <ShieldAlert className="h-4 w-4" />
+              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-foreground">
+          <div className="text-3xl font-extrabold tabular-nums text-foreground">
             {loading ? <Skeleton className="h-9 w-16 rounded-md" /> : estatisticas.alertasSeguranca}
           </div>
           <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">

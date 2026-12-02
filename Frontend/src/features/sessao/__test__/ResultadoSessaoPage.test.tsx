@@ -350,7 +350,9 @@ describe("Card 3.1 & 3.4 — Testes da Página Mestre de Resultados da Sessão (
     );
 
     expect(await screen.findByTestId("error-state")).toBeDefined();
-    expect(screen.getByText("Erro interno ao consultar resultado")).toBeDefined();
+    expect(
+      screen.getByText("O servidor encontrou um problema. Tente novamente em instantes.")
+    ).toBeDefined();
     expect(screen.queryByTestId("resultado-sessao-page")).toBeNull();
     expect(screen.queryByText(/88\.5%/)).toBeNull();
     expect(screen.queryByText(/Alta \(84%\)/)).toBeNull();
@@ -430,5 +432,91 @@ describe("Card 3.1 & 3.4 — Testes da Página Mestre de Resultados da Sessão (
 
     expect(screen.getByTestId("grafico-barras-nivel_atencao")).toBeDefined();
     expect(screen.queryByTestId("grafico-metrica-nivel_atencao")).toBeNull();
+  });
+
+  it("deve oferecer navegação clínica (/historico e /pacientes/:id/historico) e BotaoExportarRelatorio por padrão", () => {
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage initialData={dadosSessaoMock} />
+      </BrowserRouter>
+    );
+
+    const btnVoltarHistorico = screen.getByRole("button", {
+      name: /Voltar ao histórico de sessões/i,
+    });
+    const btnHistoricoPaciente = screen.getByRole("button", {
+      name: /Ver histórico do paciente/i,
+    });
+
+    fireEvent.click(btnVoltarHistorico);
+    expect(mockNavigate).toHaveBeenCalledWith("/historico");
+
+    fireEvent.click(btnHistoricoPaciente);
+    expect(mockNavigate).toHaveBeenCalledWith("/pacientes/pac-123/historico");
+
+    // BotaoExportarRelatorio (PDF + JSON) renderizado por padrão quando exportarSlot não é passado
+    expect(screen.getByTestId("botao-exportar-relatorio")).toBeDefined();
+    expect(screen.getByTestId("botao-exportar-json")).toBeDefined();
+  });
+
+  it("em Modo Livre: deve exibir selo fixo, ocultar BlocoAnotacoesClinicas e voltar para /jogos", () => {
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage
+          initialData={{
+            ...dadosSessaoMock,
+            is_modo_livre: true,
+            paciente: null,
+          }}
+        />
+      </BrowserRouter>
+    );
+
+    expect(screen.getByTestId("aviso-modo-livre").textContent).toContain(
+      "Modo livre: nada desta sessão é salvo no prontuário"
+    );
+    expect(screen.queryByTestId("bloco-anotacoes-clinicas")).toBeNull();
+
+    const btnVoltarJogos = screen.getByRole("button", { name: /Voltar para Jogos/i });
+    fireEvent.click(btnVoltarJogos);
+    expect(mockNavigate).toHaveBeenCalledWith("/jogos");
+  });
+
+  it("deve navegar para /jogos nos botões de retorno de Error State e Empty State", async () => {
+    vi.spyOn(sessaoService, "buscarResultado").mockResolvedValueOnce({
+      sucesso: false,
+      status: 500,
+      error: "Erro",
+    });
+
+    const { unmount } = render(
+      <BrowserRouter>
+        <ResultadoSessaoPage sessaoId="sessao-err-nav" />
+      </BrowserRouter>
+    );
+
+    expect(await screen.findByTestId("error-state")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /Ir para Jogos/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/jogos");
+
+    unmount();
+    mockNavigate.mockClear();
+
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage
+          initialData={{
+            ...dadosSessaoMock,
+            dados_ia: null,
+            metricas_consolidadas: undefined,
+            duracao_segundos: 0,
+          }}
+        />
+      </BrowserRouter>
+    );
+
+    expect(screen.getByTestId("empty-state")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /Voltar para Biblioteca/i }));
+    expect(mockNavigate).toHaveBeenCalledWith("/jogos");
   });
 });

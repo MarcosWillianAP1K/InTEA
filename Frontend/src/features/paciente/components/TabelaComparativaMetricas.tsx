@@ -291,7 +291,7 @@ export function TabelaComparativaMetricas({
   };
 
   return (
-    <div className="w-full rounded-xl border border-border bg-card shadow-xs overflow-hidden">
+    <div className="w-full rounded-xl border border-border bg-card shadow-xs overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border">
@@ -358,7 +358,7 @@ export function TabelaComparativaMetricas({
                         {item.nome}
                       </span>
                       {item.descricao && (
-                        <span className="text-[11px] text-muted-foreground line-clamp-1">
+                        <span className="text-xs text-muted-foreground line-clamp-1">
                           {item.descricao}
                         </span>
                       )}
@@ -366,25 +366,25 @@ export function TabelaComparativaMetricas({
                   </TableCell>
 
                   {/* Valor Sessão A (Baseline) */}
-                  <TableCell className="py-3.5 text-center text-xs font-mono font-medium text-foreground">
+                  <TableCell className="py-3.5 text-center text-xs font-mono font-medium text-foreground tabular-nums">
                     {item.valorA !== null && item.valorA !== undefined
                       ? `${item.valorA} ${item.unidade}`
                       : "—"}
                   </TableCell>
 
                   {/* Valor Sessão B (Recente) */}
-                  <TableCell className="py-3.5 text-center text-xs font-mono font-medium text-foreground">
+                  <TableCell className="py-3.5 text-center text-xs font-mono font-medium text-foreground tabular-nums">
                     {item.valorB !== null && item.valorB !== undefined
                       ? `${item.valorB} ${item.unidade}`
                       : "—"}
                   </TableCell>
 
                   {/* Delta Absoluto */}
-                  <TableCell className="py-3.5 text-center text-xs font-mono font-semibold text-foreground">
+                  <TableCell className="py-3.5 text-center text-xs font-mono font-semibold text-foreground tabular-nums">
                     {calculo.deltaAbsoluto !== null ? (
                       <span>
                         {calculo.deltaAbsoluto > 0 ? `+${calculo.deltaAbsoluto}` : calculo.deltaAbsoluto}{" "}
-                        <span className="text-[11px] font-normal text-muted-foreground">
+                        <span className="text-xs font-normal text-muted-foreground">
                           {item.unidade}
                         </span>
                       </span>

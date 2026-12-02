@@ -55,9 +55,9 @@ export function JogoCard({
     : `Jogo ${statusVisual.rotulo.toLowerCase()}: ainda não pode ser usado em sessões.`;
 
   return (
-    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-border bg-card text-card-foreground p-4.5 shadow-xs transition-all hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md">
+    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-border bg-card text-card-foreground p-4.5 shadow-xs transition-[border-color,box-shadow] hover:border-border/80 hover:shadow-md">
       {/* Lado Esquerdo: Imagem + Detalhes do Jogo */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 min-w-0">
         <div className="h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-muted border border-border flex items-center justify-center shadow-2xs">
           {jogo.bannerUrl ? (
             <img
@@ -72,11 +72,11 @@ export function JogoCard({
           )}
         </div>
 
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold text-foreground tracking-tight">
+            <h2 className="text-base font-bold text-foreground tracking-tight wrap-break-word">
               {jogo.titulo || jogo.nome}
-            </h3>
+            </h2>
             <Badge
               variant="secondary"
               className="rounded-md bg-muted text-muted-foreground border border-border px-2 py-0.5 text-2xs font-semibold"
@@ -116,7 +116,7 @@ export function JogoCard({
       </div>
 
       {/* Lado Direito: Ações */}
-      <div className="flex w-full sm:w-auto items-center gap-3">
+      <div className="flex w-full sm:w-auto items-center gap-3 shrink-0">
         <Button
           type="button"
           variant="outline"
@@ -124,14 +124,14 @@ export function JogoCard({
           title={motivoIndisponivel}
           disabled={isIniciandoModoLivre || !jogoDisponivel}
           onClick={() => onModoLivre(jogo)}
-          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border-2 border-primary text-primary bg-transparent px-4 py-2 h-auto text-xs font-semibold shadow-2xs transition-all hover:bg-primary/10 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border-2 border-primary text-primary bg-transparent px-4 min-h-11 text-xs font-semibold shadow-2xs transition-colors hover:bg-primary/10 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {isIniciandoModoLivre ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
           ) : (
-            <Play className="h-3.5 w-3.5 fill-current" />
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
           )}
-          {isIniciandoModoLivre ? "Iniciando..." : "Modo Livre"}
+          {isIniciandoModoLivre ? "Iniciando…" : "Modo Livre"}
         </Button>
 
         <Button
@@ -139,9 +139,9 @@ export function JogoCard({
           title={motivoIndisponivel}
           disabled={!jogoDisponivel}
           onClick={() => onIniciarSessao(jogo)}
-          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover px-4 py-2 h-auto text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover px-4 min-h-11 text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <FlaskConical className="h-3.5 w-3.5" />
+          <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
           Iniciar Sessão
         </Button>
       </div>

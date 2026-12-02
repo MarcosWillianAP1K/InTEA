@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { PainelPage } from "../pages/PainelPage";
 import { dashboardService } from "../services/dashboard.service";
-import { sessaoService } from "@/features/sessao";
+import { sessaoService, useSessionStore } from "@/features/sessao";
 import { usePacienteStore } from "@/features/paciente/store/paciente.store";
 import { NavHeader } from "@/layout/components/nav-header";
 import { NavProjects } from "@/layout/components/nav-projects";
@@ -242,6 +242,158 @@ describe("PainelPage — Finalização de Sessão antes de navegar para /resulta
     );
 
     expect(await screen.findByTestId("painel-error-state")).toBeDefined();
-    expect(screen.getByRole("button", { name: /Tentar novamente/i })).toBeDefined();
+    const botoesRetry = screen.getAllByRole("button", { name: /Tentar novamente/i });
+    expect(botoesRetry.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("deve pré-selecionar o paciente em destaque ao clicar em 'Iniciar Sessão'", async () => {
+    useSessionStore.getState().reset();
+    vi.spyOn(dashboardService, "obterMetricas").mockResolvedValue({
+      pacientesAtivos: 1,
+      sessoesNoMes: 0,
+      tempoMedioEngajamentoMinutos: 0,
+      taxaRegulacaoDDA: 0,
+      tempoTotalTerapiaMinutos: 0,
+      variacaoSessoesPercentual: 0,
+      variacaoPacientesPercentual: 0,
+    });
+    vi.spyOn(dashboardService, "listarSessoesRecentes").mockResolvedValue([]);
+    vi.spyOn(dashboardService, "listarAlertas").mockResolvedValue([]);
+
+    const fetchPatientsSpy = vi
+      .spyOn(usePacienteStore.getState(), "fetchPatients")
+      .mockResolvedValue();
+
+    usePacienteStore.setState({
+      patients: {
+        "pac-destaque-1": {
+          id: "pac-destaque-1",
+          name: "Pedro Henrique",
+          age: 8,
+          gender: "M",
+          birthDate: "2018-05-10",
+          photoUrl: "",
+          category: "TEA Nível 1",
+          clinicalStatus: "Em acompanhamento",
+          progress: 72,
+          lastSessionDate: "Ontem",
+          status: "IN_PROGRESS",
+          responsibleName: "Maria Henrique",
+          responsiblePhone: "(86) 99999-0000",
+          therapist: "Dra. Sofia",
+          communicationStyle: "Verbal",
+          sensorySensitivities: [],
+          notes: "",
+        },
+      },
+      loading: false,
+      error: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/painel"]}>
+        <Routes>
+          <Route path="/painel" element={<PainelPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const btnIniciar = await screen.findByRole("button", { name: /Iniciar Sessão/i });
+    fireEvent.click(btnIniciar);
+
+    const state = useSessionStore.getState();
+    expect(state.isModalAberto).toBe(true);
+    expect(state.config?.pacienteId).toBe("pac-destaque-1");
+    expect(state.config?.pacienteNome).toBe("Pedro Henrique");
+
+    fetchPatientsSpy.mockRestore();
+  });
+
+  it("deve exibir Empty States em Sessões Recentes e Meus Pacientes quando vazios", async () => {
+    vi.spyOn(dashboardService, "obterMetricas").mockResolvedValue({
+      pacientesAtivos: 0,
+      sessoesNoMes: 0,
+      tempoMedioEngajamentoMinutos: 0,
+      taxaRegulacaoDDA: 0,
+      tempoTotalTerapiaMinutos: 0,
+      variacaoSessoesPercentual: 0,
+      variacaoPacientesPercentual: 0,
+    });
+    vi.spyOn(dashboardService, "listarSessoesRecentes").mockResolvedValue([]);
+    vi.spyOn(dashboardService, "listarAlertas").mockResolvedValue([]);
+    const fetchPatientsSpy = vi
+      .spyOn(usePacienteStore.getState(), "fetchPatients")
+      .mockResolvedValue();
+    usePacienteStore.setState({ patients: {}, loading: false, error: null });
+
+    render(
+      <MemoryRouter initialEntries={["/painel"]}>
+        <Routes>
+          <Route path="/painel" element={<PainelPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Nenhuma sessão recente")).toBeDefined();
+    expect(await screen.findByText("Nenhum paciente ainda")).toBeDefined();
+
+    fetchPatientsSpy.mockRestore();
+  });
+
+  it("deve desabilitar botão de pausa daquele card durante a requisição e reverter em caso de erro", async () => {
+    vi.spyOn(dashboardService, "obterMetricas").mockResolvedValue({
+      pacientesAtivos: 1,
+      sessoesNoMes: 1,
+      tempoMedioEngajamentoMinutos: 15,
+      taxaRegulacaoDDA: 80,
+      tempoTotalTerapiaMinutos: 15,
+      variacaoSessoesPercentual: 0,
+      variacaoPacientesPercentual: 0,
+    });
+    vi.spyOn(dashboardService, "listarSessoesRecentes").mockResolvedValue([
+      {
+        id: "s-pausa-1",
+        pacienteId: "p-1",
+        pacienteNome: "Lucas Martins",
+        jogoId: "j-1",
+        jogoNome: "Aventura das Cores",
+        dataHora: "2026-11-18T14:00:00.000Z",
+        duracaoSegundos: 300,
+        status: "em_andamento",
+        nivelEstresseMedio: 2,
+        engajamentoScore: 80,
+        ddaIntervencoes: 0,
+      },
+    ]);
+    vi.spyOn(dashboardService, "listarAlertas").mockResolvedValue([]);
+
+    let rejeitarStatus!: (err: Error) => void;
+    vi.spyOn(sessaoService, "atualizarStatus").mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejeitarStatus = reject;
+      }) as ReturnType<typeof sessaoService.atualizarStatus>,
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/painel"]}>
+        <Routes>
+          <Route path="/painel" element={<PainelPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const btnPausa = (await screen.findByTestId("btn-toggle-pausa")) as HTMLButtonElement;
+    fireEvent.click(btnPausa);
+
+    await waitFor(() => {
+      expect(btnPausa.disabled).toBe(true);
+    });
+
+    rejeitarStatus(new Error("Falha REST simulada"));
+
+    await waitFor(() => {
+      expect(btnPausa.disabled).toBe(false);
+    });
+    expect(screen.getByTestId("badge-sessao-andamento")).toBeDefined();
   });
 });

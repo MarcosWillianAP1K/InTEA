@@ -167,4 +167,60 @@ describe("HistoricoSessoesPage (W1-B)", () => {
       expect(screen.getByText("Paciente Ok")).toBeDefined();
     });
   });
+
+  it("deve manter a lista anterior esmaecida (opacity-60 e aria-busy) ao paginar em vez de trocar por skeleton", async () => {
+    let resolverSegundaPagina!: (val: {
+      data: Sessao[];
+      meta: { total: number; page: number; limit: number; totalPages: number };
+    }) => void;
+    const segundaPaginaPendente = new Promise<{
+      data: Sessao[];
+      meta: { total: number; page: number; limit: number; totalPages: number };
+    }>((resolve) => {
+      resolverSegundaPagina = resolve;
+    });
+
+    vi.spyOn(sessaoService, "listar")
+      .mockResolvedValueOnce({
+        data: [
+          criarSessaoMock({
+            id: "s-pag-1",
+            paciente: { id: "p-1", nome: "Paciente Pagina 1" },
+          }),
+        ],
+        meta: { total: 20, page: 1, limit: 10, totalPages: 2 },
+      })
+      .mockReturnValueOnce(segundaPaginaPendente);
+
+    render(
+      <MemoryRouter>
+        <HistoricoSessoesPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Paciente Pagina 1")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+
+    const containerTabela = screen.getByTestId("tabela-historico-sessoes");
+    await waitFor(() => {
+      expect(containerTabela.getAttribute("aria-busy")).toBe("true");
+      expect(containerTabela.className).toContain("opacity-60");
+    });
+    // Dados anteriores continuam visíveis durante o carregamento da nova página
+    expect(screen.getByText("Paciente Pagina 1")).toBeDefined();
+
+    resolverSegundaPagina({
+      data: [
+        criarSessaoMock({
+          id: "s-pag-2",
+          paciente: { id: "p-2", nome: "Paciente Pagina 2" },
+        }),
+      ],
+      meta: { total: 20, page: 2, limit: 10, totalPages: 2 },
+    });
+
+    expect(await screen.findByText("Paciente Pagina 2")).toBeDefined();
+    expect(containerTabela.getAttribute("aria-busy")).toBe("false");
+  });
 });

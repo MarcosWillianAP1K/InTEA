@@ -25,6 +25,7 @@ export const ENDPOINTS = {
     BUSCAR: "/paciente/buscar",
     BY_ID: (id: string) => `/paciente/${id}`,
     REATIVAR: (id: string) => `/paciente/${id}/reativar`,
+    CONSENTIMENTO: (id: string) => `/paciente/${id}/consentimento`,
     TERAPEUTAS: (id: string) => `/paciente/${id}/terapeutas`,
     TERAPEUTA_BY_ID: (id: string, terapeutaId: string) =>
       `/paciente/${id}/terapeutas/${terapeutaId}`,

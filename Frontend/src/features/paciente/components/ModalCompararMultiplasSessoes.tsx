@@ -313,10 +313,10 @@ export function ModalCompararMultiplasSessoes({
       case "estavel":
         return (
           <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-50 text-slate-700 dark:bg-slate-900/40 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground border border-border"
             data-testid="badge-delta-estavel"
           >
-            <Minus className="h-3 w-3 text-slate-500" />
+            <Minus className="h-3 w-3 text-muted-foreground" />
             <span>0.0%</span>
           </span>
         );
@@ -335,7 +335,7 @@ export function ModalCompararMultiplasSessoes({
   return (
     <Dialog open={isOpen} onOpenChange={(aberto) => !aberto && onClose()}>
       <DialogContent
-        className="w-full sm:max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl p-6 sm:p-8"
+        className="w-full sm:max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl p-4 sm:p-6 lg:p-8"
         role="dialog"
         aria-modal="true"
         aria-labelledby="dialog-title-multiplas-sessoes"
@@ -425,18 +425,18 @@ export function ModalCompararMultiplasSessoes({
 
             {/* Fita Horizontal Escalável de Sessões (Cards Horizontais com Scroll) */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                   Linha do Tempo das Intervenções Selecionadas
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {intervaloTotalDias || "Sessões sequenciais"}
                 </span>
               </div>
 
               <div
-                className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-thin"
+                className="flex flex-col sm:flex-row sm:items-stretch gap-3 sm:overflow-x-auto pb-2 scrollbar-thin"
                 data-testid="fita-sessoes-timeline"
               >
                 {sessoesOrdenadas.map((s, index) => {
@@ -446,16 +446,16 @@ export function ModalCompararMultiplasSessoes({
                   return (
                     <div
                       key={s.id}
-                      className={`min-w-[210px] max-w-[230px] shrink-0 p-3 rounded-xl border transition-all flex flex-col justify-between text-xs ${
+                      className={`w-full sm:min-w-52 sm:max-w-58 shrink-0 p-3 rounded-xl border transition-colors flex flex-col justify-between text-xs ${
                         ehBaseline
                           ? "bg-primary/5 border-primary/40 shadow-xs ring-1 ring-primary/20"
                           : "bg-surface-alt/60 dark:bg-surface-highlight/40 border-border hover:border-primary/30"
                       }`}
                     >
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-1">
                           <span
-                            className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                            className={`text-xs font-extrabold uppercase px-1.5 py-0.5 rounded ${
                               ehBaseline
                                 ? "bg-primary text-primary-foreground"
                                 : "bg-muted text-muted-foreground"
@@ -464,7 +464,7 @@ export function ModalCompararMultiplasSessoes({
                             Ponto {index + 1}
                             {ehBaseline ? " (Base)" : ""}
                           </span>
-                          <span className="font-mono text-[10px] text-muted-foreground">
+                          <span className="font-mono text-xs text-muted-foreground tabular-nums">
                             #{s.session_token || s.id.slice(0, 6)}
                           </span>
                         </div>
@@ -473,19 +473,19 @@ export function ModalCompararMultiplasSessoes({
                           {s.jogo?.nome || s.jogo?.titulo || "Jogo Terapêutico"}
                         </div>
 
-                        <div className="space-y-1 text-[11px] text-muted-foreground pt-1 border-t border-border/40">
-                          <div className="flex items-center gap-1">
-                            <Calendar className="h-3 w-3 text-primary shrink-0" />
+                        <div className="space-y-1 text-xs text-muted-foreground pt-1 border-t border-border/40">
+                          <div className="flex items-center gap-1 tabular-nums">
+                            <Calendar className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
                             <span title={formatarDataHora(s.data_hora_inicio)}>
                               {formatarDataCurta(s.data_hora_inicio)}
                             </span>
                           </div>
-                          <div className="flex items-center gap-1">
-                            <Clock className="h-3 w-3 text-primary shrink-0" />
+                          <div className="flex items-center gap-1 tabular-nums">
+                            <Clock className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
                             <span>{formatarDuracao(duracao)}</span>
                           </div>
-                          <div className="flex items-center gap-1">
-                            <Activity className="h-3 w-3 text-primary shrink-0" />
+                          <div className="flex items-center gap-1 tabular-nums">
+                            <Activity className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
                             <span>
                               Estresse: {s.contexto_dda_json?.estresse_inicial ?? "Padrão"}
                             </span>
@@ -493,19 +493,21 @@ export function ModalCompararMultiplasSessoes({
                         </div>
                       </div>
 
-                      <div className="pt-2 mt-2 border-t border-border/40 flex items-center justify-between">
-                        <span className="text-[10px] text-muted-foreground truncate max-w-[120px]">
+                      <div className="pt-2 mt-2 border-t border-border/40 flex items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground truncate max-w-28">
                           {s.terapeuta?.nome?.split(" ")[0] || "Terapeuta"}
                         </span>
                         {!ehBaseline && (
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => setIndiceBaseline(index)}
-                            className="text-[10px] text-primary hover:underline cursor-pointer"
+                            className="min-h-11 px-2 text-xs text-primary hover:underline cursor-pointer"
                             title="Definir esta sessão como referência para cálculo dos deltas"
                           >
                             Tornar Base
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -516,19 +518,19 @@ export function ModalCompararMultiplasSessoes({
 
             {/* Matriz Comparativa Escalável (Tabela Horizontalmente Responsiva) */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <BarChart3 className="h-3.5 w-3.5 text-primary" />
+                  <BarChart3 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                   Matriz Comparativa de Métricas Clínicas
                 </span>
-                <span className="text-[11px] text-muted-foreground italic">
+                <span className="text-xs text-muted-foreground italic tabular-nums">
                   Deltas calculados em relação ao Ponto {indiceBaseline + 1} (
                   {formatarDataCurta(sessaoBaseReferencia.data_hora_inicio)})
                 </span>
               </div>
 
               <div className="w-full overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
-                <Table className="min-w-[680px]">
+                <Table className="min-w-170">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent border-b border-border/60">
                       <TableHead className="w-56 text-xs font-bold text-foreground">
@@ -548,7 +550,7 @@ export function ModalCompararMultiplasSessoes({
                                 P{index + 1}
                                 {ehBaseline ? " (Base)" : ""}
                               </span>
-                              <span className="text-[10px] font-normal text-muted-foreground">
+                              <span className="text-xs font-normal text-muted-foreground tabular-nums">
                                 {formatarDataCurta(s.data_hora_inicio)}
                               </span>
                             </div>
@@ -589,7 +591,7 @@ export function ModalCompararMultiplasSessoes({
                               <span className="font-semibold text-xs text-foreground">
                                 {metrica.nome}
                               </span>
-                              <span className="text-[10px] text-muted-foreground leading-tight">
+                              <span className="text-xs text-muted-foreground leading-tight">
                                 {metrica.descricao}
                               </span>
                             </div>
@@ -603,7 +605,7 @@ export function ModalCompararMultiplasSessoes({
                             return (
                               <TableCell
                                 key={s.id}
-                                className={`text-center py-2.5 text-xs font-medium font-mono ${
+                                className={`text-center py-2.5 text-xs font-medium font-mono tabular-nums ${
                                   ehBaseline ? "bg-primary/5 text-primary font-bold" : "text-foreground"
                                 }`}
                               >
@@ -633,9 +635,9 @@ export function ModalCompararMultiplasSessoes({
               </div>
             </div>
 
-            {/* Rodapé com Informações de Suporte e Botão Acessível (44x44px) */}
+            {/* Rodapé com Informações de Suporte e Botão Acessível */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border pt-4">
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 * Análise longitudinal multi-sessões em conformidade com o Art. 6º da Lei 13.787/2018.
               </span>
 

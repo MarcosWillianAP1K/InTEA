@@ -87,10 +87,12 @@ describe("Card 4.3 — Integração do Fluxo 'Iniciar Sessão' na Biblioteca de 
     expect(state.config).toBeNull();
     expect(state.status).toBe("ocioso");
 
-    // Valida notificação informativa do Modo Livre
-    expect(toast.info).toHaveBeenCalledWith(
-      '"Aventura das Cores" aberto em Modo Livre (sem gravação de prontuário)',
-    );
+    // Valida notificação informativa do Modo Livre disparada APÓS a criação com sucesso
+    await waitFor(() => {
+      expect(toast.info).toHaveBeenCalledWith(
+        '"Aventura das Cores" aberto em Modo Livre (sem gravação de prontuário)',
+      );
+    });
   });
 
   it("deve permitir configurar outro jogo sucessivamente atualizando o contexto do modal", async () => {
@@ -200,6 +202,61 @@ describe("Card 4.3 — Integração do Fluxo 'Iniciar Sessão' na Biblioteca de 
     await waitFor(() => {
       expect(screen.getByTestId("pin-modo-livre").textContent).toBe("ABC-789");
       expect(botoesModoLivre[0].disabled).toBe(false);
+    });
+  });
+
+  it("não deve disparar toast.info se iniciar Modo Livre falhar e deve exibir apenas erro", async () => {
+    vi.spyOn(sessaoService, "iniciarSessao").mockRejectedValueOnce(
+      new Error("Network error")
+    );
+
+    render(<BibliotecaJogosPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Aventura das Cores")).toBeDefined();
+    });
+
+    const botoesModoLivre = screen.getAllByRole("button", { name: /Modo Livre/i });
+    fireEvent.click(botoesModoLivre[0]);
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalled();
+    });
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("painel-modo-livre-ativo")).toBeNull();
+  });
+
+  it("deve cancelar a sessão no backend ao fechar o banner de Modo Livre ativo", async () => {
+    vi.spyOn(sessaoService, "iniciarSessao").mockResolvedValueOnce({
+      id: "sessao-livre-cancelar-1",
+      session_token: "XYZ-123",
+      terapeuta_id: "t-1",
+      paciente_id: null,
+      jogo_id: "jogo-1",
+      modo_sessao: "modo_livre",
+      status_sessao: "aguardando_pareamento",
+    });
+    const spyCancelar = vi
+      .spyOn(sessaoService, "cancelarSessao")
+      .mockResolvedValueOnce({ sucesso: true });
+
+    render(<BibliotecaJogosPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Aventura das Cores")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Modo Livre/i })[0]);
+
+    const btnFechar = await screen.findByTestId("btn-fechar-modo-livre");
+    fireEvent.click(btnFechar);
+
+    await waitFor(() => {
+      expect(spyCancelar).toHaveBeenCalledWith(
+        "sessao-livre-cancelar-1",
+        expect.any(String)
+      );
+      expect(screen.queryByTestId("painel-modo-livre-ativo")).toBeNull();
     });
   });
 });

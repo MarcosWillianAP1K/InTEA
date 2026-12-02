@@ -22,7 +22,7 @@ export const useSettingStore = create<SettingState>()(
   persist(
     (set) => ({
       settings: {
-        theme: "Sistema",
+        theme: "light",
         language: "pt",
         autoDelete: "Nunca",
       },

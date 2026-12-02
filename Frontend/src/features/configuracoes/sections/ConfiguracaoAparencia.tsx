@@ -51,28 +51,16 @@ export function ConfiguracaoAparencia() {
         setTheme(mapped as "system" | "light" | "dark");
       }
 
-      toast.success("Preferências salvas com sucesso", {
-        style: {
-          background: "#68D14F",
-          color: "white",
-          border: "none",
-        },
-      });
+      toast.success("Preferências salvas com sucesso");
     } catch {
-      toast.error("Erro ao salvar preferências", {
-        style: {
-          background: "#D14F4F",
-          color: "white",
-          border: "none",
-        },
-      });
+      toast.error("Erro ao salvar preferências");
     }
   };
 
   return (
     <div className="space-y-6 h-full overflow-y-auto">
       <div>
-        <h2 className="text-lg font-semibold">Aparencia</h2>
+        <h2 className="text-lg font-semibold">Aparência</h2>
       </div>
 
       <Separator />
@@ -95,23 +83,23 @@ export function ConfiguracaoAparencia() {
               }
             }}
           >
-            <SelectTrigger className="w-48">
+            <SelectTrigger aria-label="Tema" className="w-full sm:w-48 min-h-11">
               <SelectValue />
             </SelectTrigger>
 
             <SelectContent align="end">
               <SelectItem value="Sistema">
-                <Monitor className="h-[1.2rem] w-[1.2rem] mr-2 text-muted-foreground" />
+                <Monitor className="h-[1.2rem] w-[1.2rem] mr-2 text-muted-foreground" aria-hidden="true" />
                 Sistema
               </SelectItem>
 
               <SelectItem value="light">
-                <Sun className="text-yellow-light h-[1.2rem] w-[1.2rem] mr-2" />
+                <Sun className="text-yellow-light h-[1.2rem] w-[1.2rem] mr-2" aria-hidden="true" />
                 Claro
               </SelectItem>
 
               <SelectItem value="dark">
-                <Moon className="h-[1.2rem] w-[1.2rem] mr-2 text-muted-foreground" />
+                <Moon className="h-[1.2rem] w-[1.2rem] mr-2 text-muted-foreground" aria-hidden="true" />
                 Escuro
               </SelectItem>
             </SelectContent>

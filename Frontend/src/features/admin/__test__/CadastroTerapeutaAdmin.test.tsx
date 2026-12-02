@@ -259,7 +259,7 @@ describe("Frontend: Cadastro de Terapeuta pelo Admin", () => {
     expect(screen.getByTestId("erro-envio-terapeuta").textContent).toContain(
       mensagem409,
     );
-    expect(spyToastError).toHaveBeenCalledWith(mensagem409);
+    expect(spyToastError).not.toHaveBeenCalled();
     expect(inputNome.value).toBe("Dr. João Silva");
     expect(inputEmail.value).toBe("duplicado@clinica.com.br");
   });

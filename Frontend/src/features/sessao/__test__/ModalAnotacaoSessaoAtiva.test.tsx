@@ -176,9 +176,7 @@ describe("Feature: Modal de Anotação Clínica em Tempo Real no Cockpit de Sess
     expect(textarea.value).toBe("");
 
     // Feedback visual sutil
-    expect(toast.success).toHaveBeenCalledWith(
-      "Anotação clínica registrada com sucesso no prontuário."
-    );
+    expect(toast.success).toHaveBeenCalledWith("Anotação registrada.");
     expect(onSalva).toHaveBeenCalled();
   });
 
@@ -292,9 +290,8 @@ describe("Feature: Modal de Anotação Clínica em Tempo Real no Cockpit de Sess
     });
 
     expect(screen.getByTestId("erro-salvar-anotacao").textContent).toContain("Acesso negado");
-    expect(toast.error).toHaveBeenCalledWith(
-      "Acesso negado: terapeuta sem vínculo ativo nesta clínica ou prontuário."
-    );
+    // Erro de formulário/modal é somente inline, sem duplicar toast
+    expect(toast.error).not.toHaveBeenCalled();
 
     // O texto permanece no textarea para não perder dados
     expect(textarea.value).toBe("Tentativa de anotação sem vínculo autorizado.");
@@ -438,11 +435,54 @@ describe("Feature: Modal de Anotação Clínica em Tempo Real no Cockpit de Sess
     expect(screen.getByText("Texto editado inline durante a sessão.")).toBeDefined();
 
     const btnInativar = screen.getByTestId("btn-inativar-anotacao-anot-autor-1");
+    fireEvent.click(btnInativar);
+
+    // Deve abrir diálogo de confirmação antes de chamar inativar
+    expect(screen.getByTestId("dialog-confirmar-inativar-anotacao")).toBeDefined();
+    expect(spyInativar).not.toHaveBeenCalled();
+
+    const btnConfirmarInativar = screen.getByTestId("btn-confirmar-inativar-anotacao");
     await act(async () => {
-      fireEvent.click(btnInativar);
+      fireEvent.click(btnConfirmarInativar);
     });
 
     expect(spyInativar).toHaveBeenCalledWith("anot-autor-1");
     expect(screen.queryByTestId("item-anotacao-anot-autor-1")).toBeNull();
+  });
+
+  it("11. deve cancelar a inativação quando o terapeuta fecha o diálogo de confirmação sem confirmar", async () => {
+    const mockNota: AnotacaoClinica = {
+      id: "anot-autor-2",
+      sessao_id: sessaoIdPadrao,
+      paciente_id: pacienteIdPadrao,
+      terapeuta_id: "terap-1",
+      terapeuta_nome: "Dra. Sofia Lima",
+      conteudo: "Anotação que deve ser mantida.",
+      status_ativo: true,
+      soft_delete: false,
+      created_at: "2026-10-27T10:00:00Z",
+    };
+
+    spyListarPorSessao.mockResolvedValueOnce([mockNota]);
+    const spyInativar = vi.spyOn(anotacaoService, "inativar");
+
+    render(
+      <ModalAnotacaoSessaoAtiva
+        aberto={true}
+        onFechar={vi.fn()}
+        sessaoId={sessaoIdPadrao}
+        pacienteId={pacienteIdPadrao}
+        pacienteNome="Lucas Silva"
+      />
+    );
+
+    const btnInativar = await screen.findByTestId("btn-inativar-anotacao-anot-autor-2");
+    fireEvent.click(btnInativar);
+
+    expect(screen.getByTestId("dialog-confirmar-inativar-anotacao")).toBeDefined();
+    fireEvent.click(screen.getByTestId("btn-cancelar-inativar-anotacao"));
+
+    expect(spyInativar).not.toHaveBeenCalled();
+    expect(screen.getByTestId("item-anotacao-anot-autor-2")).toBeDefined();
   });
 });

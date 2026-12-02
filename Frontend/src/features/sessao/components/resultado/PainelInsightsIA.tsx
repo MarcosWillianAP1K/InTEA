@@ -88,13 +88,13 @@ export function PainelInsightsIA({
       >
         <CardContent className="flex flex-col items-center justify-center p-0 gap-3">
           <div className="p-3 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
-            <Brain className="h-6 w-6 opacity-75" />
+            <Brain className="h-6 w-6 opacity-75" aria-hidden="true" />
           </div>
           <div>
             <div className="flex items-center justify-center gap-2 mb-1">
-              <h4 className="text-sm font-semibold text-foreground">
+              <h3 className="text-sm font-semibold text-foreground">
                 Síntese de IA Desativada em Modo Livre
-              </h4>
+              </h3>
               <Badge
                 variant="outline"
                 className="text-2xs font-semibold bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
@@ -125,12 +125,12 @@ export function PainelInsightsIA({
       >
         <CardContent className="flex flex-col items-center justify-center p-0 gap-3">
           <div className="p-3 rounded-full bg-primary/10 text-primary">
-            <Sparkles className="h-6 w-6 animate-pulse" />
+            <Sparkles className="h-6 w-6 animate-pulse" aria-hidden="true" />
           </div>
           <div>
-            <h4 className="text-sm font-semibold text-foreground">
+            <h3 className="text-sm font-semibold text-foreground">
               Nenhum Parecer de IA Registrado
-            </h4>
+            </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md">
               O motor contextual de inteligência artificial não gerou observações analíticas para esta sessão.
             </p>
@@ -181,13 +181,13 @@ export function PainelInsightsIA({
   return (
     <Card
       data-testid="painel-insights-ia-container"
-      className={`rounded-2xl border border-border bg-card shadow-xs transition-all hover:shadow-md flex flex-col justify-between ${className}`}
+      className={`rounded-2xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md flex flex-col justify-between ${className}`}
     >
       <CardHeader className="pb-3 border-b border-border/40">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+              <Sparkles className="h-5 w-5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
               Síntese Analítica do Agente de IA
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -199,7 +199,7 @@ export function PainelInsightsIA({
             variant="outline"
             className="w-fit text-2xs font-semibold bg-purple-50 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 flex items-center gap-1"
           >
-            <Brain className="h-3 w-3" />
+            <Brain className="h-3 w-3" aria-hidden="true" />
             Motor DDA Ativo
           </Badge>
         </div>
@@ -210,15 +210,15 @@ export function PainelInsightsIA({
         {possuiAlertaSensorial && (
           <div
             data-testid="alerta-sensorial-ia"
-            className="p-3.5 rounded-xl border border-amber-300 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 flex items-start gap-3 transition-all"
+            className="p-3.5 rounded-xl border border-amber-300 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 flex items-start gap-3 transition-colors"
           >
             <div className="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shrink-0">
-              <AlertTriangle className="h-4 w-4" />
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h5 className="text-xs font-bold text-amber-900 dark:text-amber-200">
+              <h3 className="text-xs font-bold text-amber-900 dark:text-amber-200">
                 Atenção Clínica: Modulação Sensorial Recomendada
-              </h5>
+              </h3>
               <p className="text-xs text-amber-800 dark:text-amber-300/90 mt-0.5 leading-relaxed">
                 O motor analítico identificou necessidade de atenuação de estímulos sonoros e visuais durante os momentos de maior exigência atencional do paciente.
               </p>
@@ -230,7 +230,7 @@ export function PainelInsightsIA({
         {temAnalises && (
           <div className="space-y-2.5">
             <span className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-              <Info className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
+              <Info className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" aria-hidden="true" />
               Observações Clínicas Contextuais
             </span>
 
@@ -239,10 +239,10 @@ export function PainelInsightsIA({
                 <div
                   key={`analise-ia-${idx}`}
                   data-testid={`item-analise-ia-${idx}`}
-                  className="p-3 rounded-xl bg-accent/40 border border-border/80 flex items-start gap-3 transition-all hover:bg-accent/60"
+                  className="p-3 rounded-xl bg-accent/40 border border-border/80 flex items-start gap-3 transition-colors hover:bg-accent/60"
                 >
                   <div className="mt-0.5 p-1 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 shrink-0">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
                   <p className="text-xs text-foreground/90 leading-relaxed">
                     {observacao}
@@ -269,7 +269,7 @@ export function PainelInsightsIA({
                     data-testid={`metrica-agregada-${metrica.id_metrica}`}
                     className="p-3 rounded-xl border border-border bg-card/60 flex flex-col justify-between gap-2"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-muted-foreground truncate">
                         {formatarNomeMetrica(metrica.id_metrica)}
                       </span>
@@ -283,10 +283,10 @@ export function PainelInsightsIA({
                     </div>
 
                     <div className="flex items-baseline justify-between pt-1">
-                      <span className="text-2xs text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         Valor Dominante:
                       </span>
-                      <strong className="text-xs font-bold text-foreground capitalize">
+                      <strong className="text-xs font-bold text-foreground capitalize tabular-nums">
                         {metrica.valor_dominante}
                       </strong>
                     </div>
@@ -304,12 +304,12 @@ export function PainelInsightsIA({
             className="p-3.5 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/20 flex items-start gap-3"
           >
             <div className="p-1.5 rounded-lg bg-primary/10 text-primary shrink-0">
-              <Lightbulb className="h-4 w-4" />
+              <Lightbulb className="h-4 w-4" aria-hidden="true" />
             </div>
             <div className="space-y-1 w-full">
-              <h5 className="text-xs font-bold text-foreground">
+              <h3 className="text-xs font-bold text-foreground">
                 Sugestões Adaptativas para o Planejamento
-              </h5>
+              </h3>
               <ul className="list-disc list-inside text-xs text-muted-foreground space-y-0.5">
                 {dadosIa.recomendacoes_adaptativas.map((rec, i) => (
                   <li key={`rec-${i}`}>{rec}</li>

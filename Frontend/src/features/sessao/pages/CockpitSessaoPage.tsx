@@ -30,6 +30,15 @@ import { jogosService } from "@/features/jogos/services/jogos.service";
 import type { Jogo, MetricaManifesto } from "@/features/jogos/types/jogos.types";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/components/ui/dialog";
+import { mapearErroApi, notificarErro } from "@/shared/utils/feedback";
 import { toast } from "sonner";
 import {
   Gamepad2,
@@ -89,6 +98,11 @@ export function CockpitSessaoPage() {
   const [terapeutaCondutorId, setTerapeutaCondutorId] = useState<string | null>(null);
   const [terapeutaCondutorNome, setTerapeutaCondutorNome] = useState<string | null>(null);
   const [reconectandoDispositivo, setReconectandoDispositivo] = useState(false);
+  const [erroSincronizacao, setErroSincronizacao] = useState<string | null>(null);
+  const [tentativaSincronizacao, setTentativaSincronizacao] = useState(0);
+  const [confirmarSaidaAberto, setConfirmarSaidaAberto] = useState(false);
+  const [comandoEmAndamento, setComandoEmAndamento] = useState(false);
+  const comandoEmAndamentoRef = useRef(false);
   const [metricasManifesto, setMetricasManifesto] = useState<
     MetricaManifesto[] | undefined
   >(undefined);
@@ -149,7 +163,7 @@ export function CockpitSessaoPage() {
     setReconectandoDispositivo(true);
     toast.warning(
       alerta.advertencia ||
-        "Conexão perdida com o tablet. Aguardando reconexão..."
+        "Conexão perdida com o tablet. Aguardando reconexão…"
     );
   }, []);
 
@@ -167,7 +181,7 @@ export function CockpitSessaoPage() {
     finalizarSessao();
     toast.info("Esta sessão clínica foi finalizada.");
     if (isModoLivre) {
-      navigate("/games");
+      navigate("/jogos");
     } else if (sessaoUuid) {
       navigate(`/sessao/${encodeURIComponent(sessaoUuid)}/resultado`);
     } else {
@@ -203,6 +217,7 @@ export function CockpitSessaoPage() {
   // Sincronização do Cockpit com a Sessão Clínica (Backend / API / BD)
   useEffect(() => {
     let ativo = true;
+    setErroSincronizacao(null);
 
     async function sincronizarSessaoCockpit() {
       if (!paramSessaoId) return;
@@ -344,7 +359,11 @@ export function CockpitSessaoPage() {
           });
         }
       } catch (err) {
+        if (!ativo) return;
         console.error("Erro ao sincronizar sessão no Cockpit:", err);
+        setErroSincronizacao(
+          mapearErroApi(err, "Não foi possível carregar os dados desta sessão.").mensagem,
+        );
       }
     }
 
@@ -353,7 +372,7 @@ export function CockpitSessaoPage() {
     return () => {
       ativo = false;
     };
-  }, [paramSessaoId, restaurarSessao, navigate]);
+  }, [paramSessaoId, restaurarSessao, navigate, tentativaSincronizacao]);
 
   // Carrega o manifesto do jogo para classificação orientada por agregação
   useEffect(() => {
@@ -424,6 +443,39 @@ export function CockpitSessaoPage() {
 
   // Handlers de intervenção clínica imediata (com ack do servidor)
 
+  /**
+   * Executa um comando de intervenção sem permitir cliques repetidos enquanto o ack
+   * do jogo e a gravação no servidor não terminam. O ref barra o segundo clique
+   * antes do próximo render; o estado desabilita os botões na tela.
+   */
+  const executarComandoExclusivo = async (comando: () => Promise<void>) => {
+    if (comandoEmAndamentoRef.current) return;
+    comandoEmAndamentoRef.current = true;
+    setComandoEmAndamento(true);
+    try {
+      await comando();
+    } catch (err) {
+      notificarErro(err, { fallback: "Não foi possível enviar o comando ao jogo." });
+    } finally {
+      comandoEmAndamentoRef.current = false;
+      setComandoEmAndamento(false);
+    }
+  };
+
+  /** Grava a pausa/retomada no servidor; se falhar, o jogo já recebeu o comando e o aviso oferece nova tentativa. */
+  const sincronizarStatusNoServidor = async (novoStatus: "pausada" | "em_andamento") => {
+    if (!sessaoUuid) return;
+    try {
+      await sessaoService.atualizarStatus(sessaoUuid, novoStatus);
+    } catch (err) {
+      notificarErro(err, {
+        fallback:
+          "O comando foi enviado ao jogo, mas o status da sessão não foi salvo no servidor.",
+        onRetry: () => void sincronizarStatusNoServidor(novoStatus),
+      });
+    }
+  };
+
   const handlePausar = async () => {
     if (!podeControlar || !pinSessao) return;
 
@@ -439,14 +491,7 @@ export function CockpitSessaoPage() {
 
     pausarSessao();
     toast.info("Comando de pausa enviado ao jogo remoto.");
-
-    if (sessaoUuid) {
-      try {
-        await sessaoService.atualizarStatus(sessaoUuid, "pausada");
-      } catch (err) {
-        console.error("Erro ao sincronizar status de pausa no backend:", err);
-      }
-    }
+    await sincronizarStatusNoServidor("pausada");
   };
 
   const handleRetomar = async () => {
@@ -464,14 +509,7 @@ export function CockpitSessaoPage() {
 
     retomarSessao();
     toast.success("Intervenção retomada no dispositivo.");
-
-    if (sessaoUuid) {
-      try {
-        await sessaoService.atualizarStatus(sessaoUuid, "em_andamento");
-      } catch (err) {
-        console.error("Erro ao sincronizar status de retomada no backend:", err);
-      }
-    }
+    await sincronizarStatusNoServidor("em_andamento");
   };
 
   const handleAjustarDda = async (nivel: number) => {
@@ -519,16 +557,30 @@ export function CockpitSessaoPage() {
         toast.info(
           "Partida em Modo Livre concluída sem persistência em prontuário."
         );
-        navigate("/games");
+        navigate("/jogos");
       } else {
         toast.success("Sessão finalizada com sucesso! Prontuário atualizado.");
         navigate(`/sessao/${encodeURIComponent(sessaoUuid)}/resultado`);
       }
-    } catch {
-      toast.error("Erro ao encerrar a sessão. Tente novamente.");
+    } catch (err) {
+      notificarErro(err, { fallback: "Erro ao encerrar a sessão. Tente novamente." });
     } finally {
       setIsSubmittingFinalizar(false);
     }
+  };
+
+  /** Sair do cockpit não encerra a sessão; com ela em andamento, pede confirmação antes de desconectar o monitoramento. */
+  const handleSairDoCockpit = () => {
+    if (status === "em_andamento") {
+      setConfirmarSaidaAberto(true);
+      return;
+    }
+    navigate(isModoLivre ? "/jogos" : "/painel");
+  };
+
+  const confirmarSaidaDoCockpit = () => {
+    setConfirmarSaidaAberto(false);
+    navigate(isModoLivre ? "/jogos" : "/painel");
   };
 
   const nomePaciente =
@@ -549,13 +601,15 @@ export function CockpitSessaoPage() {
       <header className="border-b border-border bg-card/60 backdrop-blur-md px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30 shadow-xs">
         <div className="flex items-center gap-3 sm:gap-4">
           <Button
+            type="button"
             variant="ghost"
             size="sm"
-            onClick={() => navigate("/jogos")}
+            onClick={handleSairDoCockpit}
             className="min-h-11 min-w-11 p-0 rounded-xl text-muted-foreground hover:text-foreground"
-            title="Voltar aos Jogos"
+            title="Sair do monitoramento"
+            aria-label="Sair do monitoramento"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
 
           <div className="flex flex-col">
@@ -582,7 +636,7 @@ export function CockpitSessaoPage() {
                 {tituloJogo}
               </span>
               <span>•</span>
-              <span className="font-mono text-2xs">
+              <span className="font-mono text-xs">
                 PIN: {pinSessao || "—"}
               </span>
             </div>
@@ -599,7 +653,7 @@ export function CockpitSessaoPage() {
             />
             <span
               data-testid="cronometro-sessao"
-              className="font-mono text-sm sm:text-base font-bold tracking-wider text-foreground"
+              className="font-mono text-sm sm:text-base font-bold tracking-wider text-foreground tabular-nums"
             >
               {tempoFormatado}
             </span>
@@ -627,6 +681,25 @@ export function CockpitSessaoPage() {
 
       {/* Conteúdo Principal do Cockpit */}
       <main className="flex-1 p-4 sm:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+        {/* Falha ao carregar os dados da sessão: sem isso a tela ficaria vazia sem explicação */}
+        {erroSincronizacao && (
+          <div
+            role="alert"
+            data-testid="erro-sincronizacao-cockpit"
+            className="rounded-2xl border border-destructive/30 bg-destructive/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-sm font-medium text-destructive"
+          >
+            <span>{erroSincronizacao}</span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTentativaSincronizacao((n) => n + 1)}
+              className="min-h-11"
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        )}
+
         {/* Banner de erro de autenticação do WebSocket */}
         {erroAutenticacao && (
           <div
@@ -646,7 +719,7 @@ export function CockpitSessaoPage() {
             className="rounded-2xl border border-indigo-200 bg-indigo-50/90 dark:bg-indigo-950/40 dark:border-indigo-800 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-indigo-900 dark:text-indigo-200 shadow-xs"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shrink-0">
                 <Eye className="w-4 h-4" />
               </div>
               <div>
@@ -659,7 +732,7 @@ export function CockpitSessaoPage() {
                 </p>
               </div>
             </div>
-            <Badge className="bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs px-3 py-1 rounded-full flex items-center gap-1.5 shrink-0">
+            <Badge className="bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 font-bold text-xs px-3 py-1 rounded-full flex items-center gap-1.5 shrink-0">
               <Users className="w-3.5 h-3.5" />
               Observador da Equipe
             </Badge>
@@ -671,14 +744,17 @@ export function CockpitSessaoPage() {
           <ControlesClinicos
             isPausado={isPausado}
             nivelDda={nivelDdaAtual}
-            onPausar={() => void handlePausar()}
-            onRetomar={() => void handleRetomar()}
-            onAjustarDda={(nivel) => void handleAjustarDda(nivel)}
+            onPausar={() => void executarComandoExclusivo(handlePausar)}
+            onRetomar={() => void executarComandoExclusivo(handleRetomar)}
+            onAjustarDda={(nivel) =>
+              void executarComandoExclusivo(() => handleAjustarDda(nivel))
+            }
             onAbrirModalFinalizar={() => {
               if (podeControlar) setModalFinalizarAberto(true);
             }}
             onAbrirAnotacoes={() => setModalAnotacaoAberto(true)}
             desabilitado={!podeControlar}
+            ocupado={comandoEmAndamento}
             isModoLivre={isModoLivre}
           />
         </section>
@@ -717,11 +793,38 @@ export function CockpitSessaoPage() {
         isModoLivre={isModoLivre}
       />
 
+      {/* Confirmação ao sair do monitoramento com a sessão em andamento */}
+      <Dialog open={confirmarSaidaAberto} onOpenChange={setConfirmarSaidaAberto}>
+        <DialogContent data-testid="dialogo-sair-cockpit" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Sair do monitoramento?</DialogTitle>
+            <DialogDescription>
+              A sessão continua em andamento no dispositivo do paciente. Você deixa de
+              ver a telemetria e os controles ao vivo, e pode voltar a ela pelo Painel.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setConfirmarSaidaAberto(false)}
+            >
+              Continuar monitorando
+            </Button>
+            <Button type="button" className="min-h-11" onClick={confirmarSaidaDoCockpit}>
+              Sair do monitoramento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Modal de Confirmação de Finalização */}
       <ModalFinalizarSessao
         aberto={modalFinalizarAberto}
         tempoDecorrido={tempoFormatado}
         isSubmitting={isSubmittingFinalizar}
+        modoLivre={isModoLivre}
         onCancelar={() => setModalFinalizarAberto(false)}
         onConfirmar={handleConfirmarFinalizacao}
       />

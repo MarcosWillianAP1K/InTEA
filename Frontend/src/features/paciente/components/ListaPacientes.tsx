@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -20,6 +20,7 @@ import { CardAdicionarPaciente } from "./CardAdicionarPaciente";
 import { AvatarClinico } from "@/shared/components/AvatarClinico";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { useAuthStore } from "@/features/autenticacao";
+import { useSessionStore } from "@/features/sessao/store/sessionStore";
 
 import { Input } from "@/shared/components/ui/input";
 import { Button } from "@/shared/components/ui/button";
@@ -49,32 +50,6 @@ import {
 import { usePacienteStore, PATIENTS_DICTIONARY } from "../store/paciente.store";
 import type { Patient, PatientStatus } from "../store/paciente.store";
 import { DialogDetalhesPaciente } from "./DialogDetalhesPaciente";
-
-function BotaoComUseNavigate({
-  children,
-}: {
-  children: (onClick: () => void) => ReactNode;
-}) {
-  const navigate = useNavigate();
-  return <>{children(() => navigate("/pacientes/cadastrar"))}</>;
-}
-
-function BotaoCadastroRouter({
-  onOpenCreate,
-  children,
-}: {
-  onOpenCreate?: () => void;
-  children: (onClick: () => void) => ReactNode;
-}) {
-  const inRouter = useInRouterContext();
-  if (onOpenCreate) {
-    return <>{children(onOpenCreate)}</>;
-  }
-  if (!inRouter) {
-    return <>{children(() => window.location.assign("/pacientes/cadastrar"))}</>;
-  }
-  return <BotaoComUseNavigate>{children}</BotaoComUseNavigate>;
-}
 
 export { PATIENTS_DICTIONARY };
 export type { Patient, PatientStatus };
@@ -112,6 +87,9 @@ export interface ListaPacientesProps {
   onSelectPatient?: (patient: Patient) => void;
   onOpenCreate?: () => void;
   onVerPerfil?: (patient: Patient) => void;
+  onVerHistorico?: (patient: Patient) => void;
+  onContinuar?: (patient: Patient) => void;
+  onIniciarSessao?: (patient: Patient) => void;
   selectedPatientId?: string | null;
   initialVisualMode?: "table" | "grid";
   permitirCadastro?: boolean;
@@ -119,35 +97,52 @@ export interface ListaPacientesProps {
 }
 export type PatientsListProps = ListaPacientesProps;
 
-/**
- * Interactive patient directory component supporting grid/table toggle, search,
- * detail modal inspection, and SuperAdmin patient registration entry points.
- *
- * @param props - Selection callbacks, initial view mode, registration flag, and optional CSS classes.
- * @returns Rendered patient list container.
- */
-export function ListaPacientes({
+interface ListaPacientesInternoProps extends ListaPacientesProps {
+  navigate: ReturnType<typeof useNavigate> | null;
+}
+
+function ListaPacientesInterno({
+  navigate,
   onSelectPatient,
   onOpenCreate,
   onVerPerfil,
+  onVerHistorico,
+  onContinuar,
+  onIniciarSessao,
   selectedPatientId: propSelectedId,
   initialVisualMode = "grid",
   permitirCadastro = true,
   className = "",
-}: ListaPacientesProps) {
+}: ListaPacientesInternoProps) {
   const [visualMode, setVisualMode] = useState<"table" | "grid">(initialVisualMode);
   const [detailModalPatient, setDetailModalPatient] = useState<Patient | null>(
     null,
   );
   const user = useAuthStore((s) => s.user);
+  const abrirModalPreSessao = useSessionStore((s) => s.abrirModalPreSessao);
+  const selecionarPacienteSessao = useSessionStore((s) => s.selecionarPaciente);
   const isSuperAdmin = Boolean(
     user?.is_super_admin === true ||
       (user as { role?: string } | null)?.role === "super_admin",
   );
   const podeCadastrar = permitirCadastro && (!user || isSuperAdmin);
+
+  const handleCadastrarPaciente = () => {
+    if (onOpenCreate) {
+      onOpenCreate();
+    } else if (navigate) {
+      navigate("/pacientes/cadastrar");
+    }
+  };
+
   const handleAbrirPerfil = (patient: Patient) => {
-    if (onVerPerfil) onVerPerfil(patient);
-    else setDetailModalPatient(patient);
+    if (onVerPerfil) {
+      onVerPerfil(patient);
+    } else if (navigate) {
+      navigate(`/pacientes/${patient.id}`);
+    } else {
+      setDetailModalPatient(patient);
+    }
   };
 
   const {
@@ -172,6 +167,7 @@ export function ListaPacientes({
     propSelectedId !== undefined ? propSelectedId : storeSelectedId;
   const filteredPatients = getFilteredPatients();
   const categories = getCategories();
+  const atualizandoLista = loading && filteredPatients.length > 0;
 
   const handleSelect = (patient: Patient) => {
     setSelectedPatientId(patient.id);
@@ -180,18 +176,63 @@ export function ListaPacientes({
     }
   };
 
+  const handleContinuar = (patient: Patient) => {
+    setSelectedPatientId(patient.id);
+    if (onContinuar) {
+      onContinuar(patient);
+      return;
+    }
+    if (onVerPerfil) {
+      onVerPerfil(patient);
+      return;
+    }
+    if (navigate) {
+      navigate(`/pacientes/${patient.id}`);
+      return;
+    }
+    if (onSelectPatient) {
+      onSelectPatient(patient);
+    }
+  };
+
+  const handleVerHistorico = (patient: Patient) => {
+    if (onVerHistorico) {
+      onVerHistorico(patient);
+      return;
+    }
+    if (navigate) {
+      navigate(`/pacientes/${patient.id}/historico`);
+      return;
+    }
+    setDetailModalPatient(patient);
+  };
+
+  const handleIniciarSessao = (patient: Patient) => {
+    setSelectedPatientId(patient.id);
+    if (onIniciarSessao) {
+      onIniciarSessao(patient);
+      return;
+    }
+    abrirModalPreSessao();
+    selecionarPacienteSessao({ id: patient.id, nome: patient.name });
+  };
+
   return (
     <div className={`flex flex-col gap-6 w-full ${className}`}>
       {/* BARRA SUPERIOR DE BUSCA E FILTROS */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
         {/* BUSCA À ESQUERDA */}
         <div className="relative w-full md:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
-            placeholder="Buscar paciente..."
+            aria-label="Buscar paciente"
+            placeholder="Buscar paciente…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 focus-visible:border-primary focus-visible:ring-primary/30"
+            className="pl-9 min-h-11 focus-visible:border-primary focus-visible:ring-primary/30"
           />
         </div>
 
@@ -199,7 +240,10 @@ export function ListaPacientes({
         <div className="flex flex-wrap items-center gap-2.5">
           {/* SELECT CATEGORIA / NÍVEL */}
           <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="w-47.5 focus:border-primary">
+            <SelectTrigger
+              aria-label="Filtrar por categoria"
+              className="w-full sm:w-48 min-h-11 focus:border-primary"
+            >
               <SelectValue placeholder="Selecione uma categoria" />
             </SelectTrigger>
             <SelectContent>
@@ -214,7 +258,10 @@ export function ListaPacientes({
 
           {/* SELECT STATUS */}
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-37.5 focus:border-primary">
+            <SelectTrigger
+              aria-label="Filtrar por status"
+              className="w-full sm:w-38 min-h-11 focus:border-primary"
+            >
               <SelectValue placeholder="Todos os status" />
             </SelectTrigger>
             <SelectContent>
@@ -226,7 +273,10 @@ export function ListaPacientes({
 
           {/* SELECT ORDENAÇÃO */}
           <Select value={sortOrder} onValueChange={setSortOrder}>
-            <SelectTrigger className="w-35 focus:border-primary">
+            <SelectTrigger
+              aria-label="Ordenar pacientes"
+              className="w-full sm:w-36 min-h-11 focus:border-primary"
+            >
               <SelectValue placeholder="Mais recentes" />
             </SelectTrigger>
             <SelectContent>
@@ -239,48 +289,52 @@ export function ListaPacientes({
 
           {/* ALTERNADOR DE MODO VISUAL: TABELA vs GRID */}
           <div className="flex items-center rounded-lg border border-border bg-muted/40 p-1">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               data-testid="toggle-view-grid"
+              aria-label="Exibir em grade de cartões"
+              aria-pressed={visualMode === "grid"}
               title="Exibir em Grid de Cards"
               onClick={() => setVisualMode("grid")}
-              className={`p-1.5 rounded-md transition-all cursor-pointer ${
+              className={`min-h-11 min-w-11 rounded-md transition-colors cursor-pointer ${
                 visualMode === "grid"
-                  ? "bg-card text-primary dark:text-blue-400 shadow-2xs font-semibold"
+                  ? "bg-card text-primary dark:text-blue-400 shadow-2xs font-semibold hover:bg-card"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-            <button
+              <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               data-testid="toggle-view-table"
+              aria-label="Exibir em tabela"
+              aria-pressed={visualMode === "table"}
               title="Exibir em Tabela"
               onClick={() => setVisualMode("table")}
-              className={`p-1.5 rounded-md transition-all cursor-pointer ${
+              className={`min-h-11 min-w-11 rounded-md transition-colors cursor-pointer ${
                 visualMode === "table"
-                  ? "bg-card text-primary dark:text-blue-400 shadow-2xs font-semibold"
+                  ? "bg-card text-primary dark:text-blue-400 shadow-2xs font-semibold hover:bg-card"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <TableProperties className="h-4 w-4" />
-            </button>
+              <TableProperties className="h-4 w-4" aria-hidden="true" />
+            </Button>
           </div>
 
-          {/* BOTÃO CADASTRAR PACIENTE ESTILO NOVA SEÇÃO */}
+          {/* BOTÃO CADASTRAR PACIENTE */}
           {podeCadastrar && (
-            <BotaoCadastroRouter onOpenCreate={onOpenCreate}>
-              {(handleCadastrar) => (
-                <Button
-                  type="button"
-                  onClick={handleCadastrar}
-                  className="h-10 px-4 bg-primary text-primary-foreground hover:bg-primary-hover font-semibold rounded-lg flex items-center gap-2 cursor-pointer shadow-xs transition-all"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Cadastrar Paciente</span>
-                </Button>
-              )}
-            </BotaoCadastroRouter>
+            <Button
+              type="button"
+              onClick={handleCadastrarPaciente}
+              className="min-h-11 w-full sm:w-auto px-4 bg-primary text-primary-foreground hover:bg-primary-hover font-semibold rounded-lg flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Cadastrar Paciente</span>
+            </Button>
           )}
         </div>
       </div>
@@ -289,8 +343,11 @@ export function ListaPacientes({
       {loading && filteredPatients.length === 0 ? (
         <div
           data-testid="lista-pacientes-skeleton"
+          role="status"
+          aria-busy="true"
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
         >
+          <span className="sr-only">Carregando pacientes…</span>
           {[1, 2, 3, 4].map((idx) => (
             <div
               key={idx}
@@ -314,7 +371,7 @@ export function ListaPacientes({
           className="flex flex-col items-center justify-center p-10 text-center rounded-2xl border border-destructive/30 bg-destructive/5 gap-3 my-2"
         >
           <div className="h-12 w-12 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-            <AlertCircle className="h-6 w-6" />
+            <AlertCircle className="h-6 w-6" aria-hidden="true" />
           </div>
           <p className="text-sm font-semibold text-foreground">{error}</p>
           <Button
@@ -333,7 +390,7 @@ export function ListaPacientes({
             className="flex flex-col items-center justify-center p-12 text-center rounded-2xl border border-dashed border-border bg-card/50 my-2"
           >
             <div className="h-12 w-12 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground mb-3">
-              <Users className="h-6 w-6" />
+              <Users className="h-6 w-6" aria-hidden="true" />
             </div>
             <p className="text-base font-semibold text-foreground">
               Nenhum paciente vinculado
@@ -345,15 +402,14 @@ export function ListaPacientes({
         ) : (
           <div
             data-testid="grid-pacientes"
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
+            aria-busy={atualizandoLista || undefined}
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 transition-opacity ${
+              atualizandoLista ? "opacity-60" : ""
+            }`}
           >
             {/* PRIMEIRO CARD: ADICIONAR PACIENTE */}
             {podeCadastrar && (
-              <BotaoCadastroRouter onOpenCreate={onOpenCreate}>
-                {(handleCadastrar) => (
-                  <CardAdicionarPaciente onClick={handleCadastrar} />
-                )}
-              </BotaoCadastroRouter>
+              <CardAdicionarPaciente onClick={handleCadastrarPaciente} />
             )}
 
             {/* CARDS DOS PACIENTES FILTRADOS */}
@@ -370,7 +426,12 @@ export function ListaPacientes({
         )
       ) : (
         /* TABELA DE PACIENTES */
-        <div className="w-full overflow-x-auto rounded-xl border bg-card shadow-xs">
+        <div
+          aria-busy={atualizandoLista || undefined}
+          className={`w-full overflow-x-auto rounded-xl border bg-card shadow-xs transition-opacity ${
+            atualizandoLista ? "opacity-60" : ""
+          }`}
+        >
           <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -380,7 +441,7 @@ export function ListaPacientes({
               <TableHead>Desempenho</TableHead>
               <TableHead>Data de Criação</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-40 text-center">Ação</TableHead>
+              <TableHead className="w-44 text-center">Ação</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -454,7 +515,7 @@ export function ListaPacientes({
                       <div className="flex items-center w-full">
                         <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                           <div
-                            className="h-full bg-primary transition-all duration-300 rounded-full"
+                            className="h-full bg-primary transition-[width] duration-300 rounded-full"
                             style={{ width: `${patient.progress}%` }}
                           />
                         </div>
@@ -462,7 +523,7 @@ export function ListaPacientes({
                     </TableCell>
 
                     {/* COLUNA: DESEMPENHO (com SparklineTendencia) */}
-                    <TableCell className="text-xs font-semibold text-foreground">
+                    <TableCell className="text-xs font-semibold text-foreground tabular-nums">
                       <div className="flex items-center gap-2">
                         <span className="min-w-8">
                           {patient.performanceScore !== undefined
@@ -478,7 +539,7 @@ export function ListaPacientes({
                     </TableCell>
 
                     {/* COLUNA: DATA DE CRIAÇÃO / ÚLTIMA ATIVIDADE */}
-                    <TableCell className="text-xs text-muted-foreground font-mono">
+                    <TableCell className="text-xs text-muted-foreground font-mono tabular-nums">
                       {patient.lastSessionDate}
                     </TableCell>
 
@@ -496,26 +557,28 @@ export function ListaPacientes({
                       <div className="flex items-center justify-center gap-2">
                         {patient.status === "IN_PROGRESS" ? (
                           <Button
+                            type="button"
                             size="sm"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleSelect(patient);
+                              handleContinuar(patient);
                             }}
-                            className="h-8 px-4 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-hover hover:cursor-pointer shadow-xs"
+                            className="min-h-11 px-4 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-hover hover:cursor-pointer shadow-xs"
                           >
                             Continuar
                           </Button>
                         ) : (
                           <Button
+                            type="button"
                             variant="outline"
                             size="sm"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setDetailModalPatient(patient);
+                              handleVerHistorico(patient);
                             }}
-                            className="h-8 px-4 text-xs hover:bg-primary/10 hover:text-primary hover:border-primary/40 hover:cursor-pointer transition-colors"
+                            className="min-h-11 px-4 text-xs hover:bg-primary/10 hover:text-primary hover:border-primary/40 hover:cursor-pointer transition-colors"
                           >
-                            Resultado
+                            Histórico
                           </Button>
                         )}
 
@@ -523,36 +586,45 @@ export function ListaPacientes({
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
+                              type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10 hover:cursor-pointer"
+                              aria-label={`Mais ações para ${patient.name}`}
+                              className="min-h-11 min-w-11 text-muted-foreground hover:text-primary hover:bg-primary/10 hover:cursor-pointer"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <MoreVertical className="h-4 w-4" />
+                              <MoreVertical className="h-4 w-4" aria-hidden="true" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem
-                              onClick={() => handleAbrirPerfil(patient)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDetailModalPatient(patient);
+                              }}
                               className="hover:cursor-pointer"
                             >
-                              <Eye className="mr-2 h-4 w-4 text-muted-foreground" />
+                              <Eye className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                               Ver detalhes clínicos
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onClick={() => handleSelect(patient)}
-                              className="hover:cursor-pointer"
-                            >
-                              <Check className="mr-2 h-4 w-4 text-primary" />
-                              Definir como paciente ativo
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 handleSelect(patient);
                               }}
                               className="hover:cursor-pointer"
                             >
-                              <RotateCcw className="mr-2 h-4 w-4 text-primary" />
+                              <Check className="mr-2 h-4 w-4 text-primary" aria-hidden="true" />
+                              Definir como paciente ativo
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleIniciarSessao(patient);
+                              }}
+                              className="hover:cursor-pointer"
+                            >
+                              <RotateCcw className="mr-2 h-4 w-4 text-primary" aria-hidden="true" />
                               Iniciar nova sessão
                             </DropdownMenuItem>
                           </DropdownMenuContent>
@@ -579,6 +651,27 @@ export function ListaPacientes({
         }}
       />
     </div>
+  );
+}
+
+function ListaPacientesComRouter(props: ListaPacientesProps) {
+  const navigate = useNavigate();
+  return <ListaPacientesInterno {...props} navigate={navigate} />;
+}
+
+/**
+ * Interactive patient directory component supporting grid/table toggle, search,
+ * detail modal inspection, and SuperAdmin patient registration entry points.
+ *
+ * @param props - Selection callbacks, initial view mode, registration flag, and optional CSS classes.
+ * @returns Rendered patient list container.
+ */
+export function ListaPacientes(props: ListaPacientesProps) {
+  const inRouter = useInRouterContext();
+  return inRouter ? (
+    <ListaPacientesComRouter {...props} />
+  ) : (
+    <ListaPacientesInterno {...props} navigate={null} />
   );
 }
 
