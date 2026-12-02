@@ -346,5 +346,56 @@ describe("Domínio Sessão — sessaoService (Clean Architecture)", () => {
       ]);
       expect(resultado.dados_ia?.metricas_agregadas).toEqual([]);
     });
+
+    it("deve preservar telemetria_sessao e jogo.manifesto_json devolvidos pelo backend", () => {
+      const resultado = normalizarResultadoSessao({
+        sessao: {
+          id: "sessao-graf-1",
+          session_token: "555-666",
+          status_sessao: "finalizada",
+          data_hora_inicio: "2026-12-02T14:00:00.000Z",
+        },
+        jogo: {
+          id: "jogo-toque",
+          nome: "Toque no Alvo",
+          manifesto_json: {
+            nome: "Toque no Alvo",
+            versao: "1.0.0",
+            metricas_suportadas: [
+              {
+                id_metrica: "tempo_resposta",
+                tipo_metrica: "numerica",
+                unidade: "segundos",
+                grafico_sessao: { tipo: "linha" },
+              },
+            ],
+          },
+        },
+        telemetria_sessao: {
+          inicio: "2026-12-02T14:00:00.000Z",
+          eventos: [
+            {
+              data_hora: "2026-12-02T14:00:10.000Z",
+              id_metrica: "tempo_resposta",
+              valor: 1.3,
+            },
+          ],
+        },
+      });
+
+      expect(resultado.telemetria_sessao).toEqual({
+        inicio: "2026-12-02T14:00:00.000Z",
+        eventos: [
+          {
+            data_hora: "2026-12-02T14:00:10.000Z",
+            id_metrica: "tempo_resposta",
+            valor: 1.3,
+          },
+        ],
+      });
+      expect(resultado.jogo?.manifesto_json?.metricas_suportadas?.[0]?.grafico_sessao).toEqual({
+        tipo: "linha",
+      });
+    });
   });
 });

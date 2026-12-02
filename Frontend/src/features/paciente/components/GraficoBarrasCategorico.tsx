@@ -171,6 +171,21 @@ export function GraficoBarrasCategorico({
 
   const isOrdinal = serie.tipo_metrica === "ordinal";
 
+  const maxFreq = Math.max(1, ...Object.values(distribuicao));
+  const ticksFrequencia = (() => {
+    if (maxFreq <= 4) {
+      return Array.from({ length: maxFreq + 1 }, (_, i) => i);
+    }
+    const passo = Math.ceil(maxFreq / 4);
+    const ticks: number[] = [];
+    for (let v = 0; v < maxFreq; v += passo) {
+      ticks.push(v);
+    }
+    ticks.push(maxFreq);
+    return ticks;
+  })();
+  const topoFrequencia = ticksFrequencia[ticksFrequencia.length - 1] || 1;
+
   return (
     <div
       data-testid={`grafico-barras-${serie.id_metrica}`}
@@ -221,34 +236,61 @@ export function GraficoBarrasCategorico({
             {`Distribuição por sessão das categorias: ${categorias.join(", ")}.`}
           </desc>
 
-          {/* Linhas de Grade por Nível de Categoria no Eixo Y */}
-          {categorias.map((cat, idx) => {
-            const nivelIndex = idx + 1; // 1-indexed
-            const y = padTop + chartHeight - (nivelIndex / totalNiveis) * chartHeight;
+          {/* Linhas de Grade no Eixo Y: categorias para ordinal; escala numérica de contagem para categórica */}
+          {isOrdinal
+            ? categorias.map((cat, idx) => {
+                const nivelIndex = idx + 1; // 1-indexed
+                const y = padTop + chartHeight - (nivelIndex / totalNiveis) * chartHeight;
 
-            return (
-              <g key={`grid-cat-${cat}`}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={svgWidth - padRight}
-                  y2={y}
-                  stroke="currentColor"
-                  className="text-border/60"
-                  strokeDasharray="3 3"
-                  strokeWidth="1"
-                />
-                <text
-                  x={padLeft - 10}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="fill-muted-foreground text-2xs select-none font-medium max-w-20"
-                >
-                  {cat}
-                </text>
-              </g>
-            );
-          })}
+                return (
+                  <g key={`grid-cat-${cat}`}>
+                    <line
+                      x1={padLeft}
+                      y1={y}
+                      x2={svgWidth - padRight}
+                      y2={y}
+                      stroke="currentColor"
+                      className="text-border/60"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={padLeft - 10}
+                      y={y + 4}
+                      textAnchor="end"
+                      className="fill-muted-foreground text-2xs select-none font-medium max-w-20"
+                    >
+                      {cat}
+                    </text>
+                  </g>
+                );
+              })
+            : ticksFrequencia.map((tick) => {
+                const y = padTop + chartHeight - (tick / topoFrequencia) * chartHeight;
+
+                return (
+                  <g key={`grid-freq-${tick}`}>
+                    <line
+                      x1={padLeft}
+                      y1={y}
+                      x2={svgWidth - padRight}
+                      y2={y}
+                      stroke="currentColor"
+                      className="text-border/60"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={padLeft - 10}
+                      y={y + 4}
+                      textAnchor="end"
+                      className="fill-muted-foreground text-2xs font-mono select-none"
+                    >
+                      {tick}
+                    </text>
+                  </g>
+                );
+              })}
 
           {/* Linha de Base (Eixo X) */}
           <line
@@ -337,8 +379,8 @@ export function GraficoBarrasCategorico({
               })
             : categorias.map((cat, idx) => {
                 const freq = distribuicao[cat] || 0;
-                const maxFreq = Math.max(1, ...Object.values(distribuicao));
-                const barHeight = Math.max(4, (freq / maxFreq) * chartHeight);
+                const barHeight =
+                  freq > 0 ? Math.max(4, (freq / topoFrequencia) * chartHeight) : 0;
 
                 const slotWidth = chartWidth / categorias.length;
                 const catBarWidth = Math.min(56, Math.max(20, slotWidth * 0.55));

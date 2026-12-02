@@ -9,9 +9,12 @@ import { auditoriaRoutes } from './auditoria/routes/auditoria.routes.js';
 import { anotacaoRoutes } from './anotacao/routes/anotacao.routes.js';
 import { adminRoutes } from './admin/routes/admin.routes.js';
 import { inicializarAuditoriaListeners } from './auditoria/listeners/auditoria.listener.js';
+import { inicializarNotificacaoListeners } from './notificacao/listeners/notificacao.listener.js';
+import { notificacaoRoutes } from './notificacao/routes/notificacao.routes.js';
 
 // Inicializa listeners orientados a eventos para auditoria assíncrona
 inicializarAuditoriaListeners();
+inicializarNotificacaoListeners();
 
 export const apiRouter = Router();
 
@@ -25,3 +28,4 @@ apiRouter.use('/auditoria', auditoriaRoutes);
 apiRouter.use('/admin', adminRoutes);
 apiRouter.use('/anotacao', anotacaoRoutes);
 apiRouter.use('/jogos', jogosRoutes);
+apiRouter.use('/notificacao', notificacaoRoutes);

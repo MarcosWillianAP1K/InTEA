@@ -144,6 +144,17 @@ describe("Sprint 11 — Componentes de Engajamento Global e Gráficos de Métric
       expect(screen.getByText("Ordinal")).toBeDefined();
     });
 
+    it("deve exibir escala numérica de contagem no eixo Y para métrica categórica (!isOrdinal)", () => {
+      render(<GraficoBarrasCategorico serie={MOCK_SERIE_CATEGORICA} />);
+      const svg = screen.getByTestId("grafico-barras-svg");
+      const textosY = Array.from(svg.querySelectorAll("text"))
+        .filter((el) => el.getAttribute("text-anchor") === "end")
+        .map((el) => el.textContent);
+
+      expect(textosY.length).toBeGreaterThanOrEqual(2);
+      expect(textosY.every((t) => /^\d+$/.test(t ?? ""))).toBe(true);
+    });
+
     it("deve renderizar loading e empty state em GraficoBarrasCategorico", () => {
       const { unmount } = render(<GraficoBarrasCategorico serie={MOCK_SERIE_CATEGORICA} isLoading={true} />);
       expect(screen.getByTestId("grafico-barras-skeleton")).toBeDefined();
@@ -362,6 +373,28 @@ describe("Sprint 11 — Componentes de Engajamento Global e Gráficos de Métric
       // Voltar para todas
       const tabTodas = screen.getByTestId("tab-metrica-todas");
       fireEvent.click(tabTodas);
+      expect(screen.getByTestId("grafico-barras-nivel_atencao")).toBeDefined();
+    });
+
+    it("deve resetar a métrica selecionada para 'todas' ao trocar de jogo", () => {
+      const { rerender } = render(
+        <GraficoEvolucaoJogo historicoJogo={MOCK_HISTORICO_JOGO_COMPLETO} />
+      );
+
+      fireEvent.click(screen.getByTestId("tab-metrica-tempo_reacao_ms"));
+      expect(screen.queryByTestId("grafico-barras-nivel_atencao")).toBeNull();
+
+      const outroJogo = {
+        ...MOCK_HISTORICO_JOGO_COMPLETO,
+        jogo: {
+          ...MOCK_HISTORICO_JOGO_COMPLETO.jogo,
+          id: "jogo-outro-99",
+          nome: "Outro Jogo Terapêutico",
+        },
+        series_temporais: [MOCK_SERIE_CATEGORICA],
+      };
+
+      rerender(<GraficoEvolucaoJogo historicoJogo={outroJogo} />);
       expect(screen.getByTestId("grafico-barras-nivel_atencao")).toBeDefined();
     });
 

@@ -3,7 +3,10 @@
 // TypeScript Estrito: Sem o uso de `any`
 // ============================================================================
 
-import type { AgregacaoMetrica } from "../../jogos/types/jogos.types";
+import type {
+  AgregacaoMetrica,
+  GraficoSessaoManifesto,
+} from "../../jogos/types/jogos.types";
 
 export type TipoMetricaCanonica = "numerica" | "categorica" | "ordinal" | "booleana";
 
@@ -72,6 +75,7 @@ export interface MetricaManifestoJogo {
   valores?: string[];
   agregacao?: AgregacaoMetrica;
   valor_alvo?: string;
+  grafico_sessao?: GraficoSessaoManifesto;
   nome?: string;
   descricao?: string;
 }

@@ -8,8 +8,9 @@ import {
   type DadosResultadoSessao,
 } from "@/features/sessao/services/sessao.service";
 import type { SerieMetricaJogo } from "@/features/paciente/types/historico.types";
-import { GraficoBarrasCategorico } from "@/features/paciente/components/GraficoBarrasCategorico";
-import { IndicadorBooleanoMetrica } from "@/features/paciente/components/IndicadorBooleanoMetrica";
+import { GraficoPolimorficoMetrica } from "@/features/paciente/components/GraficoPolimorficoMetrica";
+import { GraficosSessaoAtual } from "@/features/sessao/components/GraficosSessaoAtual";
+import { montarSeriesSessao } from "@/features/sessao/utils/seriesSessao";
 import { BlocoAnotacoesClinicas } from "@/features/sessao/components/resultado/BlocoAnotacoesClinicas";
 import { BotaoExportarRelatorio } from "@/features/sessao/components/resultado/BotaoExportarRelatorio";
 import { mapearErroApi } from "@/shared/utils/feedback";
@@ -544,7 +545,8 @@ export function ResultadoSessaoPage({
   const possuiMetricas =
     Boolean(dados.dados_ia) ||
     possuiMetricasConsolidadas ||
-    Boolean(dados.duracao_segundos && dados.duracao_segundos > 0);
+    Boolean(dados.duracao_segundos && dados.duracao_segundos > 0) ||
+    Boolean(dados.telemetria_sessao && dados.telemetria_sessao.eventos.length > 0);
 
   if (!possuiMetricas) {
     return (
@@ -638,6 +640,24 @@ export function ResultadoSessaoPage({
     : registroTerapeuta;
 
   // ==========================================================================
+  // CONSTRUÇÃO DOS GRÁFICOS DA SESSÃO ATUAL (GUIADOS PELO MANIFESTO)
+  // ==========================================================================
+  const metricasManifestoSessao =
+    dados.jogo?.manifesto_json?.metricas_suportadas ?? [];
+  const mapaManifestoSessao = new Map(
+    metricasManifestoSessao.map((m) => [m.id_metrica, m]),
+  );
+  const exibirSecaoGraficosSessaoAtual =
+    Boolean(dados.telemetria_sessao) || metricasManifestoSessao.length > 0;
+  const seriesSessaoAtual = exibirSecaoGraficosSessaoAtual
+    ? montarSeriesSessao(
+        dados.telemetria_sessao?.eventos ?? [],
+        metricasManifestoSessao,
+        dados.telemetria_sessao?.inicio ?? dados.data_hora_inicio,
+      )
+    : [];
+
+  // ==========================================================================
   // CONSTRUÇÃO DOS GRÁFICOS PARA TODAS AS MÉTRICAS DO JOGO (COMPARATIVO POR DATA)
   // ==========================================================================
   const metricasAgregadasLista = dados.dados_ia?.metricas_agregadas || [];
@@ -668,12 +688,16 @@ export function ResultadoSessaoPage({
   const todosGraficosMetricas: GraficoMetricaConstruido[] = idsMetricasUnicas
     .map((idMetrica): GraficoMetricaConstruido | null => {
       const serieHist = seriesHistoricoJogo.find((s) => s.id_metrica === idMetrica);
+      const metricaManifesto = mapaManifestoSessao.get(idMetrica);
       const metricaAg = mapaMetricasAgregadas.get(idMetrica);
-      const nomeMetrica = formatarNomeMetrica(idMetrica, serieHist?.nome_metrica);
+      const nomeMetrica = formatarNomeMetrica(
+        idMetrica,
+        serieHist?.nome_metrica ?? metricaManifesto?.nome,
+      );
       const unidadeMetrica = obterUnidadeMetrica(
         idMetrica,
         metricaAg?.valor_dominante ?? serieHist?.pontos?.[0]?.valor,
-        serieHist?.unidade,
+        serieHist?.unidade ?? metricaManifesto?.unidade,
       );
 
       // 1. Se houver pontos históricos de sessões do paciente para esta métrica
@@ -702,7 +726,7 @@ export function ResultadoSessaoPage({
         }
 
         const tipoMetrica = classificarTipoMetrica(
-          serieHist?.tipo_metrica,
+          serieHist?.tipo_metrica ?? metricaManifesto?.tipo_metrica,
           pontosOrdenados.map((p) => p.valor),
         );
 
@@ -718,8 +742,10 @@ export function ResultadoSessaoPage({
               id_metrica: idMetrica,
               nome_metrica: nomeMetrica,
               tipo_metrica: tipoMetrica,
-              unidade: serieHist?.unidade,
-              valores: serieHist?.valores,
+              unidade: serieHist?.unidade ?? metricaManifesto?.unidade,
+              valores: serieHist?.valores ?? metricaManifesto?.valores,
+              agregacao: serieHist?.agregacao ?? metricaManifesto?.agregacao,
+              valor_alvo: serieHist?.valor_alvo ?? metricaManifesto?.valor_alvo,
               pontos: pontosOrdenados,
             },
           };
@@ -807,9 +833,10 @@ export function ResultadoSessaoPage({
         return null;
       }
 
-      const tipoDominante = classificarTipoMetrica(serieHist?.tipo_metrica, [
-        valorDominante,
-      ]);
+      const tipoDominante = classificarTipoMetrica(
+        serieHist?.tipo_metrica ?? metricaManifesto?.tipo_metrica,
+        [valorDominante],
+      );
 
       if (tipoDominante !== "numerica") {
         return {
@@ -823,8 +850,10 @@ export function ResultadoSessaoPage({
             id_metrica: idMetrica,
             nome_metrica: nomeMetrica,
             tipo_metrica: tipoDominante,
-            unidade: serieHist?.unidade,
-            valores: serieHist?.valores,
+            unidade: serieHist?.unidade ?? metricaManifesto?.unidade,
+            valores: serieHist?.valores ?? metricaManifesto?.valores,
+            agregacao: serieHist?.agregacao ?? metricaManifesto?.agregacao,
+            valor_alvo: serieHist?.valor_alvo ?? metricaManifesto?.valor_alvo,
             pontos: [
               {
                 sessao_id: dados.id,
@@ -1140,6 +1169,28 @@ export function ResultadoSessaoPage({
         )}
       </section>
 
+      {/* SEÇÃO: Gráficos desta sessão (intra-sessão guiados pelo manifesto) */}
+      {exibirSecaoGraficosSessaoAtual && (
+        <section
+          aria-labelledby="titulo-graficos-sessao-atual"
+          data-testid="secao-graficos-sessao-atual"
+          className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-col gap-4 text-card-foreground"
+        >
+          <div className="border-b border-border/60 pb-3">
+            <h2
+              id="titulo-graficos-sessao-atual"
+              className="text-base font-bold text-foreground tracking-tight"
+            >
+              Gráficos desta sessão
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Distribuição dos eventos de telemetria registrados durante este atendimento
+            </p>
+          </div>
+          <GraficosSessaoAtual series={seriesSessaoAtual} />
+        </section>
+      )}
+
       {/* Grid Central: SLOT 2 (Gráficos de Todas as Métricas Comparando Sessões) + SLOT 3 (Insights da IA) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Gráficos Evolutivos por Data e por Métrica do Jogo */}
@@ -1248,26 +1299,9 @@ export function ResultadoSessaoPage({
               className="w-full flex flex-col gap-5"
             >
               {listaFinalGraficos.map((grafico) => {
-                if (
-                  (grafico.tipoMetrica === "categorica" ||
-                    grafico.tipoMetrica === "ordinal") &&
-                  grafico.seriePolimorfica
-                ) {
+                if (grafico.seriePolimorfica) {
                   return (
-                    <GraficoBarrasCategorico
-                      key={grafico.idMetrica}
-                      serie={grafico.seriePolimorfica}
-                      titulo={grafico.nomeMetrica}
-                    />
-                  );
-                }
-
-                if (
-                  grafico.tipoMetrica === "booleana" &&
-                  grafico.seriePolimorfica
-                ) {
-                  return (
-                    <IndicadorBooleanoMetrica
+                    <GraficoPolimorficoMetrica
                       key={grafico.idMetrica}
                       serie={grafico.seriePolimorfica}
                       titulo={grafico.nomeMetrica}

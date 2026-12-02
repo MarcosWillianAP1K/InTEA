@@ -813,6 +813,16 @@ describe('SessaoResultadoService — Endpoint GET /api/sessao/:id/resultado (RF1
     expect(grafico.tentativas[0].acerto).toBe(true);
     expect(grafico.tentativas[0].intervencaoDda?.tipoIntervencao).toBe('Modulação de Estímulo');
     expect(grafico.tentativas[1].acerto).toBe(false);
+
+    // Eventos brutos para os gráficos da sessão: só os que têm id_metrica e valor número/texto
+    const telemetria = res.dados!.telemetria_sessao;
+    expect(telemetria.inicio).toBe(mockSessaoFinalizada.data_hora_inicio);
+    expect(telemetria.eventos.length).toBeGreaterThan(0);
+    for (const evt of telemetria.eventos) {
+      expect(typeof evt.id_metrica).toBe('string');
+      expect(['number', 'string']).toContain(typeof evt.valor);
+      expect(Object.keys(evt).sort()).toEqual(['data_hora', 'id_metrica', 'valor']);
+    }
   });
 
   it('deve normalizar estresse textual (medio -> 3) e ler gatilhos_sensoriais_evitar em contexto_dda_json', async () => {
@@ -987,6 +997,7 @@ describe('SessaoController.consultarResultado — Integração REST e Códigos H
           tempo_medio_referencia: 0,
           tentativas: [],
         },
+        telemetria_sessao: { inicio: '2026-12-02T10:00:00.000Z', eventos: [] },
       },
     });
 

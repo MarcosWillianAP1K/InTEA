@@ -519,4 +519,84 @@ describe("Card 3.1 & 3.4 — Testes da Página Mestre de Resultados da Sessão (
     fireEvent.click(screen.getByRole("button", { name: /Voltar para Biblioteca/i }));
     expect(mockNavigate).toHaveBeenCalledWith("/jogos");
   });
+
+  it("renderiza seção 'Gráficos desta sessão' guiada pelo manifesto e plota métrica categórica com valor_alvo via GraficoPolimorficoMetrica", () => {
+    render(
+      <BrowserRouter>
+        <ResultadoSessaoPage
+          initialData={{
+            ...dadosSessaoMock,
+            jogo: {
+              id: "jogo-toque",
+              titulo: "Toque no Alvo",
+              manifesto_json: {
+                nome: "Toque no Alvo",
+                versao: "1.0.0",
+                metricasSuportadas: [],
+                metricas_suportadas: [
+                  {
+                    id_metrica: "tempo_resposta",
+                    tipo_metrica: "numerica",
+                    unidade: "segundos",
+                    agregacao: "media",
+                    grafico_sessao: { tipo: "linha" },
+                  },
+                  {
+                    id_metrica: "acerto",
+                    tipo_metrica: "categorica",
+                    valores: ["sim", "nao"],
+                    agregacao: "contagem_por_valor",
+                    valor_alvo: "sim",
+                    grafico_sessao: { tipo: "barras", janela_segundos: 60 },
+                  },
+                ],
+              },
+            },
+            telemetria_sessao: {
+              inicio: "2026-10-13T14:00:00Z",
+              eventos: [
+                {
+                  data_hora: "2026-10-13T14:00:10Z",
+                  id_metrica: "tempo_resposta",
+                  valor: 1.5,
+                },
+                {
+                  data_hora: "2026-10-13T14:00:12Z",
+                  id_metrica: "acerto",
+                  valor: "sim",
+                },
+                {
+                  data_hora: "2026-10-13T14:00:20Z",
+                  id_metrica: "acerto",
+                  valor: "nao",
+                },
+              ],
+            },
+            dados_ia: {
+              token_sessao: "token-9988",
+              duracao_segundos: 1200,
+              resumo: { taxa_conclusao: 90, intervencoes_dda: 0 },
+              analises_ia: ["Bom ritmo."],
+              metricas_agregadas: [
+                {
+                  id_metrica: "acerto",
+                  valor_dominante: 50,
+                  tendencia: "estavel",
+                },
+              ],
+            },
+          }}
+        />
+      </BrowserRouter>
+    );
+
+    expect(screen.getByTestId("secao-graficos-sessao-atual")).toBeDefined();
+    expect(screen.getByText("Gráficos desta sessão")).toBeDefined();
+    expect(screen.getByTestId("grafico-sessao-tempo_resposta")).toBeDefined();
+    expect(screen.getByTestId("grafico-sessao-acerto")).toBeDefined();
+
+    // Bug 1: acerto com contagem_por_valor + valor_alvo renderiza linha 0-100% em vez de barras zeradas
+    expect(screen.getByTestId("grafico-linha-acerto")).toBeDefined();
+    expect(screen.queryByTestId("grafico-barras-acerto")).toBeNull();
+  });
 });

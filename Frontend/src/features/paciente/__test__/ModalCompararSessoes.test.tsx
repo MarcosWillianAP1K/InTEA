@@ -1,10 +1,11 @@
-﻿import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+﻿import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import {
   TabelaComparativaMetricas,
   calcularDeltaMetrica,
 } from "../components/TabelaComparativaMetricas";
 import { ModalCompararSessoes } from "../components/ModalCompararSessoes";
+import { sessaoService } from "@/features/sessao/services/sessao.service";
 import type { Sessao } from "@/features/sessao/types/sessao.types";
 
 const MOCK_SESSAO_JOGO1_BASE: Sessao = {
@@ -194,6 +195,60 @@ describe("Frontend: Comparativo Analítico de Sessões (RF15, RF19, RNF07)", () 
   });
 
   describe("Componente: ModalCompararSessoes", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("deve buscar /api/sessao/:id/resultado das duas sessões quando metricas_consolidadas estiver ausente", async () => {
+      const sessaoASemMetricas: Sessao = { ...MOCK_SESSAO_JOGO1_BASE };
+      delete sessaoASemMetricas.metricas_consolidadas;
+      const sessaoBSemMetricas: Sessao = { ...MOCK_SESSAO_JOGO1_RECENTE };
+      delete sessaoBSemMetricas.metricas_consolidadas;
+
+      const spyBuscar = vi
+        .spyOn(sessaoService, "buscarResultado")
+        .mockImplementation(async (id) => ({
+          sucesso: true,
+          data: {
+            id,
+            session_token: id === sessaoASemMetricas.id ? "TEA-101" : "TEA-102",
+            status_sessao: "finalizada",
+            duracao_segundos: id === sessaoASemMetricas.id ? 1200 : 1500,
+            metricas_consolidadas:
+              id === sessaoASemMetricas.id
+                ? {
+                    duracao_segundos: 1200,
+                    taxa_conclusao: 65,
+                    estabilidade_foco: 70,
+                    intervencoes_dda: 3,
+                  }
+                : {
+                    duracao_segundos: 1500,
+                    taxa_conclusao: 85,
+                    estabilidade_foco: 88,
+                    intervencoes_dda: 1,
+                  },
+          },
+        }));
+
+      render(
+        <ModalCompararSessoes
+          isOpen={true}
+          onClose={() => {}}
+          sessaoA={sessaoASemMetricas}
+          sessaoB={sessaoBSemMetricas}
+        />
+      );
+
+      await waitFor(() => {
+        expect(spyBuscar).toHaveBeenCalledTimes(2);
+      });
+      expect(spyBuscar).toHaveBeenCalledWith(sessaoASemMetricas.id);
+      expect(spyBuscar).toHaveBeenCalledWith(sessaoBSemMetricas.id);
+      expect(await screen.findByText("65 %")).toBeDefined();
+      expect(screen.getByText("85 %")).toBeDefined();
+    });
+
     it("não deve renderizar conteúdo quando isOpen === false", () => {
       render(
         <ModalCompararSessoes

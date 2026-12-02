@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   useSessionStore,
@@ -24,6 +24,8 @@ import { ModalAnotacaoSessaoAtiva } from "../components/ModalAnotacaoSessaoAtiva
 import { TelemetriaCards } from "@/features/sessao/components/telemetria/TelemetriaCards";
 import { TelemetriaChart } from "@/features/sessao/components/telemetria/TelemetriaChart";
 import { TabletDiagnosticCard } from "@/features/sessao/components/telemetria/TabletDiagnosticCard";
+import { GraficosSessaoAtual } from "@/features/sessao/components/GraficosSessaoAtual";
+import { montarSeriesSessao } from "@/features/sessao/utils/seriesSessao";
 import { sessaoService } from "@/features/sessao/services/sessao.service";
 import { pacienteService } from "@/features/paciente/services/paciente.service";
 import { jogosService } from "@/features/jogos/services/jogos.service";
@@ -412,11 +414,24 @@ export function CockpitSessaoPage() {
   }, [jogoId]);
 
   // 3. Telemetria em tempo real
-  const { metricas, historico } = useLiveTelemetry({
+  const { metricas, historico, eventosBrutos } = useLiveTelemetry({
     habilitado: status === "em_andamento",
     inicioSessaoIso: dataHoraInicio,
     metricasManifesto,
   });
+
+  const seriesSessaoAtual = useMemo(
+    () => montarSeriesSessao(eventosBrutos, metricasManifesto, dataHoraInicio),
+    [eventosBrutos, metricasManifesto, dataHoraInicio],
+  );
+
+  const temEngajamentoOuAtencao = useMemo(
+    () =>
+      historico.some(
+        (p) => typeof p.engajamento === "number" || typeof p.atencao === "number",
+      ),
+    [historico],
+  );
 
   // 4. Modais (Encerramento e Anotações Clínicas em Tempo Real)
   const [modalFinalizarAberto, setModalFinalizarAberto] = useState(false);
@@ -540,6 +555,20 @@ export function CockpitSessaoPage() {
     setIsSubmittingFinalizar(true);
 
     try {
+      if (isDispositivoOnline && pinSessao) {
+        try {
+          await SessionSocketManager.getInstance().enviarComando({
+            tipo: "finalizar",
+            sessionToken: pinSessao,
+          });
+        } catch {
+          // Falha no ack não bloqueia o encerramento REST da sessão
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 2000);
+        });
+      }
+
       const resposta = await sessaoService.finalizar(sessaoUuid, anotacoes);
 
       if (!resposta.sucesso) {
@@ -764,13 +793,28 @@ export function CockpitSessaoPage() {
           <TelemetriaCards metricas={metricas} />
         </section>
 
-        {/* Seção 3: Grid de Gráfico Temporal e Diagnóstico do Dispositivo */}
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2">
-            <TelemetriaChart historico={historico} />
-          </div>
+        {/* Seção 3: Gráficos da Sessão Atual guiados pelo manifesto */}
+        <section aria-label="Gráficos da sessão atual">
+          <GraficosSessaoAtual
+            series={seriesSessaoAtual}
+            titulo="Gráficos da sessão atual"
+            subtitulo="Telemetria em tempo real conforme as métricas declaradas pelo jogo"
+          />
+        </section>
 
-          <div className="lg:col-span-1">
+        {/* Seção 4: Gráfico de Engajamento/Atenção (quando presente) e Diagnóstico do Dispositivo */}
+        <section
+          className={`grid grid-cols-1 ${
+            temEngajamentoOuAtencao ? "lg:grid-cols-3" : ""
+          } gap-6`}
+        >
+          {temEngajamentoOuAtencao && (
+            <div className="lg:col-span-2">
+              <TelemetriaChart historico={historico} />
+            </div>
+          )}
+
+          <div className={temEngajamentoOuAtencao ? "lg:col-span-1" : "max-w-md"}>
             <TabletDiagnosticCard
               latenciaMs={dispositivo?.latenciaMs}
               bateria={dispositivo?.bateria}

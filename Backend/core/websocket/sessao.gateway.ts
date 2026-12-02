@@ -295,6 +295,10 @@ export class SessaoGateway {
       eventBus.ouvir('sessao:status_atualizado', async ({ sessao, statusAnterior }) => {
         SessaoGateway.instance?.notificarStatusSessao(sessao.session_token, sessao.status_sessao, statusAnterior);
       });
+      // Notificação gravada: entrega ao vivo para as abas abertas do terapeuta.
+      eventBus.ouvir('notificacao:criada', async ({ notificacao }) => {
+        SessaoGateway.instance?.emitirGlobal(`usuario_${notificacao.terapeuta_id}`, 'notificacao:nova', notificacao);
+      });
     }
   }
 
@@ -368,7 +372,7 @@ export class SessaoGateway {
   /**
    * Safely emits event on root namespace '/' with defensive verification of .to() support.
    */
-  private emitirGlobal(sala: string, event: string, ...args: unknown[]): void {
+  emitirGlobal(sala: string, event: string, ...args: unknown[]): void {
     if (this.io && typeof (this.io as { to?: unknown }).to === 'function') {
       this.io.to(sala).emit(event, ...args);
     }
@@ -442,6 +446,31 @@ export class SessaoGateway {
 
     socket.on('entrar_sessao', handlerEntrada);
     socket.on('entrar_sala', handlerEntrada);
+
+    // Terapeuta autenticado recebe suas notificações em uma sala própria, independente da sessão.
+    const usuarioNotificacao = socket.data.usuarioId as string | undefined;
+    if (usuarioNotificacao) {
+      socket.join(`usuario_${usuarioNotificacao}`);
+    }
+
+    // Alerta personalizado do jogo ou do agente: vira notificação para o terapeuta da sessão.
+    socket.on('alerta:personalizado', async (payload: { titulo?: unknown; mensagem?: unknown }) => {
+      const token = socket.data.sessionToken as string | undefined;
+      if (socket.data.role !== 'dispositivo' || !token) return;
+      const titulo = typeof payload?.titulo === 'string' ? payload.titulo.trim().slice(0, 120) : '';
+      const mensagem = typeof payload?.mensagem === 'string' ? payload.mensagem.trim().slice(0, 500) : '';
+      if (!titulo || !mensagem) return;
+      const sessao = await SessaoModel.buscarPorToken(token);
+      if (!sessao) return;
+      eventBus.emitir('notificacao:criar', {
+        terapeutaId: sessao.terapeuta_id,
+        tipo: 'alerta',
+        titulo,
+        mensagem,
+        sessaoId: sessao.id,
+        pacienteId: sessao.paciente_id,
+      });
+    });
 
     // 2. Heartbeat e monitoramento de presença ativo (Card 2.3 - ping/pong)
     socket.on('ping_presenca', (payload?: PingPresencaPayload) => {

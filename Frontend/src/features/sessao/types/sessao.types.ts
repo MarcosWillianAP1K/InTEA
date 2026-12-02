@@ -1,4 +1,5 @@
 import type { DispositivoConectadoPayload } from "@/core/web.socket";
+import type { ManifestoJogo } from "@/features/jogos/types/jogos.types";
 
 // ============================================================================
 // TIPAGEM DE DOMÍNIO DE SESSÃO E PAREAMENTO REMOTO (InTEA)
@@ -200,6 +201,17 @@ export interface HistoricoEvolutivoResultado {
   tentativas?: TentativaGraficoResultado[];
 }
 
+export interface EventoTelemetriaSessao {
+  data_hora: string;
+  id_metrica: string;
+  valor: number | string;
+}
+
+export interface TelemetriaSessaoResultado {
+  inicio: string | null;
+  eventos: EventoTelemetriaSessao[];
+}
+
 export interface ResultadoSessao {
   id: string;
   session_token: string;
@@ -217,7 +229,10 @@ export interface ResultadoSessao {
   jogo?: {
     id: string;
     titulo: string;
+    nome?: string;
+    versao?: string;
     categoria?: string;
+    manifesto_json?: ManifestoJogo | null;
   } | null;
   terapeuta?: {
     id: string;
@@ -228,6 +243,7 @@ export interface ResultadoSessao {
   metricas_consolidadas?: MetricasConsolidadas;
   dados_ia?: RelatorioIAResultado | null;
   historico_evolutivo?: HistoricoEvolutivoResultado | null;
+  telemetria_sessao?: TelemetriaSessaoResultado | null;
   anotacoes?: AnotacaoClinicaResultado[];
 }
 

@@ -69,6 +69,11 @@ export function GraficoEvolucaoJogo({
   className = "",
 }: GraficoEvolucaoJogoProps) {
   const [metricaSelecionadaId, setMetricaSelecionadaId] = React.useState<string>("todas");
+  const jogoIdAtual = historicoJogo?.jogo?.id;
+
+  React.useEffect(() => {
+    setMetricaSelecionadaId("todas");
+  }, [jogoIdAtual]);
 
   // 1. Loading State (Skeleton Loader Estrutural - Zero CLS)
   if (isLoading) {

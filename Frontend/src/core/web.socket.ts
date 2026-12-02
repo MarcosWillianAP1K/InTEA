@@ -68,6 +68,17 @@ export interface SessaoFinalizadaPayload {
   finalizado_em: string;
 }
 
+export interface NotificacaoPayload {
+  id: string;
+  tipo: string;
+  titulo: string;
+  mensagem: string;
+  sessao_id: string | null;
+  paciente_id: string | null;
+  lida: boolean;
+  created_at: string;
+}
+
 export interface ErroSessaoPayload {
   error: string;
   codigo: string;
@@ -93,10 +104,12 @@ export type SessionConnectionStatus =
   | "erro";
 
 export interface EventoTelemetriaPayload {
+  id_evento?: string;
   token_sessao?: string;
   session_token?: string;
   data_hora: string;
   recebido_em?: string;
+  origem_socket_id?: string;
   tipo_evento: string;
   dados: {
     id_metrica: string;
@@ -106,7 +119,7 @@ export interface EventoTelemetriaPayload {
 }
 
 export interface ComandoClinicoPayload {
-  tipo: "pausar" | "retomar" | "ajustar_dda";
+  tipo: "pausar" | "retomar" | "ajustar_dda" | "finalizar";
   sessionToken: string;
   parametros?: {
     nivelDda?: number;
@@ -139,6 +152,7 @@ export interface ServerToClientEvents {
   sessao_finalizada: (payload: SessaoFinalizadaPayload) => void;
   erro_sessao: (payload: ErroSessaoPayload) => void;
   erro_comando: (payload: RespostaComandoAck) => void;
+  "notificacao:nova": (payload: NotificacaoPayload) => void;
   ping: () => void;
   pong: () => void;
   status_sessao: (status: string) => void;
@@ -273,7 +287,12 @@ export class SessionSocketManager {
   private ultimoErro: ErroSessaoPayload | null = null;
   private erroAutenticacao = false;
   private ignorarProximoDisconnect = false;
-  private ultimaAssinaturaTelemetria: string | null = null;
+  private idsEventosTelemetriaVistos: Set<string> = new Set();
+  private ultimoEspelhoTelemetria: {
+    nomeEvento: string;
+    payload: EventoTelemetriaPayload;
+    chaveEmissao: string | null;
+  } | null = null;
   private ultimaAssinaturaInterrupcao: string | null = null;
 
   private storeListeners: Set<() => void> = new Set();
@@ -290,6 +309,7 @@ export class SessionSocketManager {
     erro_comando: new Set<(payload: RespostaComandoAck) => void>(),
     telemetria: new Set<(payload: EventoTelemetriaPayload) => void>(),
     pong_presenca: new Set<(payload: PongPresencaResposta) => void>(),
+    notificacao: new Set<(payload: NotificacaoPayload) => void>(),
   };
 
   private constructor() {}
@@ -606,12 +626,53 @@ export class SessionSocketManager {
       });
     });
 
-    const notificarTelemetria = (payload: EventoTelemetriaPayload) => {
-      const assinatura = `${payload?.session_token ?? payload?.token_sessao ?? ""}|${payload?.data_hora ?? ""}|${payload?.recebido_em ?? ""}|${payload?.dados?.id_metrica ?? ""}|${String(payload?.dados?.valor ?? "")}`;
-      if (assinatura === this.ultimaAssinaturaTelemetria) {
-        return;
+    const MAX_IDS_TELEMETRIA_VISTOS = 2000;
+
+    const notificarTelemetria = (
+      nomeEvento: string,
+      payload: EventoTelemetriaPayload
+    ) => {
+      const idEvento =
+        typeof payload?.id_evento === "string" ? payload.id_evento.trim() : "";
+
+      if (idEvento.length > 0) {
+        if (this.idsEventosTelemetriaVistos.has(idEvento)) {
+          return;
+        }
+        this.idsEventosTelemetriaVistos.add(idEvento);
+        if (this.idsEventosTelemetriaVistos.size > MAX_IDS_TELEMETRIA_VISTOS) {
+          const maisAntigo = this.idsEventosTelemetriaVistos.values().next().value;
+          if (maisAntigo !== undefined) {
+            this.idsEventosTelemetriaVistos.delete(maisAntigo);
+          }
+        }
+      } else {
+        // Sem id_evento, nunca deduplica por valor: evita apenas a duplicata
+        // do mesmo evento chegando simultaneamente por nomes de canal distintos.
+        const chaveEmissao =
+          payload?.recebido_em && payload?.origem_socket_id
+            ? `${payload.session_token ?? payload.token_sessao ?? ""}|${payload.origem_socket_id}|${payload.recebido_em}|${payload.data_hora ?? ""}|${payload.dados?.id_metrica ?? ""}`
+            : null;
+
+        const anterior = this.ultimoEspelhoTelemetria;
+        const mesmoEventoEmCanalDiferente =
+          anterior !== null &&
+          anterior.nomeEvento !== nomeEvento &&
+          (anterior.payload === payload ||
+            (chaveEmissao !== null && anterior.chaveEmissao === chaveEmissao));
+
+        if (mesmoEventoEmCanalDiferente) {
+          this.ultimoEspelhoTelemetria = null;
+          return;
+        }
+
+        this.ultimoEspelhoTelemetria = {
+          nomeEvento,
+          payload,
+          chaveEmissao,
+        };
       }
-      this.ultimaAssinaturaTelemetria = assinatura;
+
       this.listenersMap.telemetria.forEach((cb) => {
         try {
           cb(payload);
@@ -621,9 +682,25 @@ export class SessionSocketManager {
       });
     };
 
-    this.socket.on("telemetria", notificarTelemetria);
-    this.socket.on("sessao:telemetria", notificarTelemetria);
-    this.socket.on("telemetria_recebida", notificarTelemetria);
+    this.socket.on("telemetria", (payload) =>
+      notificarTelemetria("telemetria", payload)
+    );
+    this.socket.on("sessao:telemetria", (payload) =>
+      notificarTelemetria("sessao:telemetria", payload)
+    );
+    this.socket.on("telemetria_recebida", (payload) =>
+      notificarTelemetria("telemetria_recebida", payload)
+    );
+
+    this.socket.on("notificacao:nova", (payload: NotificacaoPayload) => {
+      this.listenersMap.notificacao.forEach((cb) => {
+        try {
+          cb(payload);
+        } catch {
+          // Protege o loop
+        }
+      });
+    });
 
     this.socket.on("pong_presenca", (payload: PongPresencaResposta) => {
       if (
@@ -706,7 +783,8 @@ export class SessionSocketManager {
     if (mudouSala) {
       this.role = null;
       this.ultimaAssinaturaInterrupcao = null;
-      this.ultimaAssinaturaTelemetria = null;
+      this.idsEventosTelemetriaVistos.clear();
+      this.ultimoEspelhoTelemetria = null;
     }
     this.currentSessionToken = sessionToken;
     this.conectar();
@@ -733,7 +811,8 @@ export class SessionSocketManager {
       this.dispositivo = null;
       this.role = null;
       this.ultimaAssinaturaInterrupcao = null;
-      this.ultimaAssinaturaTelemetria = null;
+      this.idsEventosTelemetriaVistos.clear();
+      this.ultimoEspelhoTelemetria = null;
       if (this.socket?.connected) {
         this.updateStatus("conectado");
       } else {
@@ -759,7 +838,8 @@ export class SessionSocketManager {
     this.ultimoErro = null;
     this.erroAutenticacao = false;
     this.ignorarProximoDisconnect = false;
-    this.ultimaAssinaturaTelemetria = null;
+    this.idsEventosTelemetriaVistos.clear();
+    this.ultimoEspelhoTelemetria = null;
     this.ultimaAssinaturaInterrupcao = null;
     this.updateStatus("desconectado");
     this.notifyStore();
@@ -846,6 +926,13 @@ export class SessionSocketManager {
     this.listenersMap.telemetria.add(handler);
     return () => {
       this.listenersMap.telemetria.delete(handler);
+    };
+  }
+
+  public onNotificacao(handler: (payload: NotificacaoPayload) => void): () => void {
+    this.listenersMap.notificacao.add(handler);
+    return () => {
+      this.listenersMap.notificacao.delete(handler);
     };
   }
 

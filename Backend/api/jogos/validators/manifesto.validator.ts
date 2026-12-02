@@ -1,4 +1,10 @@
-import { AGREGACOES_POR_TIPO, ManifestoJogo, MetricaManifesto } from '../models/jogo.model.js';
+import {
+  AGREGACOES_POR_TIPO,
+  JANELA_GRAFICO_SESSAO_MAX_S,
+  JANELA_GRAFICO_SESSAO_MIN_S,
+  ManifestoJogo,
+  MetricaManifesto,
+} from '../models/jogo.model.js';
 import { CODIGOS_OBJETIVO_CLINICO } from '../models/objetivo-clinico.js';
 import { CODIGOS_GATILHO } from '../../sessao/models/gatilho-sensorial.js';
 
@@ -157,6 +163,31 @@ export class ManifestoValidator {
    * @param manifesto - The untyped game manifest payload to validate.
    * @returns Validation outcome including boolean status `valido`, array of error messages, and parsed `manifestoValido`.
    */
+  /** Valida `grafico_sessao` de uma métrica; devolve as mensagens de erro (vazio se ok). */
+  private static validarGraficoSessao(grafico: unknown, tipoMetrica: string, idLabel: string): string[] {
+    if (typeof grafico !== 'object' || grafico === null || Array.isArray(grafico)) {
+      return [`Métrica ${idLabel}: 'grafico_sessao' deve ser um objeto { tipo, janela_segundos? }.`];
+    }
+    const { tipo, janela_segundos: janela } = grafico as Record<string, unknown>;
+    if (tipo === 'linha') {
+      if (tipoMetrica !== 'numerica') {
+        return [`Métrica ${idLabel}: gráfico de 'linha' só é aceito em métrica numérica.`];
+      }
+      return janela === undefined ? [] : [`Métrica ${idLabel}: 'janela_segundos' só é aceito em gráfico de 'barras'.`];
+    }
+    if (tipo === 'barras') {
+      const valida =
+        typeof janela === 'number' &&
+        Number.isInteger(janela) &&
+        janela >= JANELA_GRAFICO_SESSAO_MIN_S &&
+        janela <= JANELA_GRAFICO_SESSAO_MAX_S;
+      return valida
+        ? []
+        : [`Métrica ${idLabel}: gráfico de 'barras' exige 'janela_segundos' inteiro entre ${JANELA_GRAFICO_SESSAO_MIN_S} e ${JANELA_GRAFICO_SESSAO_MAX_S}.`];
+    }
+    return [`Métrica ${idLabel}: 'grafico_sessao.tipo' deve ser 'linha' ou 'barras'.`];
+  }
+
   static validar(manifesto: unknown): ResultadoValidacaoManifesto {
     const erros: string[] = [];
 
@@ -286,6 +317,10 @@ export class ManifestoValidator {
             ) {
               erros.push(`Métrica ${idLabel}: 'valor_alvo' deve ser um dos itens de 'valores'.`);
             }
+          }
+
+          if (metrica.grafico_sessao !== undefined) {
+            erros.push(...this.validarGraficoSessao(metrica.grafico_sessao, tipoMetrica, idLabel));
           }
         }
       });

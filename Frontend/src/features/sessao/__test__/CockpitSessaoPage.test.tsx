@@ -90,6 +90,7 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     SessionSocketManager._resetInstanceForTesting();
     vi.restoreAllMocks();
   });
@@ -247,7 +248,8 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
     );
   });
 
-  it("deve finalizar via REST com UUID sem comando WS finalizar e navegar para resultado", async () => {
+  it("deve enviar comando WS finalizar, aguardar 2s e finalizar via REST com UUID navegando para resultado", async () => {
+    vi.useFakeTimers();
     montarAmbienteSessaoAtiva();
 
     render(
@@ -273,14 +275,21 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
       fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
     });
 
+    // Envia finalizar via WS e aguarda 2s antes do REST
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      "sessao:comando",
+      expect.objectContaining({ tipo: "finalizar", sessionToken: "849 - 291" }),
+      expect.any(Function)
+    );
+    expect(spyFinalizarRest).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
     expect(spyFinalizarRest).toHaveBeenCalledWith(
       "sessao-teste-123",
       "Excelente resposta ao reforço positivo."
-    );
-    expect(mockSocket.emit).not.toHaveBeenCalledWith(
-      "sessao:comando",
-      expect.objectContaining({ tipo: "finalizar" }),
-      expect.anything()
     );
     expect(useSessionStore.getState().status).toBe("finalizada");
     expect(toast.success).toHaveBeenCalledWith(
@@ -289,7 +298,42 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/sessao/sessao-teste-123/resultado");
   });
 
+  it("deve ignorar falha do ack de finalizar, aguardar 2s e concluir encerramento REST", async () => {
+    vi.useFakeTimers();
+    montarAmbienteSessaoAtiva();
+
+    mockSocket.emit.mockImplementation(
+      (evento: string, _payload: unknown, ack?: (res: RespostaComandoAck) => void) => {
+        if (evento === "sessao:comando" && typeof ack === "function") {
+          ack({ sucesso: false, codigo: "DISPOSITIVO_OFFLINE", erro: "Offline" });
+        }
+      }
+    );
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    emitirPapelServidor("terapeuta");
+    fireEvent.click(screen.getByTestId("botao-finalizar-sessao"));
+
+    const spyFinalizarRest = vi.spyOn(sessaoService, "finalizar").mockResolvedValue({
+      sucesso: true,
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(spyFinalizarRest).toHaveBeenCalledWith("sessao-teste-123", "");
+    expect(mockNavigate).toHaveBeenCalledWith("/sessao/sessao-teste-123/resultado");
+  });
+
   it("não deve navegar nem finalizar localmente quando PATCH /api/sessao/:uuid/finalizar falhar", async () => {
+    vi.useFakeTimers();
     montarAmbienteSessaoAtiva();
 
     render(
@@ -308,6 +352,7 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
+      await vi.advanceTimersByTimeAsync(2000);
     });
 
     expect(toast.error).toHaveBeenCalledWith("Erro interno ao persistir finalização.");
@@ -316,6 +361,7 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
   });
 
   it("deve redirecionar sessão em Modo Livre para /jogos com toast informativo", async () => {
+    vi.useFakeTimers();
     montarAmbienteSessaoAtiva({ modoLivre: true });
 
     render(
@@ -333,6 +379,7 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("botao-confirmar-finalizacao"));
+      await vi.advanceTimersByTimeAsync(2000);
     });
 
     expect(useSessionStore.getState().status).toBe("finalizada");
@@ -340,6 +387,30 @@ describe("Testes do Cockpit de Monitoramento da Sessão", () => {
       "Partida em Modo Livre concluída sem persistência em prontuário."
     );
     expect(mockNavigate).toHaveBeenCalledWith("/jogos");
+  });
+
+  it("oculta TelemetriaChart sem pontos de engajamento/atenção e exibe apenas quando houver dados", () => {
+    montarAmbienteSessaoAtiva();
+
+    render(
+      <BrowserRouter>
+        <CockpitSessaoPage />
+      </BrowserRouter>
+    );
+
+    expect(screen.queryByTestId("telemetria-chart-empty")).toBeNull();
+    expect(screen.queryByTestId("telemetria-chart-container")).toBeNull();
+    expect(screen.getByTestId("graficos-sessao-empty")).toBeDefined();
+
+    act(() => {
+      mockSocket.triggerEvent("sessao:telemetria", {
+        data_hora: new Date().toISOString(),
+        tipo_evento: "metrica",
+        dados: { id_metrica: "engajamento", valor: 82 },
+      });
+    });
+
+    expect(screen.getByTestId("telemetria-chart-container")).toBeDefined();
   });
 
   it("pede confirmação ao sair do monitoramento com a sessão em andamento", () => {

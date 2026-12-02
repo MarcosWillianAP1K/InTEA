@@ -845,7 +845,7 @@ describe('SessaoController.parear', () => {
     expect((getJson() as { error: string }).error).toContain('expirado');
   });
 
-  it('deve rejeitar pareamento de sessão que não está aguardando (ex: já conectada)', async () => {
+  it('deve rejeitar com 409 o pareamento de sessão já conectada (PIN de uso único)', async () => {
     const { SessaoController } = await import('../controllers/sessao.controller.js');
     const originalBuscar = SessaoModel.buscarPorToken;
 
@@ -861,8 +861,8 @@ describe('SessaoController.parear', () => {
 
     SessaoModel.buscarPorToken = originalBuscar;
 
-    expect(getStatus()).toBe(400);
-    expect((getJson() as { error: string }).error).toContain('conectado');
+    expect(getStatus()).toBe(409);
+    expect((getJson() as { error: string }).error).toContain('já pareada');
   });
 
   it('deve retornar 409 Conflict quando jogo_id informado não corresponde ao da sessão', async () => {

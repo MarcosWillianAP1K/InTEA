@@ -85,6 +85,10 @@ describe('Card 2.1 — Funções Matemáticas Puras de Agregação', () => {
     expect(obterModaCategorica(['baixo', 'medio', 'baixo', 'alto'])).toBe('baixo');
     expect(calcularTendenciaCategorica(['baixo', 'baixo', 'baixo', 'baixo'])).toBe('estavel');
     expect(calcularTendenciaCategorica(['baixo', 'baixo', 'alto', 'alto'])).toBe('decrescente');
+    // Com valor_alvo: a proporção do alvo dá a direção
+    expect(calcularTendenciaCategorica(['nao', 'nao', 'sim', 'sim'], 'sim')).toBe('crescente');
+    expect(calcularTendenciaCategorica(['sim', 'sim', 'sim', 'nao'], 'sim')).toBe('decrescente');
+    expect(calcularTendenciaCategorica(['sim', 'nao', 'sim', 'nao'], 'sim')).toBe('estavel');
   });
 });
 

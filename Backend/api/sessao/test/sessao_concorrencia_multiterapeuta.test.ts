@@ -429,6 +429,7 @@ describe('Suíte Integrada: Concorrência e Equipe Multidisciplinar (Sprint 13)'
           metricas_consolidadas: {} as any, // eslint-disable-line @typescript-eslint/no-explicit-any
           insights_ia: {} as any, // eslint-disable-line @typescript-eslint/no-explicit-any
           historico_evolutivo: {} as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+          telemetria_sessao: { inicio: new Date().toISOString(), eventos: [] },
           jogo: { id: UUID_JOGO, nome: 'Jogo Cognitivo TEA', versao: '1.2.0' },
           terapeuta: { id: UUID_TERAPEUTA_A, nome: 'Dr. Marcos Willian' },
           paciente: { id: UUID_PACIENTE, nome: 'Paciente Bernardo' },

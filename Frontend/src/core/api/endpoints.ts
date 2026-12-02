@@ -53,6 +53,11 @@ export const ENDPOINTS = {
     BY_TOKEN: (token: string) => `/sessao/token/${token}`,
     CONTEXTO_SUGERIDO: (pacienteId: string) => `/sessao/contexto-sugerido/${pacienteId}`,
   },
+  NOTIFICACAO: {
+    BASE: "/notificacao",
+    LER_TODAS: "/notificacao/lidas",
+    LER: (id: string) => `/notificacao/${id}/lida`,
+  },
   ANOTACAO: {
     BASE: "/anotacao",
     BY_ID: (id: string) => `/anotacao/${id}`,

@@ -78,6 +78,34 @@ export interface EventosDoSistema {
     userAgent: string | null;
   };
   'auditoria:evento': AuditoriaEventoPayload;
+  'relatorio:gerado': {
+    sessaoId: string;
+    pacienteId: string;
+    terapeutaId: string;
+  };
+  /** Pedido para criar uma notificação (listeners de domínio, jogo ou agente). */
+  'notificacao:criar': {
+    terapeutaId: string;
+    tipo: string;
+    titulo: string;
+    mensagem: string;
+    sessaoId?: string | null;
+    pacienteId?: string | null;
+  };
+  /** Notificação já gravada; o gateway empurra para o terapeuta conectado. */
+  'notificacao:criada': {
+    notificacao: {
+      id: string;
+      terapeuta_id: string;
+      tipo: string;
+      titulo: string;
+      mensagem: string;
+      sessao_id: string | null;
+      paciente_id: string | null;
+      lida: boolean;
+      created_at: string;
+    };
+  };
 }
 
 export class InTeaEventBus extends EventEmitter {

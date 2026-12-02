@@ -12,6 +12,7 @@ import {
   renovarAccessToken,
   tratarFalhaAutenticacao,
 } from "@/core/api/http-client";
+import type { ManifestoJogo } from "@/features/jogos/types/jogos.types";
 import type {
   Sessao,
   IniciarSessaoDTO,
@@ -23,6 +24,8 @@ import type {
   MetricasConsolidadas,
   HistoricoEvolutivoResultado,
   TentativaGraficoResultado,
+  TelemetriaSessaoResultado,
+  EventoTelemetriaSessao,
   FinalizarSessaoResposta,
   BuscarResultadoResposta,
   SalvarAnotacaoPayload,
@@ -178,11 +181,21 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
       }
     : null;
 
+  const manifestoJsonJogo =
+    jogoObj?.manifesto_json && typeof jogoObj.manifesto_json === "object"
+      ? (jogoObj.manifesto_json as ManifestoJogo)
+      : jogoObj?.manifesto && typeof jogoObj.manifesto === "object"
+        ? (jogoObj.manifesto as ManifestoJogo)
+        : null;
+
   const jogo = jogoObj
     ? {
         id: String(jogoObj.id),
         titulo: String(jogoObj.titulo || jogoObj.nome || "Jogo Terapêutico"),
+        nome: jogoObj.nome ? String(jogoObj.nome) : undefined,
+        versao: jogoObj.versao ? String(jogoObj.versao) : undefined,
         categoria: jogoObj.categoria ? String(jogoObj.categoria) : undefined,
+        ...(manifestoJsonJogo ? { manifesto_json: manifestoJsonJogo } : {}),
       }
     : null;
 
@@ -305,6 +318,39 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
         }
       : null;
 
+  const rawTelemetriaSessao =
+    r.telemetria_sessao && typeof r.telemetria_sessao === "object"
+      ? (r.telemetria_sessao as Record<string, unknown>)
+      : null;
+
+  const telemetriaSessao: TelemetriaSessaoResultado | null = rawTelemetriaSessao
+    ? {
+        inicio:
+          typeof rawTelemetriaSessao.inicio === "string"
+            ? rawTelemetriaSessao.inicio
+            : dataHoraInicio ?? null,
+        eventos: Array.isArray(rawTelemetriaSessao.eventos)
+          ? (rawTelemetriaSessao.eventos as Array<Record<string, unknown>>)
+              .filter(
+                (ev) =>
+                  Boolean(ev) &&
+                  typeof ev === "object" &&
+                  typeof ev.data_hora === "string" &&
+                  typeof ev.id_metrica === "string" &&
+                  ((typeof ev.valor === "number" && Number.isFinite(ev.valor)) ||
+                    typeof ev.valor === "string"),
+              )
+              .map(
+                (ev): EventoTelemetriaSessao => ({
+                  data_hora: ev.data_hora as string,
+                  id_metrica: ev.id_metrica as string,
+                  valor: ev.valor as number | string,
+                }),
+              )
+          : [],
+      }
+    : null;
+
   const rawAnotacoes = Array.isArray(r.anotacoes) ? (r.anotacoes as Array<Record<string, unknown>>) : [];
   const anotacoes: AnotacaoClinicaResultado[] = rawAnotacoes.map((a) => ({
     id: String(a.id || `anot-${Date.now()}`),
@@ -334,6 +380,7 @@ export function normalizarResultadoSessao(raw: unknown): ResultadoSessao {
     metricas_consolidadas: metricasConsolidadas,
     dados_ia: dadosIa,
     historico_evolutivo: historicoEvolutivo,
+    ...(telemetriaSessao ? { telemetria_sessao: telemetriaSessao } : {}),
     anotacoes,
   };
 }

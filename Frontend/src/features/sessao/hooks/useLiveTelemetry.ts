@@ -1,11 +1,16 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { SessionSocketManager, type EventoTelemetriaPayload } from "@/core/web.socket";
 import type { MetricaManifesto } from "@/features/jogos/types/jogos.types";
-import type { MetricasTelemetria, PontoHistoricoTelemetria } from "../types";
+import type {
+  EventoTelemetriaSessao,
+  MetricasTelemetria,
+  PontoHistoricoTelemetria,
+} from "../types";
 
 export interface UseLiveTelemetryOptions {
   habilitado?: boolean;
   maxPontosHistorico?: number;
+  maxEventosBrutos?: number;
   initialMetricas?: Partial<MetricasTelemetria>;
   inicioSessaoIso?: string | null;
   metricasManifesto?: MetricaManifesto[];
@@ -130,6 +135,7 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
   const {
     habilitado = true,
     maxPontosHistorico = 20,
+    maxEventosBrutos = 5000,
     initialMetricas,
     inicioSessaoIso,
     metricasManifesto,
@@ -144,6 +150,7 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
     criarEstadoInicial(initialMetricas)
   );
   const [historico, setHistorico] = useState<PontoHistoricoTelemetria[]>([]);
+  const [eventosBrutos, setEventosBrutos] = useState<EventoTelemetriaSessao[]>([]);
 
   const inicioReferenciaMsRef = useRef<number | null>(
     inicioSessaoIso && Number.isFinite(Date.parse(inicioSessaoIso))
@@ -337,8 +344,33 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
         }
         return novoHistorico;
       });
+
+      if (
+        (typeof valor === "number" && Number.isFinite(valor)) ||
+        typeof valor === "string"
+      ) {
+        const dataHoraEvento =
+          typeof evento.data_hora === "string" && evento.data_hora.trim().length > 0
+            ? evento.data_hora
+            : typeof evento.recebido_em === "string" && evento.recebido_em.trim().length > 0
+              ? evento.recebido_em
+              : new Date(tsEventoMs).toISOString();
+
+        setEventosBrutos((prev) => {
+          const item: EventoTelemetriaSessao = {
+            data_hora: dataHoraEvento,
+            id_metrica: dados.id_metrica.trim(),
+            valor,
+          };
+          const lista = [...prev, item];
+          if (lista.length > maxEventosBrutos) {
+            return lista.slice(lista.length - maxEventosBrutos);
+          }
+          return lista;
+        });
+      }
     },
-    [classificacaoManifesto, maxPontosHistorico]
+    [classificacaoManifesto, maxPontosHistorico, maxEventosBrutos]
   );
 
   useEffect(() => {
@@ -357,6 +389,7 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
   const limparTelemetria = useCallback(() => {
     setEstado(criarEstadoInicial());
     setHistorico([]);
+    setEventosBrutos([]);
     inicioReferenciaMsRef.current =
       inicioSessaoIso && Number.isFinite(Date.parse(inicioSessaoIso))
         ? Date.parse(inicioSessaoIso)
@@ -366,6 +399,7 @@ export function useLiveTelemetry(options: UseLiveTelemetryOptions = {}) {
   return {
     metricas: estado.metricas,
     historico,
+    eventosBrutos,
     processarEvento,
     limparTelemetria,
     temDados: estado.metricas.totalEventos > 0,

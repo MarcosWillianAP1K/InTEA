@@ -136,10 +136,10 @@ const JOGOS_SEED = [
       objetivos_clinicos: ['foco_atencional', 'coordenacao_motora'],
       gatilhos_suportados: ['som_alto', 'luz_piscante'],
       metricas_suportadas: [
-        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media' },
-        { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'], agregacao: 'contagem_por_valor', valor_alvo: 'sim' },
-        { id_metrica: 'toques_fora_alvo', tipo_metrica: 'numerica', unidade: 'contagem_por_janela', agregacao: 'soma' },
-        { id_metrica: 'tempo_ocioso', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'soma' }
+        { id_metrica: 'tempo_resposta', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'media', grafico_sessao: { tipo: 'linha' } },
+        { id_metrica: 'acerto', tipo_metrica: 'categorica', valores: ['sim', 'nao'], agregacao: 'contagem_por_valor', valor_alvo: 'sim', grafico_sessao: { tipo: 'barras', janela_segundos: 60 } },
+        { id_metrica: 'toques_fora_alvo', tipo_metrica: 'numerica', unidade: 'contagem_por_janela', agregacao: 'soma', grafico_sessao: { tipo: 'barras', janela_segundos: 60 } },
+        { id_metrica: 'tempo_ocioso', tipo_metrica: 'numerica', unidade: 'segundos', agregacao: 'soma', grafico_sessao: { tipo: 'barras', janela_segundos: 60 } }
       ]
     }
   }

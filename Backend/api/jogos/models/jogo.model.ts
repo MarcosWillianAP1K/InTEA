@@ -26,7 +26,22 @@ export interface MetricaManifesto {
   agregacao?: AgregacaoMetrica;
   /** Só em contagem_por_valor: o valor cuja proporção é o indicador da sessão (ex.: "sim" em acerto). */
   valor_alvo?: string;
+  /** Como a métrica aparece nos gráficos da sessão atual (cockpit e relatório). */
+  grafico_sessao?: GraficoSessaoManifesto;
 }
+
+/**
+ * 'linha': um ponto por evento ao longo da sessão (só numérica).
+ * 'barras': eventos agrupados em janelas de `janela_segundos`; numérica usa a `agregacao`
+ * da métrica em cada janela, categórica empilha a contagem de cada valor.
+ */
+export interface GraficoSessaoManifesto {
+  tipo: 'linha' | 'barras';
+  janela_segundos?: number;
+}
+
+export const JANELA_GRAFICO_SESSAO_MIN_S = 10;
+export const JANELA_GRAFICO_SESSAO_MAX_S = 3600;
 
 export interface CriarJogoInput {
   nome: string;

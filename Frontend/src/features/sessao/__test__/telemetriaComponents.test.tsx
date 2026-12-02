@@ -365,6 +365,12 @@ describe("Testes de Componentes e Hook de Telemetria", () => {
       expect(result.current.metricas.acertos).toBe(2);
       expect(result.current.metricas.erros).toBe(1);
       expect(result.current.metricas.tempoMedioRespostaMs).toBe(80);
+      expect(result.current.eventosBrutos).toHaveLength(5);
+      expect(result.current.eventosBrutos[0]).toEqual({
+        data_hora: "2026-11-28T19:00:02.000Z",
+        id_metrica: "alvo_atingido",
+        valor: "atingiu",
+      });
     });
   });
 });

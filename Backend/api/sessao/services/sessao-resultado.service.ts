@@ -118,6 +118,30 @@ export interface GraficoEvolutivoTentativa {
   } | null;
 }
 
+/** Evento bruto enxuto, para o front montar os gráficos da sessão segundo o manifesto. */
+export interface EventoGraficoSessao {
+  data_hora: string;
+  id_metrica: string;
+  valor: number | string;
+}
+
+export interface TelemetriaSessaoResultado {
+  inicio: string;
+  eventos: EventoGraficoSessao[];
+}
+
+function mapearTelemetriaSessao(eventos: TelemetriaEvento[], inicio: string): TelemetriaSessaoResultado {
+  const enxutos: EventoGraficoSessao[] = [];
+  for (const evt of eventos || []) {
+    const idMetrica = evt.dados?.id_metrica;
+    const valor = evt.dados?.valor;
+    if (typeof idMetrica !== 'string' || !idMetrica) continue;
+    if (typeof valor !== 'number' && typeof valor !== 'string') continue;
+    enxutos.push({ data_hora: evt.data_hora, id_metrica: idMetrica, valor });
+  }
+  return { inicio, eventos: enxutos };
+}
+
 export interface GraficoEvolutivoResultado {
   tipo: 'intra_sessao';
   tempo_medio_referencia: number;
@@ -179,6 +203,7 @@ export interface SessaoResultadoConsolidado {
   metricas_consolidadas: MetricasCardsResultado;
   insights_ia: RelatorioIAContrato | null;
   historico_evolutivo: GraficoEvolutivoResultado;
+  telemetria_sessao: TelemetriaSessaoResultado;
 
   // Aliases para retrocompatibilidade opcional durante testes/transição
   metricas_cards?: MetricasCardsResultado;
@@ -568,6 +593,7 @@ export class SessaoResultadoService {
               tempo_medio_referencia: telemetriaLivre.tempo_resposta.media,
               tentativas: tentativasLivre,
             },
+            telemetria_sessao: mapearTelemetriaSessao(eventosLivre, sessao.data_hora_inicio),
           },
         };
       }
@@ -734,6 +760,7 @@ export class SessaoResultadoService {
             tempo_medio_referencia: telemetriaConsolidada.tempo_resposta.media,
             tentativas,
           },
+          telemetria_sessao: mapearTelemetriaSessao(eventos, sessao.data_hora_inicio),
         },
       };
     } catch (error) {

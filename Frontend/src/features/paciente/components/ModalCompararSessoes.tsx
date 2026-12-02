@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Gamepad2,
   Calendar,
@@ -11,7 +11,11 @@ import {
   X,
   Info,
 } from "lucide-react";
-import type { Sessao } from "@/features/sessao/types/sessao.types";
+import type {
+  MetricasConsolidadas,
+  Sessao,
+} from "@/features/sessao/types/sessao.types";
+import { sessaoService } from "@/features/sessao/services/sessao.service";
 import { TabelaComparativaMetricas } from "./TabelaComparativaMetricas";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
@@ -32,6 +36,13 @@ export interface ModalCompararSessoesProps {
   pacienteNome?: string;
 }
 
+function possuiMetricasConsolidadas(sessao?: Sessao | null): boolean {
+  if (!sessao) return false;
+  const raw = (sessao as Sessao & { metricas_consolidadas?: MetricasConsolidadas | null })
+    .metricas_consolidadas;
+  return Boolean(raw && typeof raw === "object");
+}
+
 /**
  * Side-by-side comparison modal between two clinical sessions (baseline vs. recent),
  * displaying deltas across duration, completion rate, and shared game metrics.
@@ -47,6 +58,17 @@ export function ModalCompararSessoes({
   loading = false,
   pacienteNome,
 }: ModalCompararSessoesProps) {
+  const [resultadosEnriquecidos, setResultadosEnriquecidos] = useState<
+    Record<
+      string,
+      {
+        metricas_consolidadas?: MetricasConsolidadas;
+        duracao_segundos?: number;
+      }
+    >
+  >({});
+  const [carregandoResultados, setCarregandoResultados] = useState(false);
+
   // Ordena cronologicamente: a mais antiga como Baseline (A) e a mais recente como Comparada (B)
   const [sessaoBaseline, sessaoRecente] = useMemo(() => {
     if (!sessaoA || !sessaoB) return [sessaoA ?? null, sessaoB ?? null];
@@ -77,6 +99,97 @@ export function ModalCompararSessoes({
     }
     return nomeJogoA.toLowerCase().trim() === nomeJogoB.toLowerCase().trim();
   }, [sessaoBaseline, sessaoRecente, nomeJogoA, nomeJogoB]);
+
+  // GET /api/sessao não inclui metricas_consolidadas; busca /api/sessao/:id/resultado quando ausentes
+  useEffect(() => {
+    if (!isOpen || !mesmoJogo || !sessaoBaseline || !sessaoRecente) {
+      setCarregandoResultados(false);
+      return;
+    }
+
+    const pendentes = [sessaoBaseline, sessaoRecente].filter(
+      (s) => Boolean(s.id) && !possuiMetricasConsolidadas(s),
+    );
+
+    if (pendentes.length === 0) {
+      setCarregandoResultados(false);
+      return;
+    }
+
+    let cancelado = false;
+    setCarregandoResultados(true);
+
+    void Promise.all(
+      pendentes.map(async (sessao) => {
+        try {
+          const resp = await sessaoService.buscarResultado(sessao.id);
+          if (resp.sucesso && resp.data) {
+            return {
+              id: sessao.id,
+              metricas_consolidadas: resp.data.metricas_consolidadas,
+              duracao_segundos: resp.data.duracao_segundos,
+            };
+          }
+        } catch {
+          // Mantém valores indisponíveis na tabela sem travar o modal
+        }
+        return null;
+      }),
+    ).then((itens) => {
+      if (cancelado) return;
+      const atualizacao: Record<
+        string,
+        {
+          metricas_consolidadas?: MetricasConsolidadas;
+          duracao_segundos?: number;
+        }
+      > = {};
+      for (const item of itens) {
+        if (item) {
+          atualizacao[item.id] = {
+            metricas_consolidadas: item.metricas_consolidadas,
+            duracao_segundos: item.duracao_segundos,
+          };
+        }
+      }
+      if (Object.keys(atualizacao).length > 0) {
+        setResultadosEnriquecidos((prev) => ({ ...prev, ...atualizacao }));
+      }
+      setCarregandoResultados(false);
+    });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [isOpen, mesmoJogo, sessaoBaseline, sessaoRecente]);
+
+  const sessaoBaselineEnriquecida = useMemo(() => {
+    if (!sessaoBaseline) return null;
+    const extra = resultadosEnriquecidos[sessaoBaseline.id];
+    if (!extra) return sessaoBaseline;
+    return {
+      ...sessaoBaseline,
+      duracao_segundos:
+        sessaoBaseline.duracao_segundos ?? extra.duracao_segundos,
+      metricas_consolidadas:
+        (sessaoBaseline as Sessao & { metricas_consolidadas?: MetricasConsolidadas })
+          .metricas_consolidadas ?? extra.metricas_consolidadas,
+    };
+  }, [sessaoBaseline, resultadosEnriquecidos]);
+
+  const sessaoRecenteEnriquecida = useMemo(() => {
+    if (!sessaoRecente) return null;
+    const extra = resultadosEnriquecidos[sessaoRecente.id];
+    if (!extra) return sessaoRecente;
+    return {
+      ...sessaoRecente,
+      duracao_segundos:
+        sessaoRecente.duracao_segundos ?? extra.duracao_segundos,
+      metricas_consolidadas:
+        (sessaoRecente as Sessao & { metricas_consolidadas?: MetricasConsolidadas })
+          .metricas_consolidadas ?? extra.metricas_consolidadas,
+    };
+  }, [sessaoRecente, resultadosEnriquecidos]);
 
   const formatarData = (iso?: string | null) => {
     if (!iso) return "Data não registrada";
@@ -384,9 +497,9 @@ export function ModalCompararSessoes({
 
             {/* Tabela Comparativa de Métricas com Cálculo de Delta e Polaridade */}
             <TabelaComparativaMetricas
-              sessaoA={sessaoBaseline}
-              sessaoB={sessaoRecente}
-              loading={loading}
+              sessaoA={sessaoBaselineEnriquecida}
+              sessaoB={sessaoRecenteEnriquecida}
+              loading={loading || carregandoResultados}
               labelA="Sessão A (Base)"
               labelB="Sessão B (Recente)"
             />

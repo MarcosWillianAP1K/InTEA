@@ -499,11 +499,18 @@ export class SessaoController {
       // 4. Persistência do relatório no prontuário do paciente (tabela 'relatorio_sessao')
       if (relatorioIA) {
         try {
-          await RelatorioSessaoModel.criar({
+          const relatorioSalvo = await RelatorioSessaoModel.criar({
             sessao_id: sessaoAtualizada.id,
             conteudo: relatorioConteudo,
             dados_ia_json: relatorioIA,
           });
+          if (relatorioSalvo) {
+            eventBus.emitir('relatorio:gerado', {
+              sessaoId: sessaoAtualizada.id,
+              pacienteId: sessaoAtualizada.paciente_id,
+              terapeutaId: usuarioLogadoFinalizar?.id || sessaoAtualizada.terapeuta_id,
+            });
+          }
         } catch (errPersistencia) {
           console.error('[SessaoController] Falha ao persistir relatório na tabela relatorio_sessao:', errPersistencia);
         }
@@ -661,7 +668,7 @@ export class SessaoController {
       }
 
       // 5. Validação da máquina de estados:
-      if (sessao.status_sessao === STATUS_SESSAO.EM_ANDAMENTO) {
+      if (sessao.status_sessao === STATUS_SESSAO.EM_ANDAMENTO || sessao.status_sessao === STATUS_SESSAO.CONECTADO) {
         res.status(409).json({
           error: 'Sessão já pareada ou em andamento',
           detalhes: 'Esta sessão já foi iniciada por outro dispositivo.',
@@ -962,7 +969,10 @@ export class SessaoController {
         return;
       }
 
-      const sessaoAtualizada = await SessaoModel.atualizarStatus(id, status as StatusSessao);
+      const iniciandoPartida =
+        sessaoExistente.status_sessao === STATUS_SESSAO.CONECTADO &&
+        status === STATUS_SESSAO.EM_ANDAMENTO;
+      const sessaoAtualizada = await SessaoModel.atualizarStatus(id, status as StatusSessao, iniciandoPartida);
       if (sessaoAtualizada) {
         const acaoStatus =
           status === STATUS_SESSAO.PAUSADA

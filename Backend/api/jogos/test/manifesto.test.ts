@@ -33,6 +33,27 @@ describe('Leitura e Validação do Manifesto de Jogos (RNF02)', () => {
       expect(resultado.manifestoValido?.id_jogo).toBe('game-core-01');
     });
 
+    it('deve validar grafico_sessao (linha só numérica; barras exige janela_segundos)', () => {
+      const comGraficos = (tr: object, nf: object) => ManifestoValidator.validar({
+        ...manifestoValido,
+        metricas_suportadas: [
+          { ...manifestoValido.metricas_suportadas[0], grafico_sessao: tr },
+          { ...manifestoValido.metricas_suportadas[1], grafico_sessao: nf },
+        ],
+      });
+      expect(comGraficos({ tipo: 'linha' }, { tipo: 'barras', janela_segundos: 60 }).valido).toBe(true);
+      expect(comGraficos({ tipo: 'barras', janela_segundos: 30 }, { tipo: 'barras', janela_segundos: 10 }).valido).toBe(true);
+
+      const linhaCategorica = comGraficos({ tipo: 'linha' }, { tipo: 'linha' });
+      expect(linhaCategorica.valido).toBe(false);
+      expect(linhaCategorica.erros.join(' ')).toContain('nivel_frustracao');
+
+      expect(comGraficos({ tipo: 'barras' }, { tipo: 'barras', janela_segundos: 60 }).valido).toBe(false);
+      expect(comGraficos({ tipo: 'barras', janela_segundos: 5 }, { tipo: 'barras', janela_segundos: 60 }).valido).toBe(false);
+      expect(comGraficos({ tipo: 'linha', janela_segundos: 60 }, { tipo: 'barras', janela_segundos: 60 }).valido).toBe(false);
+      expect(comGraficos({ tipo: 'pizza' }, { tipo: 'barras', janela_segundos: 60 }).valido).toBe(false);
+    });
+
     it('deve exigir objetivos_clinicos e gatilhos_suportados com códigos do catálogo', () => {
       const semCampos = ManifestoValidator.validar({
         ...manifestoValido, objetivos_clinicos: undefined, gatilhos_suportados: undefined,

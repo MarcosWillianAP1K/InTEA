@@ -1,75 +1,43 @@
-import React, { useEffect, useState } from "react";
-import { Bell, CheckCheck, Clock, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
+import React, { useEffect } from "react";
+import { Bell, BellRing, CheckCheck, Clock, FileText, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
-
-export interface NotificacaoItem {
-  id: string;
-  titulo: string;
-  mensagem: string;
-  data: string;
-  lida: boolean;
-  tipo: "alerta" | "sistema" | "sessao" | "paciente";
-}
-
-const NOTIFICACOES_INICIAIS: NotificacaoItem[] = [
-  {
-    id: "notif-1",
-    titulo: "Sessão Concluída com Sucesso",
-    mensagem: "O paciente Lucas Pereira finalizou a sessão no jogo Aventura das Cores com 92% de engajamento.",
-    data: "Há 15 minutos",
-    lida: false,
-    tipo: "sessao",
-  },
-  {
-    id: "notif-2",
-    titulo: "Adaptação DDA Recomendada",
-    mensagem: "O motor de IA sugere aumentar o tempo de resposta nas atividades de pareamento sensorial.",
-    data: "Há 2 horas",
-    lida: false,
-    tipo: "sistema",
-  },
-  {
-    id: "notif-3",
-    titulo: "Atualização de Prontuário",
-    mensagem: "Nova anotação clínica registrada para a paciente Sofia Martins.",
-    data: "Ontem às 16:40",
-    lida: true,
-    tipo: "paciente",
-  },
-  {
-    id: "notif-4",
-    titulo: "Alerta de Dispositivo",
-    mensagem: "O tablet de intervenção apresentou nível de bateria abaixo de 20%.",
-    data: "18 Out 11:20",
-    lida: true,
-    tipo: "alerta",
-  },
-];
+import type { NotificacaoPayload } from "@/core/web.socket";
+import type { PermissaoNavegador } from "@/features/notificacoes/hooks/useNotificacoes";
 
 interface OverlayNotificacoesProps {
   aberto: boolean;
   onFechar: () => void;
-  onNaoLidasChange?: (naoLidas: number) => void;
+  notificacoes: NotificacaoPayload[];
+  permissao: PermissaoNavegador;
+  onPedirPermissao: () => void;
+  onAlternarLeitura: (id: string) => void;
+  onMarcarTodasLidas: () => void;
+}
+
+const formatadorRelativo = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
+
+function formatarData(iso: string): string {
+  const minutos = Math.round((new Date(iso).getTime() - Date.now()) / 60_000);
+  if (Math.abs(minutos) < 60) return formatadorRelativo.format(minutos, "minute");
+  const horas = Math.round(minutos / 60);
+  if (Math.abs(horas) < 24) return formatadorRelativo.format(horas, "hour");
+  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /**
- * Notification popover panel displaying clinical, session, and device alerts with read-state toggling.
- *
- * @param props - Overlay visibility flag, close callback, and optional unread count listener.
- * @returns Rendered notification popover, or `null` when closed.
+ * Notification popover panel listing the therapist's alerts with read-state toggling
+ * and an opt-in button for browser notifications.
  */
 export const OverlayNotificacoes: React.FC<OverlayNotificacoesProps> = ({
   aberto,
   onFechar,
-  onNaoLidasChange,
+  notificacoes,
+  permissao,
+  onPedirPermissao,
+  onAlternarLeitura,
+  onMarcarTodasLidas,
 }) => {
-  const [notificacoes, setNotificacoes] = useState<NotificacaoItem[]>(NOTIFICACOES_INICIAIS);
-
   const naoLidas = notificacoes.filter((n) => !n.lida).length;
-
-  useEffect(() => {
-    onNaoLidasChange?.(naoLidas);
-  }, [naoLidas, onNaoLidasChange]);
 
   useEffect(() => {
     if (!aberto) return;
@@ -85,28 +53,12 @@ export const OverlayNotificacoes: React.FC<OverlayNotificacoesProps> = ({
 
   if (!aberto) return null;
 
-  const marcarTodasComoLidas = () => {
-    setNotificacoes((prev) => prev.map((n) => ({ ...n, lida: true })));
-  };
-
-  const alternarLeitura = (id: string) => {
-    setNotificacoes((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, lida: !n.lida } : n))
-    );
-  };
-
-  const obterIconeTipo = (tipo: NotificacaoItem["tipo"]) => {
-    switch (tipo) {
-      case "alerta":
-        return <ShieldAlert className="h-4 w-4 text-amber-500" aria-hidden="true" />;
-      case "sistema":
-        return <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />;
-      case "paciente":
-        return <UserCheck className="h-4 w-4 text-emerald-500" aria-hidden="true" />;
-      case "sessao":
-      default:
-        return <Clock className="h-4 w-4 text-indigo-500" aria-hidden="true" />;
-    }
+  const obterIconeTipo = (tipo: string) => {
+    if (tipo === "alerta") return <ShieldAlert className="h-4 w-4 text-amber-500" aria-hidden="true" />;
+    if (tipo === "perfil_atualizado") return <UserCheck className="h-4 w-4 text-emerald-500" aria-hidden="true" />;
+    if (tipo.startsWith("relatorio")) return <FileText className="h-4 w-4 text-primary" aria-hidden="true" />;
+    if (tipo.startsWith("sessao")) return <Clock className="h-4 w-4 text-indigo-500" aria-hidden="true" />;
+    return <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />;
   };
 
   return (
@@ -145,7 +97,7 @@ export const OverlayNotificacoes: React.FC<OverlayNotificacoesProps> = ({
           {naoLidas > 0 && (
             <button
               type="button"
-              onClick={marcarTodasComoLidas}
+              onClick={onMarcarTodasLidas}
               className="min-h-11 px-2 text-xs text-primary hover:text-primary-hover font-medium flex items-center gap-1 transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -153,6 +105,17 @@ export const OverlayNotificacoes: React.FC<OverlayNotificacoesProps> = ({
             </button>
           )}
         </div>
+
+        {permissao === "default" && (
+          <button
+            type="button"
+            onClick={onPedirPermissao}
+            className="w-full min-h-11 px-4 py-2 text-left text-xs text-primary font-medium flex items-center gap-2 border-b border-border bg-primary/5 hover:bg-primary/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+            Ativar avisos do navegador
+          </button>
+        )}
 
         {/* Lista de Notificações */}
         <div className="max-h-95 overflow-y-auto overscroll-contain divide-y divide-border">
@@ -165,7 +128,7 @@ export const OverlayNotificacoes: React.FC<OverlayNotificacoesProps> = ({
               <button
                 type="button"
                 key={item.id}
-                onClick={() => alternarLeitura(item.id)}
+                onClick={() => onAlternarLeitura(item.id)}
                 className={cn(
                   "w-full p-3.5 text-left transition-colors cursor-pointer flex gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   item.lida
@@ -192,7 +155,7 @@ export const OverlayNotificacoes: React.FC<OverlayNotificacoesProps> = ({
                     {item.mensagem}
                   </p>
                   <span className="text-xs text-muted-foreground mt-1 block">
-                    {item.data}
+                    {formatarData(item.created_at)}
                   </span>
                 </div>
               </button>

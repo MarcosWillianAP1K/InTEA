@@ -28,6 +28,11 @@ export interface MetricaSuportada {
 /** Como os eventos de uma métrica viram o valor da sessão (igual ao backend). */
 export type AgregacaoMetrica = "media" | "soma" | "ultimo" | "contagem_por_valor";
 
+/** Configuração opcional do gráfico intra-sessão (cockpit ao vivo e relatório). */
+export type GraficoSessaoManifesto =
+  | { tipo: "linha" }
+  | { tipo: "barras"; janela_segundos: number };
+
 export interface MetricaManifesto {
   id_metrica: string;
   tipo_metrica: "numerica" | "categorica" | string;
@@ -36,6 +41,7 @@ export interface MetricaManifesto {
   agregacao?: AgregacaoMetrica;
   /** Só em contagem_por_valor: valor cuja proporção é o indicador da sessão (ex.: "sim"). */
   valor_alvo?: string;
+  grafico_sessao?: GraficoSessaoManifesto;
   nome?: string;
   tipo?: TipoMetrica;
   descricao?: string;

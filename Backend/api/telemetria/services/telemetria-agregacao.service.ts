@@ -195,7 +195,7 @@ export function calcularTendenciaNumerica(valoresCronologicos: number[]): Tenden
 /**
  * Determines categorical metric trend by comparing start versus end distribution.
  */
-export function calcularTendenciaCategorica(valoresCronologicos: string[]): TendenciaMetrica {
+export function calcularTendenciaCategorica(valoresCronologicos: string[], valorAlvo?: string): TendenciaMetrica {
   if (!valoresCronologicos || valoresCronologicos.length < 2) {
     return 'estavel';
   }
@@ -203,6 +203,15 @@ export function calcularTendenciaCategorica(valoresCronologicos: string[]): Tend
   const meio = Math.floor(valoresCronologicos.length / 2);
   const primeiraMetade = valoresCronologicos.slice(0, meio);
   const segundaMetade = valoresCronologicos.slice(meio);
+
+  // Com valor_alvo há direção: compara a proporção do alvo entre as metades (5 p.p., como na numérica).
+  if (valorAlvo !== undefined) {
+    const proporcao = (lista: string[]) => lista.filter((v) => v === valorAlvo).length / lista.length;
+    const variacao = proporcao(segundaMetade) - proporcao(primeiraMetade);
+    if (variacao > 0.05) return 'crescente';
+    if (variacao < -0.05) return 'decrescente';
+    return 'estavel';
+  }
 
   const moda1 = obterModaCategorica(primeiraMetade);
   const moda2 = obterModaCategorica(segundaMetade);
@@ -311,7 +320,7 @@ export function agregarMetricaCategorica(
     ...(valorAlvo !== undefined ? { valor_alvo: valorAlvo, percentual_alvo: percentualAlvo } : {}),
     ultimo_valor: ultimo,
     valor_principal: valorPrincipal,
-    tendencia: calcularTendenciaCategorica(valores),
+    tendencia: calcularTendenciaCategorica(valores, valorAlvo),
   };
 }
 
@@ -591,7 +600,11 @@ export class TelemetriaAgregacaoService {
       };
     }
 
-    const duracaoTotal = duracaoSegundos > 0 ? duracaoSegundos : 60;
+    // Sem duração gravada (sessão ainda aberta), usa o intervalo real entre o 1º e o último evento.
+    const spanEventosS = Math.ceil(
+      (new Date(eventos[eventos.length - 1].data_hora).getTime() - new Date(eventos[0].data_hora).getTime()) / 1000
+    );
+    const duracaoTotal = duracaoSegundos > 0 ? duracaoSegundos : Math.max(1, spanEventosS);
     // Divide em no mínimo 3 janelas e no máximo 6 janelas (ou blocos de 60s)
     const numeroJanelas = Math.min(6, Math.max(3, Math.ceil(duracaoTotal / 60)));
     const tamanhoJanelaSegundos = Math.max(1, Math.ceil(duracaoTotal / numeroJanelas));

@@ -216,11 +216,19 @@ export class SessaoModel {
   /**
    * Updates the session state machine.
    */
-  static async atualizarStatus(id: string, status: StatusSessao): Promise<Sessao | null> {
+  static async atualizarStatus(
+    id: string,
+    status: StatusSessao,
+    marcarInicio = false
+  ): Promise<Sessao | null> {
     try {
+      // marcarInicio: a sessão conta a partir do clique em "Iniciar", não da criação do PIN
+      const campos = marcarInicio
+        ? { status_sessao: status, data_hora_inicio: new Date().toISOString() }
+        : { status_sessao: status };
       const { data, error } = await supabase
         .from('sessao')
-        .update({ status_sessao: status })
+        .update(campos)
         .eq('id', id)
         .select('*')
         .single();

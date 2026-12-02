@@ -4,6 +4,7 @@ import { Bell } from "lucide-react";
 import { AppSidebar } from "./components/app-sidebar";
 import { NavUser } from "./components/nav-user";
 import { OverlayNotificacoes } from "./components/OverlayNotificacoes";
+import { useNotificacoes } from "@/features/notificacoes/hooks/useNotificacoes";
 import {
   SidebarProvider,
   SidebarInset,
@@ -35,7 +36,8 @@ export function SidebarLayout({
   const carregarUsuario = useAuthStore((s) => s.carregarUsuario);
   const abrirModalPreSessao = useSessionStore((s) => s.abrirModalPreSessao);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
-  const [naoLidas, setNaoLidas] = useState(0);
+  const { notificacoes, naoLidas, permissao, pedirPermissao, alternarLeitura, marcarTodasLidas } =
+    useNotificacoes();
   const sinoButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const fecharNotificacoes = useCallback(() => {
@@ -97,7 +99,11 @@ export function SidebarLayout({
                 <OverlayNotificacoes
                   aberto={notificacoesAbertas}
                   onFechar={fecharNotificacoes}
-                  onNaoLidasChange={setNaoLidas}
+                  notificacoes={notificacoes}
+                  permissao={permissao}
+                  onPedirPermissao={pedirPermissao}
+                  onAlternarLeitura={alternarLeitura}
+                  onMarcarTodasLidas={marcarTodasLidas}
                 />
               </div>
 

@@ -252,7 +252,8 @@ CREATE TABLE IF NOT EXISTS public.sessao_credencial_dispositivo (
     criado_em TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL
 );
 
--- Pareamento atômico: só passa se a sessão ainda aguarda pareamento (PIN de uso único)
+-- Pareamento atômico: só passa se a sessão ainda aguarda pareamento (PIN de uso único).
+-- Deixa a sessão em 'conectado'; a partida começa no PATCH de status para 'em_andamento' (migration 031).
 CREATE OR REPLACE FUNCTION public.parear_sessao_dispositivo(
     p_sessao_id UUID,
     p_token_hash TEXT,
@@ -266,7 +267,7 @@ DECLARE
     v_sessao public.sessao;
 BEGIN
     UPDATE public.sessao
-       SET status_sessao = 'em_andamento',
+       SET status_sessao = 'conectado',
            dispositivo_info = COALESCE(p_dispositivo_info, '{}'::jsonb)
      WHERE id = p_sessao_id
        AND status_sessao = 'aguardando_pareamento'
@@ -1469,3 +1470,29 @@ CREATE POLICY "Exclusao de laudos no Storage" ON storage.objects
             )
         )
     );
+
+-- do jogo/agente). Não é prontuário: pode ser limpa no futuro sem afetar o histórico
+-- clínico. Escrita e leitura passam pelo backend (service role).
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS public.notificacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    terapeuta_id UUID NOT NULL REFERENCES public.terapeuta(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    mensagem TEXT NOT NULL,
+    sessao_id UUID REFERENCES public.sessao(id) ON DELETE SET NULL,
+    paciente_id UUID REFERENCES public.paciente(id) ON DELETE SET NULL,
+    lida BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc', NOW())
+);
+
+CREATE INDEX IF NOT EXISTS idx_notificacao_terapeuta_recentes
+    ON public.notificacao (terapeuta_id, created_at DESC);
+
+ALTER TABLE public.notificacao ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "notificacao_select_proprio" ON public.notificacao;
+CREATE POLICY "notificacao_select_proprio" ON public.notificacao
+    FOR SELECT TO authenticated
+    USING (terapeuta_id = auth.uid());

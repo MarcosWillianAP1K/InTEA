@@ -411,6 +411,68 @@ describe("Integração do Cliente WebSocket / Socket.IO (core/web.socket.ts)", (
         sessionToken: "TEA-1111",
       });
       expect(ackOk.sucesso).toBe(true);
+
+      // Comando finalizar aceito
+      mockSocket.emit.mockImplementationOnce(
+        (_evento: string, _payload: unknown, ack?: (res: RespostaComandoAck) => void) => {
+          ack?.({ sucesso: true, comando: "solicitar_encerramento" });
+        }
+      );
+
+      const ackFinalizar = await manager.enviarComando({
+        tipo: "finalizar",
+        sessionToken: "TEA-1111",
+      });
+      expect(ackFinalizar.sucesso).toBe(true);
+    });
+
+    it("deduplica telemetria por id_evento e sem id_evento não descarta eventos legítimos com mesmo valor", () => {
+      const manager = SessionSocketManager.getInstance();
+      manager.conectar();
+      const handler = vi.fn();
+      manager.onTelemetria(handler);
+
+      // Com id_evento: descarta duplicata e aceita id_evento diferente com mesmo valor
+      const evLote1 = {
+        id_evento: "ev-1",
+        data_hora: "2026-12-02T14:00:00.000Z",
+        tipo_evento: "interacao",
+        dados: { id_metrica: "acerto", valor: "sim" },
+      };
+      mockSocket.triggerEvent("sessao:telemetria", evLote1);
+      mockSocket.triggerEvent("telemetria_recebida", evLote1);
+      mockSocket.triggerEvent("sessao:telemetria", {
+        ...evLote1,
+        id_evento: "ev-2",
+      });
+      expect(handler).toHaveBeenCalledTimes(2);
+
+      // Sem id_evento: dois eventos distintos com mesmo valor no mesmo canal passam
+      const evSemIdA = {
+        data_hora: "2026-12-02T14:00:05.000Z",
+        tipo_evento: "interacao",
+        dados: { id_metrica: "acerto", valor: "sim" },
+      };
+      const evSemIdB = {
+        data_hora: "2026-12-02T14:00:05.000Z",
+        tipo_evento: "interacao",
+        dados: { id_metrica: "acerto", valor: "sim" },
+      };
+      mockSocket.triggerEvent("sessao:telemetria", evSemIdA);
+      mockSocket.triggerEvent("sessao:telemetria", evSemIdB);
+      expect(handler).toHaveBeenCalledTimes(4);
+
+      // Sem id_evento: mesmo objeto chegando pelos dois nomes de evento é deduplicado
+      const evEspelho = {
+        data_hora: "2026-12-02T14:00:10.000Z",
+        recebido_em: "2026-12-02T14:00:10.050Z",
+        origem_socket_id: "sock-dev-1",
+        tipo_evento: "interacao",
+        dados: { id_metrica: "acerto", valor: "nao" },
+      };
+      mockSocket.triggerEvent("sessao:telemetria", evEspelho);
+      mockSocket.triggerEvent("telemetria_recebida", { ...evEspelho });
+      expect(handler).toHaveBeenCalledTimes(5);
     });
   });
 
