@@ -136,6 +136,19 @@ function formatarJanelaBadge(janelaSegundos: number): string {
   return `janelas de ${janelaSegundos}s`;
 }
 
+/** Enter/Espaço selecionam o item focado, como o clique. */
+function selecionarComTeclado(evento: React.KeyboardEvent, selecionar: () => void): void {
+  if (evento.key === "Enter" || evento.key === " ") {
+    evento.preventDefault();
+    selecionar();
+  }
+}
+
+/** Índice selecionado; sem seleção (ou fora do intervalo após dados novos) vale o último item. */
+function resolverIndiceSelecionado(indice: number | null, total: number): number {
+  return indice !== null && indice < total ? indice : total - 1;
+}
+
 function serieTemDados(serie: SerieSessao): boolean {
   return serie.tipo === "linha"
     ? serie.pontos.length > 0
@@ -153,8 +166,10 @@ const CartaoLinha = React.memo(function CartaoLinha({
   nome,
   unidadeCurta,
 }: CartaoLinhaProps) {
-  const [pontoAtivo, setPontoAtivo] = React.useState<PontoLinhaSessao | null>(null);
+  const [indiceSelecionado, setIndiceSelecionado] = React.useState<number | null>(null);
   const pontos = serie.pontos;
+  const indiceAtivo = resolverIndiceSelecionado(indiceSelecionado, pontos.length);
+  const pontoAtivo: PontoLinhaSessao | undefined = pontos[indiceAtivo];
 
   if (pontos.length === 0) {
     return (
@@ -266,7 +281,6 @@ const CartaoLinha = React.memo(function CartaoLinha({
           role="img"
           aria-label={resumoAria}
         >
-          <title>{`${nome} — sessão atual`}</title>
           <desc>{resumoAria}</desc>
 
           <defs>
@@ -329,7 +343,7 @@ const CartaoLinha = React.memo(function CartaoLinha({
           {coords.map(({ x, y, ponto }, idx) => {
             const mostrarRotuloX =
               idx === 0 || idx === coords.length - 1 || idx % passoRotuloX === 0;
-            const isAtivo = pontoAtivo === ponto;
+            const isAtivo = idx === indiceAtivo;
             const tempoTexto = formatarMinSeg(ponto.segundo);
             const valorTexto = formatarValorComUnidade(ponto.valor, unidadeCurta);
 
@@ -354,20 +368,33 @@ const CartaoLinha = React.memo(function CartaoLinha({
                   strokeWidth={isAtivo ? 3 : 2}
                 />
 
+                {isAtivo && (
+                  <rect
+                    data-testid={`selecao-${serie.id_metrica}`}
+                    x={x - 10}
+                    y={y - 10}
+                    width="20"
+                    height="20"
+                    rx="4"
+                    className="fill-primary/10 stroke-primary/40"
+                    strokeWidth="1"
+                    pointerEvents="none"
+                  />
+                )}
+
                 <rect
                   x={x - 16}
                   y={y - 16}
                   width="32"
                   height="32"
                   fill="transparent"
-                  className="cursor-pointer"
+                  className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-primary"
                   tabIndex={0}
                   role="button"
                   aria-label={`${nome} em ${tempoTexto}: ${valorTexto}`}
-                  onMouseEnter={() => setPontoAtivo(ponto)}
-                  onMouseLeave={() => setPontoAtivo(null)}
-                  onFocus={() => setPontoAtivo(ponto)}
-                  onBlur={() => setPontoAtivo(null)}
+                  aria-pressed={isAtivo}
+                  onClick={() => setIndiceSelecionado(idx)}
+                  onKeyDown={(e) => selecionarComTeclado(e, () => setIndiceSelecionado(idx))}
                 />
               </g>
             );
@@ -400,7 +427,9 @@ const CartaoBarrasNumericas = React.memo(function CartaoBarrasNumericas({
   nome,
   unidadeCurta,
 }: CartaoBarrasNumericasProps) {
-  const [janelaAtiva, setJanelaAtiva] = React.useState<JanelaBarraNumerica | null>(null);
+  const [indiceSelecionado, setIndiceSelecionado] = React.useState<number | null>(null);
+  const indiceAtivo = resolverIndiceSelecionado(indiceSelecionado, serie.janelas.length);
+  const janelaAtiva: JanelaBarraNumerica | undefined = serie.janelas[indiceAtivo];
   const janelas = serie.janelas;
 
   const rotuloAgreg = serie.agregacao ? ROTULO_AGREGACAO[serie.agregacao] : undefined;
@@ -493,7 +522,6 @@ const CartaoBarrasNumericas = React.memo(function CartaoBarrasNumericas({
           role="img"
           aria-label={resumoAria}
         >
-          <title>{`${nome} — barras por janela`}</title>
           <desc>{resumoAria}</desc>
 
           {ticksY.map((val, i) => {
@@ -539,7 +567,9 @@ const CartaoBarrasNumericas = React.memo(function CartaoBarrasNumericas({
             const y = padTop + plotH - barH;
             const mostrarRotuloX =
               idx === 0 || idx === janelas.length - 1 || idx % passoRotuloX === 0;
-            const isAtiva = janelaAtiva?.indice === j.indice;
+            const isAtiva = idx === indiceAtivo;
+            // Janela com zero não tem barra: o contorno fica rente ao eixo.
+            const topoSelecao = barH > 0 ? y : padTop + plotH - 4;
 
             return (
               <g key={`bar-${j.indice}`}>
@@ -568,7 +598,7 @@ const CartaoBarrasNumericas = React.memo(function CartaoBarrasNumericas({
                     {janelas.length <= 12 && (
                       <text
                         x={xCenter}
-                        y={y - 5}
+                        y={y - (isAtiva ? 11 : 5)}
                         textAnchor="middle"
                         className="fill-foreground text-2xs font-bold font-mono"
                       >
@@ -584,15 +614,28 @@ const CartaoBarrasNumericas = React.memo(function CartaoBarrasNumericas({
                   width={Math.max(barW, 32)}
                   height={plotH}
                   fill="transparent"
-                  className="cursor-pointer"
+                  className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-primary"
                   tabIndex={0}
                   role="button"
                   aria-label={`${nome} (${formatarMinSeg(j.inicioSegundos)}–${formatarMinSeg(j.fimSegundos)}): ${formatarValorComUnidade(j.valor, unidadeCurta)}`}
-                  onMouseEnter={() => setJanelaAtiva(j)}
-                  onMouseLeave={() => setJanelaAtiva(null)}
-                  onFocus={() => setJanelaAtiva(j)}
-                  onBlur={() => setJanelaAtiva(null)}
+                  aria-pressed={isAtiva}
+                  onClick={() => setIndiceSelecionado(idx)}
+                  onKeyDown={(e) => selecionarComTeclado(e, () => setIndiceSelecionado(idx))}
                 />
+
+                {isAtiva && (
+                  <rect
+                    data-testid={`selecao-${serie.id_metrica}`}
+                    x={x - 4}
+                    y={topoSelecao - 4}
+                    width={barW + 8}
+                    height={padTop + plotH - topoSelecao + 4}
+                    rx="4"
+                    className="fill-primary/10 stroke-primary/40"
+                    strokeWidth="1"
+                    pointerEvents="none"
+                  />
+                )}
               </g>
             );
           })}
@@ -622,7 +665,9 @@ const CartaoBarrasEmpilhadas = React.memo(function CartaoBarrasEmpilhadas({
   serie,
   nome,
 }: CartaoBarrasEmpilhadasProps) {
-  const [janelaAtiva, setJanelaAtiva] = React.useState<JanelaBarraCategorica | null>(null);
+  const [indiceSelecionado, setIndiceSelecionado] = React.useState<number | null>(null);
+  const indiceAtivo = resolverIndiceSelecionado(indiceSelecionado, serie.janelas.length);
+  const janelaAtiva: JanelaBarraCategorica | undefined = serie.janelas[indiceAtivo];
   const janelas = serie.janelas;
   const categorias = serie.valores;
 
@@ -733,7 +778,6 @@ const CartaoBarrasEmpilhadas = React.memo(function CartaoBarrasEmpilhadas({
           role="img"
           aria-label={resumoAria}
         >
-          <title>{`${nome} — barras empilhadas`}</title>
           <desc>{resumoAria}</desc>
 
           {ticksY.map((val, i) => {
@@ -777,7 +821,7 @@ const CartaoBarrasEmpilhadas = React.memo(function CartaoBarrasEmpilhadas({
             const x = xCenter - barW / 2;
             const mostrarRotuloX =
               idx === 0 || idx === janelas.length - 1 || idx % passoRotuloX === 0;
-            const isAtiva = janelaAtiva?.indice === j.indice;
+            const isAtiva = idx === indiceAtivo;
 
             let yCursor = padTop + plotH;
             const segmentos: Array<{
@@ -835,7 +879,7 @@ const CartaoBarrasEmpilhadas = React.memo(function CartaoBarrasEmpilhadas({
                 {j.total > 0 && janelas.length <= 12 && (
                   <text
                     x={xCenter}
-                    y={yCursor - 5}
+                    y={yCursor - (isAtiva ? 11 : 5)}
                     textAnchor="middle"
                     className="fill-foreground text-2xs font-bold font-mono"
                   >
@@ -849,15 +893,28 @@ const CartaoBarrasEmpilhadas = React.memo(function CartaoBarrasEmpilhadas({
                   width={Math.max(barW, 32)}
                   height={plotH}
                   fill="transparent"
-                  className="cursor-pointer"
+                  className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-primary"
                   tabIndex={0}
                   role="button"
                   aria-label={`${nome} (${formatarMinSeg(j.inicioSegundos)}–${formatarMinSeg(j.fimSegundos)}): total ${j.total} (${detalhesJanela})`}
-                  onMouseEnter={() => setJanelaAtiva(j)}
-                  onMouseLeave={() => setJanelaAtiva(null)}
-                  onFocus={() => setJanelaAtiva(j)}
-                  onBlur={() => setJanelaAtiva(null)}
+                  aria-pressed={isAtiva}
+                  onClick={() => setIndiceSelecionado(idx)}
+                  onKeyDown={(e) => selecionarComTeclado(e, () => setIndiceSelecionado(idx))}
                 />
+
+                {isAtiva && (
+                  <rect
+                    data-testid={`selecao-${serie.id_metrica}`}
+                    x={x - 4}
+                    y={Math.min(yCursor, padTop + plotH - 4) - 4}
+                    width={barW + 8}
+                    height={padTop + plotH - Math.min(yCursor, padTop + plotH - 4) + 4}
+                    rx="4"
+                    className="fill-primary/10 stroke-primary/40"
+                    strokeWidth="1"
+                    pointerEvents="none"
+                  />
+                )}
               </g>
             );
           })}

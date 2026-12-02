@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import type { MetricaManifesto } from "@/features/jogos/types/jogos.types";
 import { montarSeriesSessao, type EventoBrutoSessao } from "../utils/seriesSessao";
 import { GraficosSessaoAtual } from "../components/GraficosSessaoAtual";
@@ -79,5 +79,33 @@ describe("GraficosSessaoAtual", () => {
     const svgAcerto = screen.getByTestId("svg-sessao-acerto");
     expect(svgAcerto.getAttribute("role")).toBe("img");
     expect(svgAcerto.getAttribute("aria-label")).toContain("Total: 3");
+  });
+
+  it("seleciona por clique (não por hover), com o último ponto já selecionado e um contorno no item", () => {
+    const eventos: EventoBrutoSessao[] = [
+      { data_hora: isoApos(10), id_metrica: "tempo_resposta", valor: 1.5 },
+      { data_hora: isoApos(20), id_metrica: "tempo_resposta", valor: 0.7 },
+    ];
+    const series = montarSeriesSessao(eventos, MANIFESTO_TOQUE_NO_ALVO.slice(0, 1), INICIO);
+    render(<GraficosSessaoAtual series={series} />);
+
+    const primeiro = screen.getByRole("button", { name: /em 00:10/ });
+    const ultimo = screen.getByRole("button", { name: /em 00:20/ });
+
+    // Sem clique, o painel já mostra o último ponto e só ele tem contorno
+    expect(ultimo.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByTestId("selecao-tempo_resposta")).toHaveLength(1);
+    expect(screen.getAllByText("0.7s").length).toBeGreaterThan(0);
+
+    fireEvent.mouseEnter(primeiro);
+    expect(primeiro.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(primeiro);
+    expect(primeiro.getAttribute("aria-pressed")).toBe("true");
+    expect(ultimo.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getAllByText("1.5s").length).toBeGreaterThan(0);
+
+    fireEvent.keyDown(ultimo, { key: "Enter" });
+    expect(ultimo.getAttribute("aria-pressed")).toBe("true");
   });
 });
