@@ -80,4 +80,34 @@ describe("JogoCard Component", () => {
     fireEvent.click(botaoModoLivre);
     expect(onModoLivreMock).not.toHaveBeenCalled();
   });
+  it("mostra o selo Ativo e deixa os botões habilitados para jogo ativo (padrão)", () => {
+    render(<JogoCard jogo={jogoMock} onIniciarSessao={vi.fn()} onModoLivre={vi.fn()} />);
+
+    expect(screen.getByTestId("jogo-badge-status").textContent).toBe("Ativo");
+    expect((screen.getByRole("button", { name: /Iniciar Sessão/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /Modo Livre/i }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ["em_breve", "Em breve"],
+    ["manutencao", "Em manutenção"],
+    ["desativado", "Desativado"],
+  ])("mostra o selo de %s e bloqueia o uso do jogo", (status, rotulo) => {
+    const onIniciarSessao = vi.fn();
+    render(
+      <JogoCard
+        jogo={{ ...jogoMock, status_jogo: status }}
+        onIniciarSessao={onIniciarSessao}
+        onModoLivre={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("jogo-badge-status").textContent).toBe(rotulo);
+    const iniciar = screen.getByRole("button", { name: /Iniciar Sessão/i }) as HTMLButtonElement;
+    expect(iniciar.disabled).toBe(true);
+    expect(iniciar.title).toContain("ainda não pode ser usado");
+    expect((screen.getByRole("button", { name: /Modo Livre/i }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(iniciar);
+    expect(onIniciarSessao).not.toHaveBeenCalled();
+  });
 });

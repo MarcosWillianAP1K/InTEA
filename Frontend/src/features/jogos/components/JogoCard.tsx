@@ -4,6 +4,26 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { formatarObjetivoClinico } from "../utils/formatarObjetivoClinico";
 
+// Selo de status: texto + cor, para não depender só da cor.
+const STATUS_JOGO: Record<string, { rotulo: string; classe: string }> = {
+  ativo: {
+    rotulo: "Ativo",
+    classe: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  em_breve: {
+    rotulo: "Em breve",
+    classe: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800",
+  },
+  manutencao: {
+    rotulo: "Em manutenção",
+    classe: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800",
+  },
+  desativado: {
+    rotulo: "Desativado",
+    classe: "bg-muted text-muted-foreground border-border",
+  },
+};
+
 interface JogoCardProps {
   jogo: Jogo;
   onIniciarSessao: (jogo: Jogo) => void;
@@ -24,6 +44,16 @@ export function JogoCard({
   onModoLivre,
   isIniciandoModoLivre = false,
 }: JogoCardProps) {
+  const statusJogo = jogo.status_jogo || "ativo";
+  const statusVisual = STATUS_JOGO[statusJogo] ?? {
+    rotulo: statusJogo.replace(/_/g, " "),
+    classe: "bg-muted text-muted-foreground border-border",
+  };
+  const jogoDisponivel = statusJogo === "ativo";
+  const motivoIndisponivel = jogoDisponivel
+    ? undefined
+    : `Jogo ${statusVisual.rotulo.toLowerCase()}: ainda não pode ser usado em sessões.`;
+
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-border bg-card text-card-foreground p-4.5 shadow-xs transition-all hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md">
       {/* Lado Esquerdo: Imagem + Detalhes do Jogo */}
@@ -52,6 +82,13 @@ export function JogoCard({
               className="rounded-md bg-muted text-muted-foreground border border-border px-2 py-0.5 text-2xs font-semibold"
             >
               v{jogo.versao}
+            </Badge>
+            <Badge
+              data-testid="jogo-badge-status"
+              variant="outline"
+              className={`rounded-md px-2 py-0.5 text-2xs font-semibold ${statusVisual.classe}`}
+            >
+              {statusVisual.rotulo}
             </Badge>
             {(() => {
               const objetivoRaw =
@@ -84,7 +121,8 @@ export function JogoCard({
           type="button"
           variant="outline"
           aria-label="Modo Livre"
-          disabled={isIniciandoModoLivre}
+          title={motivoIndisponivel}
+          disabled={isIniciandoModoLivre || !jogoDisponivel}
           onClick={() => onModoLivre(jogo)}
           className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border-2 border-primary text-primary bg-transparent px-4 py-2 h-auto text-xs font-semibold shadow-2xs transition-all hover:bg-primary/10 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
@@ -98,8 +136,10 @@ export function JogoCard({
 
         <Button
           type="button"
+          title={motivoIndisponivel}
+          disabled={!jogoDisponivel}
           onClick={() => onIniciarSessao(jogo)}
-          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover px-4 py-2 h-auto text-xs font-semibold shadow-xs transition-all cursor-pointer"
+          className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover px-4 py-2 h-auto text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <FlaskConical className="h-3.5 w-3.5" />
           Iniciar Sessão
