@@ -2,7 +2,7 @@
 
 **Objetivo:** construir a prova de conceito real do TCC: um jogo 2D simples na Unity que manda telemetria ao InTEA e obedece aos ajustes de dificuldade.
 **Andamento detalhado e próximos passos:** [Fase-3-progresso.md](Fase-3-progresso.md)
-**Situação:** 🟡 em andamento. Jogo completo no código (telas, pareamento na tela, fila de telemetria, comandos do Cockpit, área dos pais com timer, feedback de acerto e erro) e APK/`.exe` gerados; pré-sessão filtrada pelo manifesto do jogo. Falta aplicar as migrations 028/029, testar no celular e as medições do TCC.
+**Situação:** 🟡 em andamento. Jogo completo no código (telas, pareamento na tela, fila de telemetria, comandos do Cockpit, área dos pais com timer, feedback de acerto e erro) e APK/`.exe` gerados; pré-sessão filtrada pelo manifesto do jogo. Migrations 028/029 aplicadas no Supabase e branch `Fase-3` já na `main` (conferido em 16/12/2026). Falta testar no celular e as medições do TCC.
 
 ## Decisões tomadas
 
