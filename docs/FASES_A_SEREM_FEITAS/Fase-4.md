@@ -57,6 +57,51 @@ Em `/v1/dda/avaliar`, as **regras fixas rodam primeiro**. O LLM só é chamado q
 - Chave e modelo funcionam no nível gratuito: das 5 respostas registradas, 3 vieram `200`, com latência de 2 a 4 s.
 - As outras 2 voltaram `503 UNAVAILABLE` ("high demand"), e uma chamada levou **165 s** até responder: o SDK `google-genai` parece repetir sozinho quando recebe 503. O DDA tem limite de 5 s por janela, então a Etapa 2 precisa pôr um **timeout curto** na chamada ao Gemini (e contar quantas estouram, que é dado para o TCC).
 
+## Etapa 2 entregue (16/12/2026)
+
+- `scripts/avaliar_cenarios.py` e `scripts/cenarios.json` no `Agente-InTEA` (uso em `docs/04-operacao.md` de lá). 13 cenários: 4 de regra, 5 ambíguos, 1 controle e 3 relatórios.
+- Espera total por uso, cortada no próprio agente: DDA 4 s / 1 tentativa, relatório 90 s / 3, checagem 30 s / 1. O Gemini recusa prazo de servidor menor que 10 s (`400 INVALID_ARGUMENT`), por isso o corte de 4 s é feito por thread.
+- Bug corrigido: um `503` ou timeout do Gemini não era capturado pelo `avaliar_dda` e a rota responderia `500`. Agora vira "sem ajuste" com o motivo (`erro_provedor`).
+- 15 testes `pytest` passando.
+
+**Rodada real com `gemini-3.8-flash` no nível gratuito** (`resultados/gemini-20261216-182510.csv`): as 4 regras certas; as **9 chamadas ao LLM falharam** (4× `429` cota por minuto, 2× `503` sobrecarga, 2× timeout de 4 s, 1× `504` no relatório). Latência média 7,4 s, p95 42 s. A qualidade das respostas (Etapas 3 e 4) ainda não foi avaliada.
+
+Observações:
+- A chamada que o agente para de esperar continua no Google até o prazo de 10 s e **gasta cota mesmo assim**. Com o nível gratuito, isso ajuda a esgotar o limite por minuto.
+- Não deu para medir se o *thinking* do modelo explica a demora do relatório (as chamadas de teste voltaram `429`/`503`).
+- Decisão tomada: trocar para um modelo mais leve (resultado abaixo).
+
+**Rodada com `gemini-3.5-flash-lite` no nível gratuito** (`resultados/gemini-20261216-192443.csv`, 1 repetição): **13 de 13 dentro do esperado**, nenhuma falha de provedor, latência média 2,1 s e p95 3,5 s (todas abaixo dos 4 s do DDA). JSON válido em 9 de 9; nenhuma diretiva fora dos limites; nenhum número inventado nos relatórios.
+
+Problemas de conteúdo, para a Etapa 5 (prompts):
+- **Ociosidade moderada:** o LLM *acelerou* o jogo (`intervalo_spawn_s` 2,0 → 1,7) "para reengajar". Contradiz a regra do próprio agente (ociosidade → menos estímulos). O `PROMPT_DDA` precisa dizer a direção: frustração, erro e ociosidade só facilitam ou reduzem estímulos; dificultar só com desempenho alto.
+- **Poucas tentativas:** ajustou com só 4 tentativas, apesar de "na dúvida, não mude". Discutível (75% de erro e resposta lenta); decidir se o prompt deve exigir um mínimo de tentativas.
+- **Justificativas** falam em "possível frustração", "fadiga", "dificuldade motora". Não chegam a ser diagnóstico, mas são interpretação clínica; o prompt pode pedir que a justificativa descreva só o dado observado.
+- **Relatórios:** números corretos, mas o texto repete os campos da entrada ("valor dominante para acerto foi nao", "intervalo de spawn", "conclusao" sem acento), sem unidade ("média de 1,1"), em segundos em vez de minutos, e não descreve o efeito dos ajustes. O `PROMPT_RELATORIO` precisa pedir linguagem para o terapeuta, unidades, minutos e a relação entre ajuste e resultado.
+- Ainda falta rodar com `--repeticoes 5` para medir a taxa de JSON inválido com mais de uma amostra por cenário.
+
+## Etapa 5: prompts revisados (16/12/2026)
+
+O que mudou no `Agente-InTEA` (detalhes em `docs/03-dda-regras-e-llm.md` de lá):
+- `PROMPT_DDA`: direção obrigatória do ajuste, critério numérico para dificultar (erro < 10% e resposta < 1,0 s, igual à regra), mínimo de 5 tentativas, passo máximo e justificativa só com dados observados.
+- `PROMPT_RELATORIO`: glossário dos campos, unidades, duração em minutos e ajustes relacionados à tendência sem afirmar causa.
+- **Trava no código** (`regras.viola_gatilho`): diretiva do LLM que contraria `som_alto` ou `luz_piscante` é descartada (status `viola_gatilho`).
+- O script reprova automaticamente quando o LLM dificulta um cenário `llm_facilitar` ou interpreta o estado da criança; ganhou `--cenario` para filtrar.
+- 17 testes `pytest` passando.
+
+Resultado (`resultados/gemini-20261216-195833.csv` e `-200223.csv`, 2 repetições cada, `gemini-3.5-flash-lite`):
+- **Ociosidade corrigida:** agora facilita (`intervalo_spawn_s` 2,0 → 2,5) em todas as respostas válidas.
+- Poucas tentativas: não ajusta e cita o mínimo de 5. Controle: não ajusta.
+- Justificativas só com dados ("5 erros em 10 tentativas e tempo de resposta subindo de 1,0 para 2,9 s"); nenhuma palavra de interpretação.
+- Relatórios legíveis: minutos, "1,9 s", "a maioria dos toques acertou o alvo", sem nomes de campos e sem número inventado. Ainda escapou uma vez "tendência estavel" (sem acento).
+- **Gatilho de luz:** com o prompt da primeira revisão, o LLM diminuiu o alvo nas 2 repetições (motivo da trava). Com o critério numérico, as 5 chamadas seguintes deram **timeout de 4 s** (e 1 `503`), então o efeito do prompt nesse cenário não foi confirmado. A trava garante a segurança de qualquer forma.
+- **Disponibilidade:** na última rodada, 6 de 12 chamadas de DDA falharam (5 timeouts de 4 s, 1 `503`). A latência média subiu de 1,7 s para 3,2 s, possivelmente pelo prompt mais longo ou pelo horário. Com o nível gratuito, o LLM no DDA fica como "bônus": quando falha, o jogo segue como está.
+
+Pendências da fase:
+- Rodar `--repeticoes 5` em outro horário para ter taxa de JSON inválido e de timeout com amostra decente.
+- Decidir se o limite de 4 s do DDA continua (o InTEA dá 5 s) ou se o LLM passa a ser chamado com menos frequência.
+- Etapa 6 (Ollama) opcional.
+
 ## Fora desta fase (anotado para a Fase 5)
 
 - O backend do InTEA ainda não chama o agente e não tem `AGENTE_SERVICE_KEY` no `Backend/.env.example`. Isso entra na Fase 5.
