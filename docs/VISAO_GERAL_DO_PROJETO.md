@@ -744,11 +744,10 @@ Variáveis do `.env.example` (sem valores):
 | Variável | Para que serve |
 |---|---|
 | `AGENTE_SERVICE_KEY` | Chave compartilhada com o backend do InTEA (mesmo valor em `InTEA/Backend/.env`). Sem ela, as rotas `/v1/*` respondem 503 |
-| `LLM_PROVEDOR` | `falso`, `gemini` ou `ollama` (padrão: `falso`) |
-| `GEMINI_API_KEY` | Chave do Google AI Studio |
-| `GEMINI_MODELO` | Nome do modelo, como aparece no AI Studio |
+| `LLM_DDA` | Provedor e modelo do DDA: `falso` (padrão, também se vazia), `gemini:<modelo>` ou `ollama:<modelo>` |
+| `LLM_RELATORIO` | Provedor e modelo do relatório, no mesmo formato. Pode ser um modelo maior que o do DDA |
+| `GEMINI_API_KEY` | Chave do Google AI Studio (se algum uso for `gemini`) |
 | `OLLAMA_URL` | Endereço do Ollama local (exemplo traz `http://localhost:11434`) |
-| `OLLAMA_MODELO` | Modelo baixado no Ollama |
 
 ### 5.3 Estrutura de `app/`
 
@@ -766,7 +765,8 @@ Fora de `app/`: `tests/test_agente.py` (testes) e `docs/01-visao-geral.md` a `do
 
 | Método e caminho | Autenticação | Entrada | Saída |
 |---|---|---|---|
-| `GET /health` | nenhuma | nada | `{ "status": "ok", "provedor": "<LLM_PROVEDOR>" }` |
+| `GET /health` | nenhuma | nada | `{ "status": "ok", "llm": { "dda": "<provedor:modelo>", "relatorio": "<provedor:modelo>" } }` |
+| `GET /health/llm` | `Authorization: Bearer <AGENTE_SERVICE_KEY>` | nada | provedor, modelo, latência e resposta de cada uso (chama os modelos, gasta cota) |
 | `POST /v1/dda/avaliar` | `Authorization: Bearer <AGENTE_SERVICE_KEY>` | `EntradaDDA` | `{ "diretiva": Diretiva \| null }` |
 | `POST /v1/relatorio` | igual | `EntradaRelatorio` | `Relatorio` |
 
@@ -804,7 +804,7 @@ As regras (`app/regras.py`), na ordem:
 
 ### 5.5 Provedores de LLM
 
-A escolha vem de `LLM_PROVEDOR` em `criar_provedor()` (`llm.py:95`). Nome desconhecido gera erro.
+Cada uso escolhe o seu: `LLM_DDA` e `LLM_RELATORIO`, lidas por `configuracao(uso)` e usadas por `criar_provedor(uso)` em `llm.py`. Provedor desconhecido ou modelo vazio geram erro.
 
 | Provedor | Classe | Comportamento |
 |---|---|---|
@@ -851,7 +851,7 @@ Pronto: as três rotas, as regras de DDA, o provedor falso, a validação das re
 
 Falta, segundo o plano:
 
-- Gerar a chave no Google AI Studio e preencher `LLM_PROVEDOR=gemini`, `GEMINI_API_KEY`, `GEMINI_MODELO` e `AGENTE_SERVICE_KEY` no `.env` (tarefa do usuário).
+- Gerar a chave no Google AI Studio e preencher `LLM_DDA`, `LLM_RELATORIO`, `GEMINI_API_KEY` e `AGENTE_SERVICE_KEY` no `.env` (tarefa do usuário).
 - Testar `/v1/dda/avaliar` com janelas sintéticas (frustração, ociosidade, desempenho alto) e conferir os limites.
 - Testar `/v1/relatorio`: o Gemini escreve só o texto, sem diagnóstico e sem inventar números.
 - Ajustar os prompts se o Gemini errar o formato.

@@ -49,7 +49,7 @@ Em `/v1/dda/avaliar`, as **regras fixas rodam primeiro**. O LLM só é chamado q
 
 ### Etapa 6 — Comparação com o Ollama (opcional, bom para o TCC)
 
-- [ ] Instalar o Ollama, baixar um modelo pequeno e rodar o mesmo script com `LLM_PROVEDOR=ollama`.
+- [ ] Instalar o Ollama, baixar um modelo pequeno e rodar o mesmo script com `LLM_DDA=ollama:<modelo>` e/ou `LLM_RELATORIO=ollama:<modelo>`.
 - [ ] Comparar os dois CSVs: latência média e p95, % de JSON inválido e qualidade das justificativas. A tabela vai para a Fase 6.
 
 ## Achados da checagem `/health/llm` (16/12/2026)
@@ -97,6 +97,18 @@ Resultado (`resultados/gemini-20261216-195833.csv` e `-200223.csv`, 2 repetiçõ
 - **Gatilho de luz:** com o prompt da primeira revisão, o LLM diminuiu o alvo nas 2 repetições (motivo da trava). Com o critério numérico, as 5 chamadas seguintes deram **timeout de 4 s** (e 1 `503`), então o efeito do prompt nesse cenário não foi confirmado. A trava garante a segurança de qualquer forma.
 - **Disponibilidade:** na última rodada, 6 de 12 chamadas de DDA falharam (5 timeouts de 4 s, 1 `503`). A latência média subiu de 1,7 s para 3,2 s, possivelmente pelo prompt mais longo ou pelo horário. Com o nível gratuito, o LLM no DDA fica como "bônus": quando falha, o jogo segue como está.
 
+## Etapa 6: Ollama e um modelo por uso (16/12/2026)
+
+- **Decisão:** DDA com modelo pequeno e rápido; relatório com modelo maior. A configuração passou a ser só `LLM_DDA` e `LLM_RELATORIO` (`falso`, `gemini:<modelo>` ou `ollama:<modelo>`; vazia = `falso`). `LLM_PROVEDOR`, `GEMINI_MODELO` e `OLLAMA_MODELO` saíram. `/health` mostra os dois usos e `/health/llm` checa os dois. 18 testes.
+- **Combinação escolhida por enquanto:** os dois usos no Gemini: `gemini-3.5-flash-lite` no DDA e um modelo maior no relatório. O Ollama fica pronto no código, mas não será instalado agora (hardware sem GPU). Outras combinações serão testadas mais à frente.
+- **Máquina de teste:** i5-1235U, 16 GB de RAM, sem GPU dedicada (Intel Iris Xe). O Ollama roda na CPU: o DDA local provavelmente não cabe nos 4 s (a medir); o relatório (90 s) deve caber com um modelo de ~4B. Relatório local tem a vantagem de não mandar dados para fora (LGPD).
+- Modelos sugeridos (biblioteca oficial do Ollama): `gemma3:1b` (~0,8 GB) para tentar o DDA local e `gemma3:4b` (~3,4 GB) para o relatório. Modelos de 12B (~8 GB) devem ficar lentos demais na CPU.
+- **Rodada com a combinação** (`resultados/gemini-20261216-204720.csv`, 2 repetições; DDA `gemini-3.5-flash-lite`, relatório `gemini-4-hydrogen`): 23 de 26 dentro do esperado; as 3 falhas foram do provedor (2 timeouts de 4 s no DDA, 1 `503` no relatório).
+  - DDA: latência de ~0,9 a 1,5 s nas respostas válidas (uma de 3,9 s). **Gatilho de luz resolvido pelo prompt:** nas 2 repetições não ajustou (antes diminuía o alvo). Ociosidade e erro moderado facilitam; controle não mexe.
+  - Relatório: texto natural ("A sessão durou 10 minutos", "a maioria dos toques errou o alvo", "ambos aumentaram ao longo da sessão"), acentuação certa, sem número inventado, e cita o motivo do ajuste ("diante de uma taxa de erro de 70%") sem afirmar causa. Melhor que o flash-lite, que deixava "8,0 minutos" e "tendência estavel".
+  - Latência do relatório: 5 a 54 s (média ~22 s). Cabe nos 90 s, mas a chamada de 54 s mostra que o limite não é folgado.
+- Quando houver hardware: instalar o Ollama, baixar os modelos e rodar os cenários (`LLM_DDA=ollama:gemma3:1b`, `LLM_RELATORIO=ollama:gemma3:4b`).
+
 Pendências da fase:
 - Rodar `--repeticoes 5` em outro horário para ter taxa de JSON inválido e de timeout com amostra decente.
 - Decidir se o limite de 4 s do DDA continua (o InTEA dá 5 s) ou se o LLM passa a ser chamado com menos frequência.
@@ -110,7 +122,7 @@ Pendências da fase:
 ## Configurar o `.env` do agente
 
 1. Gere a chave do Gemini em https://aistudio.google.com → *Get API key* → *Create API key*.
-2. Anote o nome do modelo exatamente como aparece no AI Studio (seletor de modelo do *Playground*).
+2. Anote o ID de cada modelo exatamente como aparece no AI Studio: um rápido para o DDA e um maior para o relatório (podem ser o mesmo).
 3. Gere a chave interna do agente:
    ```powershell
    python -c "import secrets; print(secrets.token_urlsafe(32))"
@@ -118,10 +130,11 @@ Pendências da fase:
 4. Abra `Desktop/Agente-InTEA/.env` (se não existir, copie o `.env.example`) e preencha:
    ```
    AGENTE_SERVICE_KEY=<saída do passo 3>
-   LLM_PROVEDOR=gemini
+   LLM_DDA=gemini:<modelo rápido do passo 2>
+   LLM_RELATORIO=gemini:<modelo do relatório do passo 2>
    GEMINI_API_KEY=<chave do passo 1>
-   GEMINI_MODELO=<nome do passo 2>
    ```
+   Para subir sem chave (testes), use `LLM_DDA=falso` e `LLM_RELATORIO=falso`.
    Guarde a `AGENTE_SERVICE_KEY`: na Fase 5 o mesmo valor vai no `InTEA/Backend/.env`. O `.env` está no `.gitignore` e nunca vai para o Git.
 5. Suba o agente na pasta `Desktop/Agente-InTEA`:
    ```powershell
@@ -131,7 +144,7 @@ Pendências da fase:
    ```powershell
    curl.exe -s http://localhost:8000/health
    ```
-   Esperado: `{"status":"ok","provedor":"gemini"}`. Se a chave ou o modelo estiverem errados, o erro só aparece na primeira chamada a `/v1/dda/avaliar` ou `/v1/relatorio`, porque o provedor é criado nesse momento.
+   Esperado: `{"status":"ok","llm":{"dda":"gemini:<modelo>","relatorio":"gemini:<modelo>"}}`. Para conferir se a chave e os modelos respondem de verdade, use `/health/llm` com a `AGENTE_SERVICE_KEY` (gasta uma chamada de cada modelo).
 
 ## Cuidado com dados (LGPD)
 
@@ -139,7 +152,7 @@ O plano gratuito do Gemini pode usar o que é enviado para melhorar o produto. *
 
 ## Como saber que terminou
 
-- Com `LLM_PROVEDOR=gemini`, o agente sobe e `/health` mostra `gemini`.
+- Com `LLM_DDA` e `LLM_RELATORIO` no Gemini, o agente sobe e `/health/llm` responde nos dois usos.
 - O CSV do Gemini mostra 100% das diretivas dentro dos limites e JSON válido em pelo menos 95% das chamadas.
 - Uma janela de frustração recebe uma diretiva de facilitar (pela regra); uma janela normal recebe `null`.
 - O relatório traz frases coerentes com os números enviados, sem diagnóstico.
