@@ -2,16 +2,16 @@
 
 > Este é o roteiro de implementação das três camadas do TCC (jogo → InTEA → agente).
 > Cada fase tem um arquivo próprio com **o que já foi feito**, **o que falta** e **como saber que terminou**.
-> Atualizado em 30/11/2026, conferido no código da branch `Fase-3`.
+> Atualizado em 16/12/2026, conferido no código da `main`.
 
 ## Quadro geral
 
 | Fase | Assunto | Situação | Arquivo |
 |---|---|---|---|
-| 1 | Segurança e correções do InTEA | 🟢 Concluída (rotas `/hard` de prontuário removidas em 01/12/2026) | [Fase-1.md](Fase-1.md) |
-| 2 | Protocolo do jogo (credencial do tablet, envio em lote) | 🟢 Implementada (falta teste ao vivo e PR) | [Fase-2.md](Fase-2.md) |
-| 3 | Jogo Unity "Toque no Alvo" | 🟡 Em andamento (loop do jogo e rede prontos; falta ligar a rede ao jogo, telas e modo livre) | [Fase-3.md](Fase-3.md) · [onde paramos](Fase-3-progresso.md) |
-| 4 | Agente de IA com o Gemini real | 🟡 Esqueleto pronto e testado com provedor falso | [Fase-4.md](Fase-4.md) |
+| 1 | Segurança e correções do InTEA | 🟢 Concluída (rotas `/hard` de prontuário removidas em 01/12/2026; falta conferir se os triggers da migration 022 estão no Supabase) | [Fase-1.md](Fase-1.md) |
+| 2 | Protocolo do jogo (credencial do tablet, envio em lote) | 🟢 Concluída (mergeada na `main`) | [Fase-2.md](Fase-2.md) |
+| 3 | Jogo Unity "Toque no Alvo" | 🟡 Quase pronta (código, APK e migrations prontos; falta o teste num celular de verdade, que é o critério de término, e as medições em CSV, que ainda não existem no jogo) | [Fase-3.md](Fase-3.md) · [onde paramos](Fase-3-progresso.md) |
+| 4 | Agente de IA com o Gemini real | 🟡 Quase pronta (Gemini respondendo: DDA no `gemini-3.5-flash-lite`, relatório no `gemini-4-hydrogen`; DDA genérico pelo manifesto v2, com trava de dificultar e limite de 6 s; falta aplicar a migration 033 no Supabase, a checagem do relatório passar no `/health/llm` e uma rodada de 5 repetições) | [Fase-4.md](Fase-4.md) |
 | 5 | Ligar o InTEA ao agente | 🔴 Não começou (só o registro dos ajustes do terapeuta) | [Fase-5.md](Fase-5.md) |
 | 6 | Medições e validação para o TCC | 🔴 Não começou | [Fase-6.md](Fase-6.md) |
 

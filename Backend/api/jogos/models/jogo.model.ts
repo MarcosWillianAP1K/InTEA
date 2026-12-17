@@ -28,6 +28,40 @@ export interface MetricaManifesto {
   valor_alvo?: string;
   /** Como a métrica aparece nos gráficos da sessão atual (cockpit e relatório). */
   grafico_sessao?: GraficoSessaoManifesto;
+  /** O que a métrica mede, em uma frase (lida pelo terapeuta e pelo agente). */
+  descricao?: string;
+  /** Significado da métrica para o DDA, independente do nome. */
+  papel_dda?: PapelDda;
+}
+
+/**
+ * - desempenho: categórica com contagem_por_valor e valor_alvo (proporção de acerto);
+ * - tempo_reacao: numérica, quanto menor melhor;
+ * - ociosidade: numérica, segundos sem interação;
+ * - erro_execucao: numérica, contagem de erros fora da tarefa.
+ */
+export const PAPEIS_DDA = ['desempenho', 'tempo_reacao', 'ociosidade', 'erro_execucao'] as const;
+export type PapelDda = (typeof PAPEIS_DDA)[number];
+
+export const TIPOS_PARAMETRO_AJUSTAVEL = ['numero', 'inteiro', 'booleano'] as const;
+export type TipoParametroAjustavel = (typeof TIPOS_PARAMETRO_AJUSTAVEL)[number];
+
+/** O que o DDA pode mudar no jogo. Ver docs/ModelosDeContratos/manifestoGame.json. */
+export interface ParametroAjustavel {
+  id: string;
+  descricao: string;
+  tipo: TipoParametroAjustavel;
+  unidade?: string;
+  /** Só numero/inteiro. */
+  min?: number;
+  max?: number;
+  /** Maior mudança permitida num único ajuste (numero/inteiro). */
+  passo_maximo?: number;
+  padrao: number | boolean;
+  /** true: aumentar (ou ligar) deixa o jogo mais difícil ou com mais estímulo. */
+  aumentar_dificulta: boolean;
+  /** Gatilhos de gatilhos_suportados que este parâmetro afeta. */
+  gatilhos?: string[];
 }
 
 /**
@@ -69,7 +103,11 @@ export interface ManifestoJogo {
   objetivos_clinicos?: string[];
   /** Códigos de GATILHOS_SENSORIAIS que o jogo sabe suprimir; vazio se não ajusta estímulos. */
   gatilhos_suportados?: string[];
+  /** O que é o jogo, para o terapeuta e o agente. */
+  descricao?: string;
   metricas_suportadas: MetricaManifesto[];
+  /** Ausente: o jogo não recebe ajuste automático (DDA). */
+  parametros_ajustaveis?: ParametroAjustavel[];
   mecanicas?: string[];
   modo_jogo?: string;
   foco_pedagogico?: string;

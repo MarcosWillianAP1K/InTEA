@@ -11,11 +11,13 @@
 | InTEA: agregação declarada no manifesto | Pronta e testada (backend + Cockpit + histórico + docs) | GitHub `InTEA`, branch `Fase-3` |
 | InTEA: status da sessão para o jogo | `status_sessao_atualizado` na sala e `status_sessao` no `sessao_conectada` | branch `Fase-3` |
 | InTEA: gatilhos e objetivos pelo manifesto | Backend valida (422), pré-sessão filtra pelo jogo, só jogos `ativo` no seletor | branch `Fase-3` |
-| Migrations `028` e `029` | Escritas, **ainda não aplicadas no Supabase** | `Database/migrations/` |
+| Migrations `028` a `032` | Aplicadas no Supabase (028, 029 e 032 conferidas no banco em 16/12/2026) | `Database/migrations/` |
 | Simulador (`ScriptJogoTeste-InTEA`) | Manifesto atualizado com `agregacao` | GitHub `ScriptJogoTeste-InTEA`, branch `main` |
 | Agente de IA (`Agente-InTEA`) | Sem mudanças nesta fase | GitHub, branch `main` |
 
-Próximo passo: aplicar as migrations 028 e 029, subir o InTEA e testar o APK no celular (roteiro na [seção 3](#3-o-que-falta-em-ordem)).
+Atualização de 16/12/2026: as migrations estão aplicadas e a branch `Fase-3` já foi integrada à `main`.
+
+Próximo passo: subir o InTEA e testar o APK no celular (roteiro na [seção 3](#3-o-que-falta-em-ordem)).
 
 ---
 
@@ -159,13 +161,13 @@ Toque no Alvo: `tempo_resposta` = `media`; `acerto` = `contagem_por_valor` com `
 
 ## 3. O que falta (em ordem)
 
-1. **Banco:** aplicar no SQL Editor do Supabase as migrations `028` e `029` (e, se quiser, o script de limpeza das sessões de teste).
+1. ~~**Banco:** aplicar as migrations `028` e `029`~~ (feito, conferido em 16/12/2026). Opcional: rodar o script de limpeza das sessões de teste.
 2. **Teste no celular:** `docker compose up --build -d`; liberar a porta 3000 no Firewall do Windows (rede privada); instalar o APK; no app, servidor `http://IP_DO_PC:3000` (via `ipconfig`) e o PIN da sessão. Conferir: aguardando → iniciar no painel → telemetria no Cockpit → nível, pausa, retomar, finalizar. Com `som_alto` marcado, sons suaves. Área dos pais: criar PIN, errar e acertar, timer, bloqueio.
 3. **Medições para o TCC** em CSV: latência de ida e volta do ack, tamanho do lote, FPS (o `TelemetriaBuffer` já expõe `Pendentes`, `Descartados`, `EmVoo`).
 4. **Produção:** HTTPS/WSS no backend e *Allow downloads over HTTP* = *Not allowed* (o `LiberarHttpAndroid` deixa de liberar sozinho); PIN dos pais com PBKDF2.
 5. **Distribuição:** APK e `.exe` zipado no Supabase Storage com botão "Baixar jogo" no painel (ver `Fase-3.md`).
 6. **Agente de IA** (deixado por último, decisão de 01/12/2026): o InTEA ainda não manda nada ao agente; o ajuste de nível hoje é manual pelo Cockpit.
-7. **InTEA:** abrir o PR da branch `Fase-3` para `main`.
+7. ~~**InTEA:** abrir o PR da branch `Fase-3` para `main`~~ (feito: a `main` já contém toda a `Fase-3`).
 
 ---
 

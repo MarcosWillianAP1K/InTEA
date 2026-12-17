@@ -4,6 +4,8 @@ import {
   JANELA_GRAFICO_SESSAO_MIN_S,
   ManifestoJogo,
   MetricaManifesto,
+  PAPEIS_DDA,
+  TIPOS_PARAMETRO_AJUSTAVEL,
 } from '../models/jogo.model.js';
 import { CODIGOS_OBJETIVO_CLINICO } from '../models/objetivo-clinico.js';
 import { CODIGOS_GATILHO } from '../../sessao/models/gatilho-sensorial.js';
@@ -188,6 +190,94 @@ export class ManifestoValidator {
     return [`Métrica ${idLabel}: 'grafico_sessao.tipo' deve ser 'linha' ou 'barras'.`];
   }
 
+  /** Valida `papel_dda` de uma métrica contra o tipo e a agregação; devolve as mensagens de erro. */
+  private static validarPapelDda(metrica: Record<string, unknown>, tipoMetrica: string, idLabel: string): string[] {
+    const papel = metrica.papel_dda;
+    if (typeof papel !== 'string' || !(PAPEIS_DDA as readonly string[]).includes(papel)) {
+      return [`Métrica ${idLabel}: 'papel_dda' inválido. Aceitos: ${PAPEIS_DDA.join(', ')}.`];
+    }
+    if (papel === 'desempenho') {
+      return tipoMetrica === 'categorica' && metrica.agregacao === 'contagem_por_valor' && typeof metrica.valor_alvo === 'string'
+        ? []
+        : [`Métrica ${idLabel}: papel 'desempenho' exige métrica categórica com agregação 'contagem_por_valor' e 'valor_alvo'.`];
+    }
+    return tipoMetrica === 'numerica' ? [] : [`Métrica ${idLabel}: papel '${papel}' exige métrica numérica.`];
+  }
+
+  /** Valida `parametros_ajustaveis`: o que o DDA pode mudar no jogo e em que limites. */
+  private static validarParametrosAjustaveis(lista: unknown, gatilhosSuportados: unknown): string[] {
+    if (!Array.isArray(lista)) {
+      return ["O campo 'parametros_ajustaveis', quando informado, deve ser um array."];
+    }
+    const erros: string[] = [];
+    const gatilhos = Array.isArray(gatilhosSuportados) ? gatilhosSuportados : [];
+    const ids = new Set<string>();
+    const ehNumero = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+    lista.forEach((item: unknown, index: number) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        erros.push(`Parâmetro [índice ${index}]: deve ser um objeto JSON.`);
+        return;
+      }
+      const p = item as Record<string, unknown>;
+      const id = typeof p.id === 'string' && /^[a-z][a-z0-9_]{0,49}$/.test(p.id) ? p.id : undefined;
+      const rotulo = id ? `'${id}'` : `[índice ${index}]`;
+      if (!id) {
+        erros.push(`Parâmetro ${rotulo}: 'id' é obrigatório, em snake_case minúsculo, até 50 caracteres.`);
+      } else if (ids.has(id)) {
+        erros.push(`Parâmetro ${rotulo}: 'id' repetido.`);
+      } else {
+        ids.add(id);
+      }
+      if (typeof p.descricao !== 'string' || p.descricao.trim() === '' || p.descricao.length > 300) {
+        erros.push(`Parâmetro ${rotulo}: 'descricao' é obrigatória (texto de até 300 caracteres).`);
+      }
+      if (typeof p.aumentar_dificulta !== 'boolean') {
+        erros.push(`Parâmetro ${rotulo}: 'aumentar_dificulta' é obrigatório (true ou false).`);
+      }
+      if (p.unidade !== undefined && typeof p.unidade !== 'string') {
+        erros.push(`Parâmetro ${rotulo}: 'unidade' deve ser uma string.`);
+      }
+      if (p.gatilhos !== undefined) {
+        const fora = Array.isArray(p.gatilhos) ? p.gatilhos.filter((g: unknown) => typeof g !== 'string' || !gatilhos.includes(g)) : [p.gatilhos];
+        if (!Array.isArray(p.gatilhos) || fora.length > 0) {
+          erros.push(`Parâmetro ${rotulo}: 'gatilhos' deve conter só códigos de 'gatilhos_suportados'.`);
+        }
+      }
+
+      const tipo = p.tipo;
+      if (typeof tipo !== 'string' || !(TIPOS_PARAMETRO_AJUSTAVEL as readonly string[]).includes(tipo)) {
+        erros.push(`Parâmetro ${rotulo}: 'tipo' deve ser ${TIPOS_PARAMETRO_AJUSTAVEL.map(t => `'${t}'`).join(', ')}.`);
+        return;
+      }
+      if (tipo === 'booleano') {
+        if (typeof p.padrao !== 'boolean') {
+          erros.push(`Parâmetro booleano ${rotulo}: 'padrao' deve ser true ou false.`);
+        }
+        if (p.min !== undefined || p.max !== undefined || p.passo_maximo !== undefined) {
+          erros.push(`Parâmetro booleano ${rotulo}: não aceita 'min', 'max' nem 'passo_maximo'.`);
+        }
+        return;
+      }
+
+      const { min, max, passo_maximo: passo, padrao } = p;
+      if (!ehNumero(min) || !ehNumero(max) || min >= max) {
+        erros.push(`Parâmetro ${rotulo}: 'min' e 'max' são obrigatórios, com 'min' menor que 'max'.`);
+        return;
+      }
+      if (!ehNumero(passo) || passo <= 0 || passo > max - min) {
+        erros.push(`Parâmetro ${rotulo}: 'passo_maximo' deve ser maior que 0 e no máximo 'max' - 'min'.`);
+      }
+      if (!ehNumero(padrao) || padrao < min || padrao > max) {
+        erros.push(`Parâmetro ${rotulo}: 'padrao' deve estar entre 'min' e 'max'.`);
+      }
+      if (tipo === 'inteiro' && [min, max, passo, padrao].some(v => ehNumero(v) && !Number.isInteger(v))) {
+        erros.push(`Parâmetro inteiro ${rotulo}: 'min', 'max', 'passo_maximo' e 'padrao' devem ser inteiros.`);
+      }
+    });
+    return erros;
+  }
+
   static validar(manifesto: unknown): ResultadoValidacaoManifesto {
     const erros: string[] = [];
 
@@ -256,6 +346,7 @@ export class ManifestoValidator {
       erros.push("O array 'metricas_suportadas' deve conter pelo menos uma métrica suportada.");
     } else {
       // Validação item a item das métricas
+      const papeisUsados = new Set<string>();
       m.metricas_suportadas.forEach((metricaItem: unknown, index: number) => {
         const prefixo = `Métrica [índice ${index}]`;
 
@@ -322,8 +413,32 @@ export class ManifestoValidator {
           if (metrica.grafico_sessao !== undefined) {
             erros.push(...this.validarGraficoSessao(metrica.grafico_sessao, tipoMetrica, idLabel));
           }
+
+          if (metrica.papel_dda !== undefined) {
+            const errosPapel = this.validarPapelDda(metrica, tipoMetrica, idLabel);
+            erros.push(...errosPapel);
+            if (errosPapel.length === 0) {
+              const papel = metrica.papel_dda as string;
+              if (papeisUsados.has(papel)) {
+                erros.push(`Métrica ${idLabel}: o papel '${papel}' já foi usado por outra métrica.`);
+              }
+              papeisUsados.add(papel);
+            }
+          }
+        }
+
+        if (metrica.descricao !== undefined && (typeof metrica.descricao !== 'string' || metrica.descricao.length > 300)) {
+          erros.push(`Métrica ${idLabel}: 'descricao' deve ser um texto de até 300 caracteres.`);
         }
       });
+    }
+
+    if (m.descricao !== undefined && (typeof m.descricao !== 'string' || m.descricao.length > 500)) {
+      erros.push("O campo 'descricao', quando informado, deve ser um texto de até 500 caracteres.");
+    }
+
+    if (m.parametros_ajustaveis !== undefined) {
+      erros.push(...this.validarParametrosAjustaveis(m.parametros_ajustaveis, m.gatilhos_suportados));
     }
 
     // 7. Validação estrita da Diretriz Clínica de Não-Competitividade

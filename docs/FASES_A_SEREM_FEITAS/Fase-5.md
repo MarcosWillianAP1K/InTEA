@@ -28,11 +28,12 @@ Regras que não mudam:
 ## O que falta
 
 - [ ] **Cliente do agente no backend**, `Backend/core/agente/agente.client.ts`:
-  - `fetch` com limite de tempo (5 s no ajuste, 60 s no relatório);
+  - `fetch` com limite de tempo (7 s no ajuste e 190 s no relatório: o agente corta o LLM em 6 s e 180 s, e o resto é margem de rede);
   - chave lida do `.env` (`AGENTE_URL`, `AGENTE_SERVICE_KEY`);
   - nenhuma biblioteca nova.
 - [ ] **Agendador por sessão ativa:**
   - a cada janela, monta a entrada **sem dados pessoais** (nada de nome, CPF ou UUID real do paciente);
+  - manda junto o `manifesto_json` do jogo da sessão (o agente exige `manifesto` e `parametros_atuais` com todos os ids de `parametros_ajustaveis`; ver `Agente-InTEA/docs/02-contrato-api.md`);
   - chama o agente e confere a diretiva contra os limites do manifesto;
   - envia ao jogo;
   - respeita "DDA travado";

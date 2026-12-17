@@ -1087,6 +1087,7 @@ Todas as respostas seguem formatos previsíveis:
   - O identificador técnico (`id_jogo`) é gerado automaticamente a partir do `nome` (em minúsculas, substituindo espaços e pontuações por hífens).
   - O campo `status` operacional pode ser informado (`ativo`, `desativado`, `manutencao`, `em_breve`), tendo como padrão `'ativo'`.
   - As métricas passam por validação formal de integridade contra o Contrato 1 (**RN02** e **RNF02**), exigindo `agregacao` obrigatória (`media`, `soma`, `ultimo` ou `contagem_por_valor`) compatível com `tipo_metrica` (`numerica`: `media | soma | ultimo`; `categorica`: `contagem_por_valor | ultimo`). O campo opcional `valor_alvo` (string) é aceito apenas com `contagem_por_valor` e deve constar em `valores`.
+  - **Manifesto v2 (opcional):** `descricao` do jogo (até 500 caracteres); em cada métrica, `descricao` (até 300) e `papel_dda` (`desempenho` exige categórica com `contagem_por_valor` e `valor_alvo`; `tempo_reacao`, `ociosidade` e `erro_execucao` exigem numérica; cada papel uma vez só); e `parametros_ajustaveis`, a lista do que o DDA pode mudar (`id`, `descricao`, `tipo` `numero`/`inteiro`/`booleano`, `min`, `max`, `passo_maximo`, `padrao`, `aumentar_dificulta`, `gatilhos` contidos em `gatilhos_suportados`). Exemplo completo em `docs/ModelosDeContratos/manifestoGame.json`.
 
 - **Exemplo de Request Body:**
 
