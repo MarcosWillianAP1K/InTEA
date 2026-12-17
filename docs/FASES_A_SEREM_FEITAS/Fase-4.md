@@ -131,6 +131,46 @@ Pendências da fase:
 - Decidir se o limite de 4 s do DDA continua (o InTEA dá 5 s) ou se o LLM passa a ser chamado com menos frequência.
 - Etapa 6 (Ollama) opcional.
 
+## Manifesto v2: DDA guiado pelo manifesto (16/12/2026)
+
+O agente estava preso ao Toque no Alvo: parâmetros, limites, nomes de métricas e gatilhos estavam escritos no código e no prompt. Agora o manifesto do jogo diz tudo isso, e o agente funciona com qualquer jogo que o declare.
+
+- **Contrato:** [`docs/ModelosDeContratos/manifestoGame.json`](../ModelosDeContratos/manifestoGame.json). Campos novos, todos opcionais:
+  - `descricao` do jogo;
+  - `descricao` e `papel_dda` em cada métrica (`desempenho`, `tempo_reacao`, `ociosidade`, `erro_execucao`);
+  - `parametros_ajustaveis`: tipo, `min`, `max`, `passo_maximo`, `padrao`, `aumentar_dificulta` e os `gatilhos` que cada parâmetro afeta.
+  - Jogo sem `parametros_ajustaveis` não recebe DDA (o agente responde `422`).
+- **InTEA:**
+  - `ManifestoValidator` valida os campos novos (`api/jogos/test/manifesto_v2.test.ts`, que confere também que o seed SQL e a migration batem com o contrato);
+  - tipos do backend e do front atualizados; o campo antigo `parametros_dda` dos mocks do front saiu (nada o lia);
+  - seeds atualizados e **migration `033_manifesto_v2_toque_alvo.sql`**, que troca o manifesto do Toque no Alvo no banco. **Falta aplicar no Supabase.**
+- **Agente:**
+  - `/v1/dda/avaliar` recebe `manifesto`; `parametros_atuais` e a diretiva são conferidos contra ele (limite, tipo, passo máximo);
+  - regras por papel: "facilitar" move cada numérico um passo para o lado fácil; "subir o desafio" move só o primeiro numérico; gatilho ativo bloqueia o parâmetro;
+  - prompts genéricos, montados a partir do manifesto;
+  - 20 testes, um deles com um jogo inventado para provar que nada depende do Toque no Alvo.
+- **Jogo e simulador:** `manifesto.json` na raiz do repositório do jogo (branch `manifesto-v2`) e `manifesto-toque-alvo.json` do simulador atualizado (branch `manifesto-v2`).
+- **Mudança de comportamento no Toque no Alvo:** ao facilitar, agora também tira um alvo simultâneo (antes só aumentava intervalo e tamanho), e subir o desafio diminui o intervalo em 0,5 s (antes 0,3 s), que é o `passo_maximo` declarado.
+- **Cenários de DDA com o prompt genérico** (`gemini-3.5-flash-lite`, 1 repetição): 4 de 5 dentro do esperado; a falha foi timeout de 4 s. Facilitou nos casos ambíguos e não mexeu com `luz_piscante`. Uma justificativa citou "tentativas de desempenho" (vazou o nome do papel); vale observar na rodada de 5 repetições. Relatório com o prompt novo ainda não rodado com o Gemini.
+
+### Jogos de teste 1 e 2 (16/12/2026)
+
+O script de cenários passou a rodar dois jogos fictícios com manifesto próprio (`Agente-InTEA/scripts/jogos_teste/`), no lugar dos cenários do Toque no Alvo. Os resultados ficam em `Agente-InTEA/resultados/teste1/` e `teste2/`, com um CSV de DDA, um CSV de relatório e um `.md` com os textos. Primeira rodada (DDA `gemini-3.5-flash-lite`, relatório `gemini-4-hydrogen`):
+
+- **Regras:** 9 de 9 com a diretiva exata nos dois jogos. Inclui o desafio subindo pelo terceiro parâmetro quando o gatilho bloqueia os dois primeiros, e o jogo sem tempo de reação.
+- **DDA pelo LLM:** 6 de 8 dentro do esperado. Duas falhas no Teste 2:
+  - **`controle_normal`: o LLM dificultou** (sequência de 3 para 4) com 2 erros em 9 (22%), dizendo "8 acertos em 10, abaixo de 10% de erro". Contou errado e contrariou o prompt. Hoje só o gatilho tem trava no código; a regra "só dificultar com menos de 10% de erro" está só no prompt.
+  - `llm_erros_de_ordem_subindo`: facilitou certo, mas a justificativa citou os ids `sequencia` e `erros_ordem`.
+- **Relatório:** só 1 de 4 saiu (o Google devolveu `504` ou `503` nos outros). O que saiu usou as descrições do manifesto ("toques em cor fora da ordem", "quantidade de cores da sequência") sem nenhum id técnico, o que mostra que o prompt genérico funciona.
+- **Texto da regra:** "Acertos de 100% com resposta rápida" aparece também no Teste 2, que não mede tempo de resposta.
+
+**Correções (16/12/2026, mesma noite):**
+- **Trava de dificultar no código:** diretiva do LLM que dificulta sem erro < 10% (5+ eventos) e, se houver, tempo de reação < 1 s é descartada (`dificulta_sem_criterio`). Antes essa regra só estava no prompt.
+- **Prazo do relatório:** o `504` não era o Google. O agente dividia 90 s em 3 tentativas e mandava 30 s de prazo; o `gemini-4-hydrogen` leva 40-75 s. Agora 180 s em 2 tentativas (90 s cada); a checagem do `/health/llm` foi de 30 para 90 s. Na rodada seguinte, relatórios de 46 s saíram sem `504`.
+- **Textos:** a justificativa do LLM nomeia métricas em poucas palavras ("5 bolhas escapadas em 10 tentativas"), sem id nem descrição copiada; a regra só diz "resposta rápida" se o jogo mede tempo e nomeia o parâmetro desligado pela descrição.
+- **Linguagem neutra:** os prompts tratam quem joga como "paciente" ou "indivíduo", sem gênero; as descrições dos manifestos (contrato, seeds, migration 033, jogo, simulador e jogos de teste) trocaram "a criança" por "o paciente".
+- Rodada depois das correções: regras 9 de 9; nenhuma resposta válida do LLM fora do esperado; as falhas foram timeout de 4 s, `503` e `429` (a cota gratuita do `gemini-4-hydrogen` acabou no meio da rodada).
+
 ## Fora desta fase (anotado para a Fase 5)
 
 - O backend do InTEA ainda não chama o agente e não tem `AGENTE_SERVICE_KEY` no `Backend/.env.example`. Isso entra na Fase 5.

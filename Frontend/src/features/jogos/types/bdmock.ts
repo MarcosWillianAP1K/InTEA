@@ -66,16 +66,6 @@ export const MOCK_JOGO_AVENTURA_CORES: Jogo = {
         descricao: "Padrões identificados com sucesso",
       },
     ],
-    parametros_dda: [
-      {
-        nome: "velocidade_troca_cores",
-        tipo: "range",
-        valor_padrao: 1.0,
-        min: 0.5,
-        max: 2.5,
-        descricao: "Velocidade de alternância dos estímulos visuais",
-      },
-    ],
   },
 };
 
@@ -119,16 +109,6 @@ export const MOCK_JOGO_FORMAS_CALMAS: Jogo = {
         descricao: "Ciclos de calma completados",
       },
     ],
-    parametros_dda: [
-      {
-        nome: "volume_audio_feedback",
-        tipo: "range",
-        valor_padrao: 50,
-        min: 10,
-        max: 80,
-        descricao: "Volume dos efeitos sonoros de relaxamento",
-      },
-    ],
   },
 };
 
@@ -170,16 +150,6 @@ export const MOCK_JOGO_SOM_ANIMAIS: Jogo = {
         tipo_metrica: "numerica",
         unidade: "vezes",
         descricao: "Vezes que solicitou repetição sonora",
-      },
-    ],
-    parametros_dda: [
-      {
-        nome: "intervalo_repeticao_ms",
-        tipo: "range",
-        valor_padrao: 1500,
-        min: 500,
-        max: 3000,
-        descricao: "Intervalo em milissegundos entre sons",
       },
     ],
   },
@@ -253,24 +223,6 @@ export const MOCK_JOGO_ILHA_SENTIDOS: Jogo = {
         descricao: "Indicador comportamental",
       },
     ],
-    parametros_dda: [
-      {
-        nome: "sensibilidade_audio",
-        tipo: "range",
-        valor_padrao: 40,
-        min: 0,
-        max: 100,
-        descricao: "Sensibilidade a sons ambientais",
-      },
-      {
-        nome: "velocidade_estimulos",
-        tipo: "range",
-        valor_padrao: 1.0,
-        min: 0.2,
-        max: 2.0,
-        descricao: "Velocidade de animação do cenário",
-      },
-    ],
   },
 };
 
@@ -326,16 +278,6 @@ export const MOCK_JOGO_LABIRINTO_EMOJIS: Jogo = {
         tipo_metrica: "numerica",
         unidade: "%",
         descricao: "Porcentagem de acertos na emoção",
-      },
-    ],
-    parametros_dda: [
-      {
-        nome: "complexidade_labirinto",
-        tipo: "range",
-        valor_padrao: 1,
-        min: 1,
-        max: 5,
-        descricao: "Número de bifurcações e desvios no labirinto",
       },
     ],
   },
@@ -413,16 +355,6 @@ export const MOCK_JOGO_VISITA_DENTISTA: Jogo = {
         descricao: "Etapas concluídas da consulta",
       },
     ],
-    parametros_dda: [
-      {
-        nome: "intensidade_ruidos",
-        tipo: "range",
-        valor_padrao: 1,
-        min: 1,
-        max: 3,
-        descricao: "Nível de intensidade dos sons de instrumentos odontológicos",
-      },
-    ],
   },
 };
 
@@ -496,16 +428,6 @@ export const MOCK_JOGO_SUPERMERCADO: Jogo = {
         tipo_metrica: "numerica",
         unidade: "segundos",
         descricao: "Tempo sustentado na fila de espera",
-      },
-    ],
-    parametros_dda: [
-      {
-        nome: "quantidade_itens_lista",
-        tipo: "range",
-        valor_padrao: 3,
-        min: 1,
-        max: 10,
-        descricao: "Quantidade de produtos a serem localizados",
       },
     ],
   },

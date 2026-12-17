@@ -42,19 +42,27 @@ export interface MetricaManifesto {
   /** Só em contagem_por_valor: valor cuja proporção é o indicador da sessão (ex.: "sim"). */
   valor_alvo?: string;
   grafico_sessao?: GraficoSessaoManifesto;
+  papel_dda?: PapelDda;
   nome?: string;
   tipo?: TipoMetrica;
   descricao?: string;
 }
 
-export interface ParametroDDA {
-  nome: string;
-  tipo: "range" | "enum" | "booleano" | string;
-  valor_padrao: unknown;
+/** Significado da métrica para o DDA (igual ao backend, PAPEIS_DDA). */
+export type PapelDda = "desempenho" | "tempo_reacao" | "ociosidade" | "erro_execucao";
+
+/** O que o DDA pode mudar no jogo (manifesto v2, docs/ModelosDeContratos/manifestoGame.json). */
+export interface ParametroAjustavel {
+  id: string;
+  descricao: string;
+  tipo: "numero" | "inteiro" | "booleano";
+  unidade?: string;
   min?: number;
   max?: number;
-  opcoes?: string[];
-  descricao?: string;
+  passo_maximo?: number;
+  padrao: number | boolean;
+  aumentar_dificulta: boolean;
+  gatilhos?: string[];
 }
 
 export interface ManifestoJogo {
@@ -73,7 +81,9 @@ export interface ManifestoJogo {
   metricas_suportadas?: MetricaManifesto[];
   suportaVR?: boolean;
   suporta_vr?: boolean;
-  parametros_dda?: ParametroDDA[];
+  /** Descrição do jogo no manifesto v2. */
+  descricao?: string;
+  parametros_ajustaveis?: ParametroAjustavel[];
 }
 
 export interface Jogo {
