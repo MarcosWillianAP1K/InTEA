@@ -1,7 +1,7 @@
 # Fase 1 — Segurança e correções do InTEA
 
 **Objetivo:** deixar o InTEA seguro e correto antes de ligar um jogo de verdade e o agente.
-**Situação:** 🟢 concluída (escopo de desenvolvimento). Todos os itens de Backend e Front foram implementados e validados; apenas a remoção das rotas `/hard` e a recriação dos triggers de bloqueio de exclusão permanecem adiadas de propósito para antes de produção.
+**Situação:** 🟢 concluída (escopo de desenvolvimento). Todos os itens de Backend e Front foram implementados e validados; as rotas `/hard` de paciente e anotação foram removidas em 01/12/2026 e a migration 022 recria os triggers de bloqueio de exclusão. Sobra `DELETE /api/terapeuta/:id/hard`, permitido porque terapeuta não é prontuário. **Falta conferir** se a 022 está aplicada no Supabase (a 009 tinha removido os triggers).
 
 ## Já feito
 
@@ -55,6 +55,9 @@
 
 ### Antes de produção (decisão sua, adiado de propósito)
 - [ ] Remover as rotas `/hard` e aplicar a migration que recria os triggers de bloqueio de exclusão (RN05).
+
+> 16/12/2026: rotas `/hard` de prontuário removidas da API (01/12/2026). Para conferir os triggers no Supabase (SQL Editor):
+> `select tgname, tgrelid::regclass from pg_trigger where tgname like '%bloqueio%';`
 
 ## Como saber que terminou
 

@@ -1,15 +1,20 @@
 # Fase 4 — Agente de IA com o Gemini real
 
 **Objetivo:** fazer o agente (`Desktop/Agente-InTEA`) responder com o Gemini de verdade, e não só com o provedor de teste.
-**Situação:** 🟡 esqueleto pronto e testado (9 testes `pytest` passando em 16/12/2026) com o provedor "falso", que nunca sugere ajuste. Plano detalhado abaixo.
+**Situação (16/12/2026):** 🟡 quase pronta. O agente já responde com o Gemini: DDA com `gemini-3.5-flash-lite` e relatório com `gemini-4-hydrogen`, 23 de 26 cenários dentro do esperado (as 3 falhas foram do Google, não do conteúdo). 18 testes `pytest` passando.
+
+**Falta:**
+- `/health/llm` passar nos dois usos. Hoje o DDA responde, mas a checagem do relatório (`gemini-4-hydrogen`) voltou `504 DEADLINE_EXCEEDED` duas vezes seguidas, com 30 s de prazo. Repetir em outro horário; se continuar, trocar o modelo do relatório ou aumentar `LIMITE_CHECAGEM`.
+- Uma rodada com `--repeticoes 5` em outro horário, para medir a taxa de timeout e de JSON inválido.
+- Decidir se o limite de 4 s do DDA fica (o Gemini gratuito às vezes passa disso).
 
 ## O que o agente já tem
 
 | Peça | O que faz |
 |---|---|
-| `app/main.py` | API com `/health`, `/v1/dda/avaliar` (sugere ajuste) e `/v1/relatorio` (escreve a análise). Só aceita quem mandar `Authorization: Bearer <AGENTE_SERVICE_KEY>` |
+| `app/main.py` | API com `/health`, `/health/llm` (checa os modelos), `/v1/dda/avaliar` (sugere ajuste) e `/v1/relatorio` (escreve a análise). Só aceita quem mandar `Authorization: Bearer <AGENTE_SERVICE_KEY>` |
 | `app/regras.py` | Regras fixas e rápidas: muitos erros → facilitar; ociosidade → menos estímulos; desempenho alto → subir um passo; gatilho de som → desligar som |
-| `app/llm.py` | Provedores `falso`, `gemini` e `ollama`. A resposta do LLM é sempre conferida; se vier errada ou fora dos limites, o agente não muda nada |
+| `app/llm.py` | Provedores `falso`, `gemini` e `ollama`, um por uso (`LLM_DDA` e `LLM_RELATORIO`). A resposta do LLM é sempre conferida; se vier errada ou fora dos limites, o agente não muda nada |
 | `docs/` | Visão geral, contrato da API, regras e operação |
 
 ## Como o DDA decide (importante para os testes)
@@ -24,7 +29,9 @@ Em `/v1/dda/avaliar`, as **regras fixas rodam primeiro**. O LLM só é chamado q
 ### Etapa 1 — Configuração (você)
 
 - [ ] Preencher o `Agente-InTEA/.env` (passo a passo em [Configurar o `.env`](#configurar-o-env-do-agente)).
-- [ ] Subir o agente e conferir se `/health` responde `"provedor": "gemini"`.
+- [ ] Subir o agente e conferir se `/health/llm` responde nos dois usos (`dda` e `relatorio`).
+
+> 16/12/2026: `.env` completo (`AGENTE_SERVICE_KEY`, modelos e chave do Gemini). A API sobe, `/health` mostra os dois modelos, chave errada recebe `401`. `/health/llm` ainda falha no relatório por `504` do Google.
 
 ### Etapa 2 — Script de cenários (Claude)
 
@@ -32,25 +39,35 @@ Em `/v1/dda/avaliar`, as **regras fixas rodam primeiro**. O LLM só é chamado q
 - [ ] Cenários: 3 que as regras resolvem (frustração, ociosidade, desempenho alto) e pelo menos 5 ambíguos, que vão para o LLM. Todos sintéticos (LGPD).
 - [ ] O script não entra no `pytest` (gasta cota). Os testes atuais continuam só com o provedor falso.
 
+> 16/12/2026: entregue (`scripts/avaliar_cenarios.py` e `scripts/cenarios.json`, 10 cenários de DDA e 3 de relatório). Detalhes em [Etapa 2 entregue](#etapa-2-entregue-16122026).
+
 ### Etapa 3 — DDA com o Gemini
 
 - [ ] Rodar o script com o Gemini. Critério: 100% das diretivas dentro dos limites (as inválidas já viram `null` no `llm.py`) e JSON válido em pelo menos 95% das chamadas.
 - [ ] Conferir a justificativa de cada diretiva: ela precisa citar um número da janela e não pode diagnosticar.
+
+> 16/12/2026: rodado. Nenhuma diretiva fora dos limites e nenhum JSON inválido; as falhas foram timeout ou `503` do Google.
 
 ### Etapa 4 — Relatório com o Gemini
 
 - [ ] Chamar `/v1/relatorio` com 3 sessões sintéticas (boa, média, ruim).
 - [ ] Conferir que os números do texto batem com `metricas_agregadas` da entrada, que não há diagnóstico e que `gerado_por_ia` é `true`.
 
+> 16/12/2026: rodado pelo script. Com o `gemini-4-hydrogen` os textos batem com os números e não diagnosticam; a latência foi de 5 a 54 s.
+
 ### Etapa 5 — Ajuste dos prompts
 
 - [ ] Se o Gemini errar o formato ou exagerar nas conclusões, ajustar `PROMPT_DDA` e o prompt do relatório em `app/llm.py` e repetir as etapas 3 e 4.
-- [ ] Rodar `pytest` de novo (9 testes) depois de mexer nos prompts.
+- [ ] Rodar `pytest` de novo (18 testes) depois de mexer nos prompts.
+
+> 16/12/2026: prompts revisados (direção do ajuste, gatilhos, texto para terapeuta) e trava `viola_gatilho` no código. Agora são 18 testes. Detalhes em [Etapa 5](#etapa-5-prompts-revisados-16122026).
 
 ### Etapa 6 — Comparação com o Ollama (opcional, bom para o TCC)
 
 - [ ] Instalar o Ollama, baixar um modelo pequeno e rodar o mesmo script com `LLM_DDA=ollama:<modelo>` e/ou `LLM_RELATORIO=ollama:<modelo>`.
 - [ ] Comparar os dois CSVs: latência média e p95, % de JSON inválido e qualidade das justificativas. A tabela vai para a Fase 6.
+
+> 16/12/2026: Ollama pronto no código, mas não instalado (a máquina não tem GPU). Comparação adiada.
 
 ## Achados da checagem `/health/llm` (16/12/2026)
 

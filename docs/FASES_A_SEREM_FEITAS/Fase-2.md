@@ -1,7 +1,7 @@
 # Fase 2 — Protocolo do jogo
 
 **Objetivo:** definir de vez como o jogo conversa com o InTEA, com segurança e sem perder dados.
-**Situação:** 🟢 Implementada na branch `fase-2` (29/11). Falta o teste ao vivo com o simulador e o PR.
+**Situação:** 🟢 concluída. Implementada na branch `fase-2` (29/11) e já mergeada na `main` (conferido em 16/12/2026). O jogo da Fase 3 usa este protocolo; o teste ao vivo com o simulador não ficou registrado à parte.
 
 ## Onde ficou cada item
 

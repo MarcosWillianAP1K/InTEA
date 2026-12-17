@@ -63,6 +63,8 @@ Dados salvos no aparelho (hash do PIN, configuração, CSV de medições) ficam 
 
 ## O que falta (em ordem)
 
+> 16/12/2026: tudo abaixo já existe no código e nos builds (ver [Fase-3-progresso.md](Fase-3-progresso.md)), **menos as medições em CSV**: nenhum script C# do jogo grava CSV nem mede FPS. Além disso, falta o teste num celular Android (ver [Como saber que terminou](#como-saber-que-terminou)).
+
 - [ ] **Você:** ativar a licença Unity Personal no Hub e criar o projeto (Unity 6 LTS, Universal 2D) no repositório separado, com `.gitignore` de Unity.
 - [ ] Teste de fumaça da rede: instalar o SocketIOUnity, conectar no backend local e trocar um evento.
 - [ ] Loop do jogo sem rede: alvos aparecem, o toque é detectado, o tempo de reação é medido, tabela de 5 níveis.
