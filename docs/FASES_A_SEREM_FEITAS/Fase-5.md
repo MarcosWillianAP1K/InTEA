@@ -6,7 +6,7 @@
 ## Como vai funcionar
 
 ```
-durante a sessão (a cada ~10–60 s):
+durante a sessão (a cada janela, hoje 30 s, lida em GET /v1/config do agente):
   InTEA junta a telemetria da janela ─► agente /v1/dda/avaliar ─► diretiva (ou nada)
   InTEA confere os limites ─► manda ao jogo (emitido_por: "agente") ─► grava na auditoria
 
@@ -38,8 +38,10 @@ Regras que não mudam:
   - envia ao jogo;
   - respeita "DDA travado";
   - para ao pausar ou finalizar.
+  - tamanho e passo da janela vêm do agente, em `GET /v1/config` (`janela_tamanho_s`, `janela_passo_s`, `corta_no_ajuste`): leia ao iniciar a sessão e não fixe valores aqui. Com `corta_no_ajuste`, a janela seguinte a um ajuste começa no momento do ajuste (`Agente-InTEA/docs/02-contrato-api.md`).
 - [ ] **Auditoria das diretivas do agente:** origem `sistema_dda`, parâmetros antes e depois e a justificativa.
 - [ ] **Relatório pelo agente, depois de finalizar.** O "finalizar" responde na hora e um evento interno gera o relatório em seguida. Se o agente falhar, grava a análise atual marcada como "sem IA". A tabela de relatório é imutável: grava uma vez só.
+  - [ ] gravar e mostrar `sugestao_ia` separada de `analises_ia`: é sugestão do modelo, não fato observado.
 - [ ] **Painel:**
   - selo "Ajuste automático ativo/travado";
   - botão para travar;
